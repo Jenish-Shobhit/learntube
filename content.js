@@ -4769,6 +4769,42 @@ function setRoomActive(on) {
   window.dispatchEvent(new Event("resize"));
 }
 
+// v1.2.15: the same nudge for the room's OTHER width change. CSS 15a hands
+// the side column back while a side panel (chapters, transcript, live chat)
+// is open and collapses it again when it closes — pure CSS, so nothing tells
+// the player its column just narrowed or widened, and its px-sized <video>
+// spilled past the player box (measured: 1179px video in a 1018px player).
+// One ResizeObserver on the room's #primary turns each width change into a
+// resize nudge, debounced so an animated column settles before the one
+// nudge. Observes only while the room is up; a width change caused by the
+// window itself is already a real resize, the extra event is harmless.
+let roomColumnObserver = null;
+let roomColumnEl = null;
+let roomColumnWidth = 0;
+let roomNudgeTimer = 0;
+
+function trackRoomColumn() {
+  const el = roomActive
+    ? document.querySelector("ytd-watch-flexy > #columns > #primary")
+    : null;
+  if (el === roomColumnEl) return;
+  if (roomColumnObserver) roomColumnObserver.disconnect();
+  roomColumnEl = el;
+  roomColumnWidth = 0;
+  if (!el) return;
+  if (!roomColumnObserver) {
+    roomColumnObserver = new ResizeObserver((entries) => {
+      const w = Math.round(entries[entries.length - 1].contentRect.width);
+      if (roomColumnWidth && w && w !== roomColumnWidth) {
+        clearTimeout(roomNudgeTimer);
+        roomNudgeTimer = setTimeout(() => window.dispatchEvent(new Event("resize")), 100);
+      }
+      roomColumnWidth = w;
+    });
+  }
+  roomColumnObserver.observe(el);
+}
+
 // Readout label: always two decimals ("1.00×", "1.25×", "4.00×") so the number
 // never changes width as it steps (the bar is tabular-nums; this keeps it from
 // jittering between 1× and 1.25×).
@@ -5292,6 +5328,7 @@ function onRoomClick(e) {
 function roomTick() {
   if (!reworkEnabled) {
     setRoomActive(false);
+    trackRoomColumn();
     removeFocusStrip();
     removeSpeedBar();
     // Master off: the one-shot restore + the hard clear of the session rate,
@@ -5303,6 +5340,7 @@ function roomTick() {
   }
   const onWatch = location.pathname === "/watch";
   setRoomActive(onWatch);
+  trackRoomColumn();
   const speedOn = togglesCache.speedButtons !== false;
   if (!onWatch || !speedOn) {
     if (!onWatch) removeFocusStrip();
@@ -5342,7 +5380,10 @@ function roomTick() {
   if (!ctx) {
     removeFocusStrip();
     // Not in a topic -> centered player, no strip, but still the speed control.
-    if (!speedOn) return true;
+    // (Speed off: settled at once without a room (S2 off), else once the room
+    // column is tracked — on a hard load the first ticks can run before
+    // ytd-watch-flexy exists.)
+    if (!speedOn) return !roomActive || !!roomColumnEl;
     if (!mountSpeedBar()) return false; // #below not hydrated yet
     renderSpeedReadouts();
     // Keep ticking only while the put-back window is open.

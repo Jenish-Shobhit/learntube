@@ -2050,7 +2050,9 @@ html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-video-re
    on EVERY /watch page while the master is on (section 8 hides the side
    column's suggestions site-wide, so the native layout would pin the
    player against a dead right column): 15a then collapses the
-   #secondary side column and centers the #primary player column — pure
+   #secondary side column and centers the #primary player column — and
+   hands the column back, stripped to that one panel, while a side panel
+   the reader opened (chapters, transcript, live chat…) is up — pure
    CSS on native elements, double-keyed on the master class + the stamp;
    master-off (or leaving /watch) drops the stamp and restores
    everything. The focus strip stays IN-TOPIC only (content.js mounts it
@@ -2069,11 +2071,36 @@ html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-video-re
 
 /* 15a. Center the player: collapse the side column, center the primary
    column. Keyed on data-ytr-room — stamped on every /watch under the
-   master; no stamp (master off / off /watch), no change (native layout). */
-html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary {
+   master; no stamp (master off / off /watch), no change (native layout).
+   v1.2.15: collapse it only while NO side panel is open. #secondary is also
+   where YouTube opens its engagement panels (chapters, transcript,
+   structured description, "Ask") and live chat; collapsing it always made
+   them open invisibly (0x0) with no way to close them. "No side panel" =
+   no EXPANDED panel (#panels holds only ytd-engagement-panel-section-list-
+   renderer children) — the ads companion never counts (an ad must
+   not reopen the column), the comments panel counts only while comments
+   are shown (S3 off, hence two selectors per rule) — and no open (not
+   [collapsed]) live chat. While one is up, the column, the player column
+   and the spacer below are all native again, so the panel sits beside the
+   player, never over it; closing it brings the centered room back.
+   The spacer: YouTube's NEW watch layout (ytd-watch-flexy[split-scroll],
+   #secondary position:fixed) reserves the column with an empty
+   `#columns::after` (~400px) whenever the side panel is "expanded" — a
+   state it persists across videos and also sets during ads. Hidden with
+   the column, or the centered player is shoved flush-left beside a blank
+   strip. Cost: the :has() hangs off #columns and walks child combinators
+   only, so it inspects a few fixed nodes and never the player's constant
+   churn deeper in #primary. The column-width change itself is invisible to
+   the player (it sizes its <video> in px on window resize only) — content.js
+   (trackRoomColumn) turns each one into a single resize nudge. */
+html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"], [target-id="engagement-panel-comments-section"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #secondary,
+html.yt-rework[data-ytr-room][data-ytr-show-comments] ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #secondary,
+html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"], [target-id="engagement-panel-comments-section"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed])))::after,
+html.yt-rework[data-ytr-room][data-ytr-show-comments] ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed])))::after {
   display: none !important;
 }
-html.yt-rework[data-ytr-room] ytd-watch-flexy #primary {
+html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"], [target-id="engagement-panel-comments-section"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #primary,
+html.yt-rework[data-ytr-room][data-ytr-show-comments] ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #primary {
   margin-left: auto !important;
   margin-right: auto !important;
   max-width: 1280px !important; /* geometry (standard player cap), not a token */
@@ -2099,6 +2126,18 @@ html.yt-rework[data-ytr-room] ytd-watch-flexy #primary {
    in the DOM mid-navigation, after the stamp drops, can't flash the bar. */
 html.yt-rework ytd-watch-flexy #columns {
   overflow-x: clip !important;
+}
+
+/* 15a-3. The column while a panel holds it open: that panel and nothing
+   else. #related is already gone (8e — the room implies S2 on); the
+   playlist panel (a course's lecture list — the focus strip carries it),
+   the inline ads panel, the donation shelf, the ads companion if it is up
+   at the same time, and the comments panel while comments are hidden stay
+   collapsed exactly as they were with the whole column hidden. */
+html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > :is(#playlist, #inline-panels, #donation-shelf),
+html.yt-rework[data-ytr-room] ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
+  display: none !important;
 }
 
 /* 15b. The focus strip. B1 (Session G): now a COLUMN of [row, Up next list]
