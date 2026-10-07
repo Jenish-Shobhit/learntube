@@ -2695,6 +2695,26 @@ function homeBrowse() {
   return document.querySelector('ytd-browse[page-subtype="home"]');
 }
 
+// v1.2.17: a page you LEFT does no work. YouTube keeps every browse page it has
+// shown in the document, just [hidden] — and with it whatever that page holds
+// (the Library or an open course, Peek, the inbox header + VIP), which is why a
+// round-trip finds them exactly as you left them. That stays. What stops is the
+// WORK: homeBrowse()/subsBrowse() still answer with the hidden page, so every
+// decorate pass, observer, refresh and sweep kept running there (one Subs→Home
+// hop measured 2,376 attribute writes into the hidden inbox over 5.5 s). They
+// now ask browseLive() first and pick up again on the nav back. The route is
+// part of the test because on a browse-to-browse hop yt-navigate-finish (and
+// popstate) fire BEFORE YouTube un-hides the destination browse (~10-15 ms
+// before, measured; coming from /watch it flips in the same task): the page we
+// are arriving on can still be [hidden] when the nav-driven passes run, and
+// decorating it right then is what keeps it from painting a frame undecorated.
+function browseLive(browse, path) {
+  return (
+    !!browse &&
+    (location.pathname === path || !browse.hasAttribute("hidden"))
+  );
+}
+
 function learningMountTarget(browse) {
   return (
     browse.querySelector("#primary") ||
@@ -2796,70 +2816,92 @@ window.addEventListener("yt-navigate-finish", mountLearningHome);
 // the star control AND (Step 15) our own overflow control onto the byline line,
 // and (3) mount the injected Subscriptions header ("Subscriptions" title +
 // VIP toggle — no unread count; read-dimming is the only state signal). The
-// video-id stamp is one-shot (MAILROW_FLAG); the
+// video-id stamp is one-shot once the id resolves (MAILROW_FLAG); the
 // channel/star/overflow work is retried every tick until the late-hydrating
-// byline exists, then left alone.
+// byline exists, then left alone. A collab row (byline, but no channel link)
+// gets the overflow control only (v1.2.17).
 const MAILROW_FLAG = "data-ytr-mailrow";
 
 function subsBrowse() {
   return document.querySelector('ytd-browse[page-subtype="subscriptions"]');
 }
 
+const SUBS_PATH = "/feed/subscriptions";
+// v1.2.17: an in-feed ad slot (§5b hides it) is not an inbox row, and some ad
+// layouts never grow a byline — walking them kept every pass "pending", so the
+// retry never settled. Skipped, and so is the lockup an ad slot wraps.
+const SUBS_ROWS =
+  "ytd-rich-item-renderer:not(:has(ytd-ad-slot-renderer, ad-slot-view-model))," +
+  " yt-lockup-view-model:not(:is(ytd-ad-slot-renderer, ad-slot-view-model) *)";
+
 // Returns true when the page is "settled" — nothing changed this tick AND no
-// work is still pending (every visible row has its chan stamped + byline
-// controls, the header is mounted). The bounded retry uses that to stop early
+// work is still pending (every row has its byline controls and its chan
+// stamped — or a collab byline with no channel to stamp — the header is
+// mounted). The bounded retry uses that to stop early
 // (#5) without ever skipping a late-hydrating byline / channel link.
 function decorateSubscriptions() {
   if (!reworkEnabled) return true; // master off -> nothing to do (settled)
   const browse = subsBrowse();
-  if (!browse) return true; // off-page; the retry handles teardown
+  // Off-page, or left behind [hidden] (v1.2.17) — the retry handles the rest.
+  if (!browseLive(browse, SUBS_PATH)) return true;
 
   let changed = false;
   let pending = false;
-  const rows = browse.querySelectorAll(
-    "ytd-rich-item-renderer, yt-lockup-view-model"
-  );
+  const rows = browse.querySelectorAll(SUBS_ROWS);
   if (rows.length === 0) pending = true; // feed not hydrated yet
   rows.forEach((row) => {
-    // Video id (for read dimming / archive hiding) — stamp once.
+    // Video id (for read dimming / archive hiding) — stamp once, as soon as
+    // it resolves. v1.2.17: the flag used to be set even when it didn't (a row
+    // caught before its link hydrated), and that row never got its id: no
+    // read-dimming, and archiving it left an empty grid cell. Now it is simply
+    // re-tried next pass. A row with no /watch link at all (a Short) stays
+    // untracked and does not hold the pass.
     if (!row.getAttribute(MAILROW_FLAG)) {
       const vid = subsRowVideoId(row);
-      if (vid) row.setAttribute("data-ytr-vid", vid);
-      row.setAttribute(MAILROW_FLAG, "1");
-      changed = true;
+      if (vid) {
+        row.setAttribute("data-ytr-vid", vid);
+        row.setAttribute(MAILROW_FLAG, "1");
+        changed = true;
+      }
     }
-    // Channel key — retried each tick until the channel link hydrates.
-    if (!row.getAttribute("data-ytr-chan")) {
-      const chan = subsRowChannelKey(row);
+    // Channel key — re-resolved each pass until the channel link hydrates.
+    let chan = row.getAttribute("data-ytr-chan");
+    if (!chan) {
+      chan = subsRowChannelKey(row);
       if (chan) {
         row.setAttribute("data-ytr-chan", chan);
         changed = true;
-      } else {
-        pending = true; // link not hydrated yet -> retry next tick
       }
     }
     // Star + overflow controls — injected onto the byline once it exists.
     const byline = subsRowByline(row);
     if (!byline) {
       pending = true; // byline hydrates late -> controls still to inject
-    } else {
-      if (!byline.querySelector(".ytr-stars")) {
-        byline.appendChild(buildStarControl());
-        changed = true;
-      }
-      if (!byline.querySelector(".ytr-ovf")) {
-        byline.appendChild(buildOverflowControl());
-        changed = true;
-      }
+      return;
+    }
+    // v1.2.17: no channel link once the byline has its text = a COLLAB video
+    // ("A and 2 more", "A and B": live, no channel anchor anywhere in the row).
+    // There is no one creator to rate, so it gets no stars — they used to be
+    // dead buttons, and the row kept this pass pending forever. It counts as
+    // settled; its ··· (Save to topic / Archive) needs only the video id and
+    // stays. A byline still without its text is hydrating: keep retrying.
+    if (!chan && !subsBylineHydrated(byline)) pending = true;
+    if (chan && !byline.querySelector(".ytr-stars")) {
+      byline.appendChild(buildStarControl());
+      changed = true;
+    }
+    if (!byline.querySelector(".ytr-ovf")) {
+      byline.appendChild(buildOverflowControl());
+      changed = true;
     }
   });
 
-  // Delegated click listener, attached once (capture phase: beat YouTube's row
-  // navigation so rating / saving / archiving never opens the video).
-  if (!browse.dataset.ytrSubsWired) {
-    browse.addEventListener("click", onSubsClick, true);
-    browse.dataset.ytrSubsWired = "1";
-  }
+  // Delegated click listener (capture phase: beat YouTube's row navigation so
+  // rating / saving / archiving never opens the video). addEventListener
+  // ignores an identical listener + capture pair, so this attaches once
+  // however often it runs. v1.2.17: that replaced a data-ytr-subs-wired marker
+  // on YouTube's own browse element, which master-off left behind.
+  browse.addEventListener("click", onSubsClick, true);
 
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse); // "Subscriptions" title + VIP toggle
@@ -2872,16 +2914,50 @@ function decorateSubscriptions() {
   return !changed && !pending;
 }
 
-// Subscriptions hydrates late and lazy-loads more rows on scroll. Run a bounded
-// retry on mount/nav (mount-timing only, not a persistent observer); the flag
-// makes re-runs cheap no-ops on already-stamped rows.
+// Whether a byline carries YouTube's own text yet (our injected controls
+// aside) — a collab byline has text but no channel link; an empty one is
+// still hydrating.
+function subsBylineHydrated(byline) {
+  for (const n of byline.childNodes) {
+    if (n.matches && n.matches(".ytr-stars, .ytr-ovf")) continue;
+    if (n.textContent.trim()) return true;
+  }
+  return false;
+}
+
+// v1.2.17: Subscriptions lazy-loads more rows as you scroll, long after the
+// retry's 4 s window — live, 300 of 399 rows were never decorated (no stars,
+// no ···, no read-dimming, no archive-hiding; under VIP every one of them was
+// hidden, and the shrinking grid kept pulling more). The same K3 observer Home
+// uses re-runs the (idempotent) pass whenever the inbox subtree changes. The
+// retry below attaches it on the live inbox and sheds it everywhere else.
+// It also watches `href` attributes: a channel link whose href lands AFTER the
+// byline text (an attribute-only change) would otherwise read as a collab row
+// and stay starless until the next child-list change. Nothing in the pass ever
+// writes an href, so this cannot re-trigger itself.
+const subsDecorateObserver = makeDecorateObserver(
+  subsBrowse,
+  decorateSubscriptions,
+  () =>
+    reworkEnabled && !onSearchRoute() && browseLive(subsBrowse(), SUBS_PATH),
+  { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] }
+);
+
+// Subscriptions hydrates late: run a bounded retry on mount/nav (rows YouTube
+// appends after it are the observer's); the flag makes re-runs cheap no-ops on
+// already-stamped rows.
 const decorateSubscriptionsWithRetry = makeBoundedRetry(
   () => {
     // Session S: YouTube keeps the previous ytd-browse in the document (hidden)
     // while /results is showing, so this pass could still walk hundreds of rows
     // there. On search we do nothing at all — the next navigation re-fires it.
-    if (onSearchRoute()) return true;
-    if (!subsBrowse()) {
+    if (onSearchRoute()) {
+      subsDecorateObserver.disconnect();
+      return true;
+    }
+    const browse = subsBrowse();
+    if (!browse) {
+      subsDecorateObserver.disconnect();
       // Left Subscriptions (or never on it): tear down injected inbox chrome so
       // the header / VIP filter / open menu can't leak to the new page.
       if (document.getElementById(SUBS_HEADER_ID) || vipFilterOn) {
@@ -2891,9 +2967,18 @@ const decorateSubscriptionsWithRetry = makeBoundedRetry(
       }
       return true; // nothing more to do
     }
+    // v1.2.17: left behind [hidden] — stop working, tear nothing down (the
+    // header and VIP state wait with the page; the nav back resumes here).
+    if (!browseLive(browse, SUBS_PATH)) {
+      subsDecorateObserver.disconnect();
+      return true;
+    }
+    const done = decorateSubscriptions();
+    if (reworkEnabled) subsDecorateObserver.connect();
+    else subsDecorateObserver.disconnect();
     // "idle" when settled so the retry can stop ~900ms after the DOM stabilizes
     // instead of ticking the full window; false while rows still hydrate.
-    return decorateSubscriptions() ? "idle" : false;
+    return done ? "idle" : false;
   },
   300,
   4000,
@@ -2932,13 +3017,15 @@ window.addEventListener("yt-navigate-finish", decorateSubscriptionsWithRetry);
 // for the duration of the decorate pass. shouldObserve() re-checks the surface
 // is still active before re-attaching, so master-off / leaving the surface stop
 // it cleanly. The decorate fn is the plain sync decorator (never the retry).
-function makeDecorateObserver(getContainer, decorate, shouldObserve) {
+// `options` (optional) replaces what is observed — default: the subtree's
+// child lists.
+function makeDecorateObserver(getContainer, decorate, shouldObserve, options) {
   let observer = null;
   let timer = null;
   const observeNow = () => {
     const c = getContainer();
     if (observer && c && shouldObserve())
-      observer.observe(c, { childList: true, subtree: true });
+      observer.observe(c, options || { childList: true, subtree: true });
   };
   const run = () => {
     timer = null;
@@ -2964,14 +3051,14 @@ function makeDecorateObserver(getContainer, decorate, shouldObserve) {
   };
 }
 
-// Session O: home is the ONLY surface with a decorate observer. Search
-// deliberately has none — see the Step 16 note above.
+// Session O: search deliberately has no decorate observer — see the Step 16
+// note above.
 const homeDecorateObserver = makeDecorateObserver(
   homeBrowse,
   decorateHome,
   () =>
     reworkEnabled &&
-    !!homeBrowse() &&
+    browseLive(homeBrowse(), "/") &&
     (peekOn || togglesCache.replaceHome === false)
 );
 
@@ -3047,7 +3134,8 @@ function setPeekView(view) {
 function decorateHome() {
   if (!reworkEnabled) return true; // master off -> plain YouTube (settled)
   const browse = homeBrowse();
-  if (!browse) return true; // off-page; the retry handles teardown
+  // Off-page, or left behind [hidden] (v1.2.17) — the retry handles the rest.
+  if (!browseLive(browse, "/")) return true;
   const nativeFeed = togglesCache.replaceHome === false;
   const listView = peekOn && peekView === "list";
   if (!peekOn && !nativeFeed) return true; // Library shown, feed hidden -> nothing
@@ -3102,9 +3190,12 @@ const decorateHomeWithRetry = makeBoundedRetry(
       homeDecorateObserver.disconnect();
       return true;
     }
-    if (!homeBrowse()) {
-      homeDecorateObserver.disconnect(); // K3: off home -> stop watching
-      return true; // removeLearningHome resets Peek
+    // Off home -> stop watching (removeLearningHome resets Peek). v1.2.17: a
+    // home page left behind [hidden] stops too — its Library and Peek wait
+    // with it, and the nav back resumes here.
+    if (!browseLive(homeBrowse(), "/")) {
+      homeDecorateObserver.disconnect(); // K3
+      return true;
     }
     const done = decorateHome();
     // K3: watch for late feed rows ONLY while the feed is actually decorated —
@@ -3199,7 +3290,11 @@ function restampBlocked() {
   // master-off is plain YouTube, no leftover data-ytr-* attribute.
   const on = reworkEnabled;
   const hb = homeBrowse();
-  if (hb) {
+  // v1.2.17: a home page left behind [hidden] is skipped here AND in the
+  // document-wide pass below — the sweep the nav back starts re-stamps it
+  // before YouTube shows it again.
+  const homeLeft = !!hb && !browseLive(hb, "/");
+  if (hb && !homeLeft) {
     hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => {
       // Session P: blockRowChannelKey, the SAME resolver the injected Block row
       // is built from — offer and hide must never disagree about a row's key.
@@ -3239,6 +3334,7 @@ function restampBlocked() {
         row.removeAttribute("data-ytr-blocked");
         return;
       }
+      if (homeLeft && hb.contains(row)) return;
       const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
       row.toggleAttribute("data-ytr-blocked", on && !!(ck && blockedCache[ck]));
     });
@@ -4357,16 +4453,21 @@ function subsRowVideoId(row) {
 }
 
 // Reflect readCache onto one row's data-ytr-read attribute (CSS dims read rows).
+// v1.2.17: writes only on a real change. Every decorate pass re-applies this to
+// every row, and a same-value setAttribute is still a DOM mutation (removing an
+// absent attribute is not).
 function applyReadState(row, vid) {
-  if (vid && readCache[vid]) row.setAttribute("data-ytr-read", "1");
-  else row.removeAttribute("data-ytr-read");
+  if (!(vid && readCache[vid])) row.removeAttribute("data-ytr-read");
+  else if (!row.hasAttribute("data-ytr-read"))
+    row.setAttribute("data-ytr-read", "1");
 }
 
 // Re-apply read state to every id-stamped row against the current DOM, so
-// already-decorated rows reflect readCache changes. No-op off Subscriptions.
+// already-decorated rows reflect readCache changes. No-op off Subscriptions —
+// and on an inbox left behind [hidden] (v1.2.17): the nav back re-applies it.
 function refreshSubsReadState(browse) {
   browse = browse || subsBrowse();
-  if (!browse) return;
+  if (!browseLive(browse, SUBS_PATH)) return;
   browse
     .querySelectorAll("[data-ytr-vid]")
     .forEach((row) => applyReadState(row, row.getAttribute("data-ytr-vid")));
@@ -4375,15 +4476,18 @@ function refreshSubsReadState(browse) {
 // --- Step 15: archived-row hiding ---------------------------------------------
 // Reflect archivedCache onto one row's data-ytr-archived attribute. CSS
 // section 13 display:none's stamped rows (they leave the inbox).
+// Written only on a real change (v1.2.17, as applyReadState).
 function applyArchivedState(row, vid) {
-  if (vid && archivedCache[vid]) row.setAttribute("data-ytr-archived", "1");
-  else row.removeAttribute("data-ytr-archived");
+  if (!(vid && archivedCache[vid])) row.removeAttribute("data-ytr-archived");
+  else if (!row.hasAttribute("data-ytr-archived"))
+    row.setAttribute("data-ytr-archived", "1");
 }
 
-// Re-stamp every id-stamped row against archivedCache. No-op off Subscriptions.
+// Re-stamp every id-stamped row against archivedCache. No-op off Subscriptions
+// and on an inbox left behind [hidden] (v1.2.17).
 function refreshSubsArchived(browse) {
   browse = browse || subsBrowse();
-  if (!browse) return;
+  if (!browseLive(browse, SUBS_PATH)) return;
   browse
     .querySelectorAll("[data-ytr-vid]")
     .forEach((row) => applyArchivedState(row, row.getAttribute("data-ytr-vid")));
@@ -4417,9 +4521,9 @@ function markCurrentWatchRead() {
       }
     });
   });
-  // Refresh a Subscriptions DOM in THIS tab if present (rare on /watch); other
-  // tabs are covered by the storage.onChanged path.
-  refreshSubsReadState();
+  // (No inbox refresh here: on /watch the Subscriptions page is [hidden], and
+  // v1.2.17 leaves hidden pages alone — the nav back re-applies read state
+  // before the inbox is shown; other tabs ride storage.onChanged.)
 }
 
 window.addEventListener("yt-rework:locationchange", markCurrentWatchRead);
@@ -6028,13 +6132,18 @@ function onSubsClick(e) {
 }
 
 // Re-apply each row's rating to data-ytr-star + the control's filled glyphs.
-// Stars are display-only — no sorting/reordering. No-op off Subscriptions.
+// Stars are display-only — no sorting/reordering. No-op off Subscriptions and
+// on an inbox left behind [hidden] (v1.2.17). Writes only on a real change: this
+// runs over every row on every decorate pass, and the old unconditional
+// setAttribute was the bulk of the measured same-value churn. (classList.toggle
+// with a force argument already leaves a glyph alone when its state matches.)
 function refreshSubsStars(browse) {
   browse = browse || subsBrowse();
-  if (!browse) return;
+  if (!browseLive(browse, SUBS_PATH)) return;
   browse.querySelectorAll("[data-ytr-chan]").forEach((row) => {
     const rating = starsCache[row.getAttribute("data-ytr-chan")] || 0;
-    row.setAttribute("data-ytr-star", String(rating));
+    if (row.getAttribute("data-ytr-star") !== String(rating))
+      row.setAttribute("data-ytr-star", String(rating));
     const ctrl = row.querySelector(".ytr-stars");
     if (ctrl)
       ctrl.querySelectorAll(".ytr-star").forEach((b) => {
