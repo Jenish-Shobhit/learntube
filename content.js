@@ -439,9 +439,9 @@ function parsePlaylistId(raw) {
 // --- Step 6: playlist progress scraping --------------------------------------
 // Watched-state is scraped from YouTube's own resume-playback progress overlay
 // (locked decision: no manual check-off, no Data API). When the user views a
-// playlist page we read each video renderer's #progress overlay, decide
-// watched/not, and cache it in chrome.storage.LOCAL (not sync — progress is
-// large, device-local, re-derivable cache; the 8KB sync item cap would blow).
+// playlist page we read each row's watched-progress bar, decide watched/not,
+// and cache it in chrome.storage.LOCAL (not sync — progress is large,
+// device-local, re-derivable cache; the 8KB sync item cap would blow).
 // Schema (Step 19): progress[list] = { updatedAt, title, videos: [{ id,
 // title?, duration?, watched, ratio }] } — title/duration are OPTIONAL (absent
 // on pre-Step-19 scrapes and on rows whose read failed; backfilled on the next
@@ -451,11 +451,73 @@ function parsePlaylistId(raw) {
 const PROGRESS_KEY = "progress";
 const WATCHED_RATIO = 0.95; // YouTube marks "watched" near the end; tolerate credits.
 
-// Both playlist layouts: dedicated playlist page + watch-page side panel.
-const PLAYLIST_VIDEO_SELECTORS = [
-  "ytd-playlist-video-renderer",
-  "ytd-playlist-panel-video-renderer",
-];
+// v1.2.14: rows are read from the VISIBLE page of the current route, never the
+// whole document. YouTube keeps pages it left alive but [hidden] — a left
+// ytd-watch-flexy keeps its playlist-panel rows, old ytd-browse pages persist —
+// and the document-wide query this replaced wrote playlist A's watch-panel rows
+// into playlist B's record ("0 of 10" became "0 of 26"). Mid-transition (the
+// target page not flipped visible yet) this is null and the bounded retry
+// simply ticks again.
+function playlistSurface() {
+  if (location.pathname === "/playlist")
+    return document.querySelector(
+      'ytd-browse[page-subtype="playlist"]:not([hidden])'
+    );
+  if (location.pathname === "/watch")
+    return document.querySelector("ytd-watch-flexy:not([hidden])");
+  return null;
+}
+
+// The rows of that surface. /playlist ships BOTH generations in one query
+// (document order = playlist order): legacy ytd-playlist-video-renderer and
+// today's yt-lockup-view-model (live 2026-10: lockups only, no #index). /watch
+// is the side panel, still ytd-playlist-panel-video-renderer.
+const PLAYLIST_PAGE_ROWS = "ytd-playlist-video-renderer, yt-lockup-view-model";
+const PLAYLIST_PANEL_ROWS = "ytd-playlist-panel-video-renderer";
+// "More rows still to load": the continuation YouTube keeps INSIDE the rows'
+// item section until the list's last row is in (Wiz + legacy forms).
+const PLAYLIST_ROW_CONTINUATION =
+  ":is(yt-item-section-renderer, ytd-item-section-renderer, ytd-playlist-video-list-renderer) :is(yt-continuation-item-view-model, ytd-continuation-item-renderer)";
+// Any notice on the playlist page — "1 unavailable video is hidden" lives in
+// #alerts (ytd-alert-with-button-renderer) and stays in the DOM, just not
+// shown, after the user dismisses it; with "Show unavailable videos" on it
+// reads "will be hidden during playback". Clean pages measured with an empty
+// #alerts and no alert-classed element at all, so ANY match is treated as
+// "not the whole list".
+const PLAYLIST_ALERTS = '#alerts > *, [class*="alert" i]';
+
+// The playlist's own video count, or null. Read from a span that holds digits
+// and separators ONLY (never by parsing "N videos" wording), in the first
+// stats item of: the [hidden] sidebar twin YouTube keeps current under both
+// header generations (measured across SPA swaps: 10/21/134/2,332/139/29/16),
+// and the visible immersive header's byline. Any disagreement, or nothing
+// readable (another locale's digits or word order), returns null.
+function playlistHeaderCount(surface) {
+  const byline = surface.querySelector(
+    "ytd-playlist-byline-renderer .byline-item"
+  );
+  const items = [
+    surface.querySelector(
+      "ytd-playlist-sidebar-primary-info-renderer #stats > *"
+    ),
+    byline && !byline.closest("[hidden]") ? byline : null,
+  ];
+  let count = null;
+  for (const item of items) {
+    const nums = item
+      ? [...item.children].filter(
+          (el) =>
+            el.tagName === "SPAN" &&
+            /^\d[\d\s.,'’]*$/.test(el.textContent.trim()) // \s: NBSP too
+        )
+      : [];
+    if (nums.length !== 1) continue;
+    const n = Number(nums[0].textContent.replace(/\D/g, ""));
+    if (count !== null && n !== count) return null;
+    count = n;
+  }
+  return count;
+}
 
 // Live mirror of storage.local.progress; seeded on load, kept fresh by onChanged.
 let progressCache = {};
@@ -463,6 +525,16 @@ let progressCache = {};
 function currentListId() {
   try {
     return new URL(location.href).searchParams.get("list");
+  } catch (_) {
+    return null;
+  }
+}
+
+// One query param off a (relative) row link, or null.
+function hrefParam(href, name) {
+  if (!href) return null;
+  try {
+    return new URL(href, location.origin).searchParams.get(name);
   } catch (_) {
     return null;
   }
@@ -495,7 +567,7 @@ function progressRatioFor(renderer) {
     renderer.querySelector(
       "#progress.ytd-thumbnail-overlay-resume-playback-renderer"
     ) ||
-    renderer.querySelector('[class*="ProgressBarSegment"]');
+    renderer.querySelector('[class*="ProgressBarSegment" i]');
   if (!bar) return 0;
   const w = bar.style && bar.style.width;
   if (w && w.endsWith("%")) {
@@ -537,7 +609,10 @@ function playlistVideoTitleFor(renderer) {
 
 // Shared duration-overlay reader for playlist rows: old Polymer overlay + Wiz
 // badge-shape fallbacks (the Step-16 selector chain; Session O removed its
-// other caller when the search decorate pass went).
+// other caller when the search decorate pass went). v1.2.14: the lockup rows'
+// badge is camelCase (div.ytBadgeShapeText "18:40"), so the badge probe is
+// dual-form and the class-substring probes are case-insensitive — the old
+// case-sensitive "thumbnailBadge" never matched ytThumbnailBadgeViewModelHost.
 // Returns the trimmed label text or "" — parsing/validation is the caller's job.
 function durationLabelTextFor(renderer) {
   const el =
@@ -545,10 +620,10 @@ function durationLabelTextFor(renderer) {
       "ytd-thumbnail-overlay-time-status-renderer #text"
     ) ||
     renderer.querySelector(
-      'ytd-thumbnail-overlay-time-status-renderer [class*="time-status"]'
+      'ytd-thumbnail-overlay-time-status-renderer [class*="time-status" i]'
     ) ||
-    renderer.querySelector(".badge-shape__text") ||
-    renderer.querySelector('[class*="thumbnailBadge"] [class*="text"]');
+    renderer.querySelector(":is(.badge-shape__text, .ytBadgeShapeText)") ||
+    renderer.querySelector('[class*="thumbnailBadge" i] [class*="text" i]');
   return el && el.textContent ? el.textContent.trim() : "";
 }
 
@@ -568,23 +643,27 @@ function playlistVideoDurationFor(renderer) {
 // panel is virtualised around the CURRENT video. Open lecture 40 first and the
 // stored list becomes [1..15, 35..50, 16..34] — permanently scrambled, and 7→8
 // then lands anywhere.
-// Both playlist layouts render the row's real 1-based index in an #index
-// element — but only ONE of them is canonical. The watch-side panel
+// Only ONE surface numbers its rows canonically. The watch-side panel
 // (ytd-playlist-panel-video-renderer) RE-NUMBERS itself when the user turns
 // shuffle on: its #index then reads 1,2,3… in shuffled order. Harvesting those
 // would store a shuffle as the course's real order and durably re-sort the
 // record — the exact scrambling this field exists to prevent, made permanent.
-// So `order` is read from the dedicated /playlist page's rows ONLY
-// (ytd-playlist-video-renderer, whose numbering is the playlist itself); the
-// other canonical source is the SSR payload in playlistVideosFromData. A watch-
-// page scrape therefore contributes progress but never a position, and the
-// merge's field-preserving rule keeps whatever order was already stored.
+// So `order` is read from the dedicated /playlist page's rows ONLY (the caller
+// gates on the route): a legacy ytd-playlist-video-renderer's #index, else the
+// row link's `index=` param — the only number today's yt-lockup-view-model rows
+// carry (no #index). index= is the ABSOLUTE position, measured live: rows
+// 101-134 that YouTube lazy-loads on scroll carry index=101..134 (rows past
+// the first 100 reach the scrape through playlistRowObserver below). The
+// other canonical source is the SSR payload in playlistVideosFromData. A
+// watch-page scrape therefore
+// contributes progress but never a position, and the merge's field-preserving
+// rule keeps whatever order was already stored.
 // Fail-quiet: an unreadable index stores no field (never a guessed position).
-function playlistVideoOrderFor(renderer) {
-  if (renderer.tagName !== "YTD-PLAYLIST-VIDEO-RENDERER") return null;
+function playlistVideoOrderFor(renderer, href) {
   const el = renderer.querySelector("#index");
-  const n = parseInt((el && el.textContent ? el.textContent : "").trim(), 10);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  let n = parseInt(el ? el.textContent : "", 10); // parseInt skips whitespace
+  if (!(n > 0)) n = parseInt(hrefParam(href, "index"), 10);
+  return n > 0 ? n : null;
 }
 
 // Field-level equality for two video lists, EXCLUDING updatedAt (which always
@@ -610,7 +689,8 @@ function sameProgressVideos(a, b) {
 // Merge a fresh scrape into stored progress by video id, NEVER shrinking the
 // known list: a virtualised watch-side panel may expose fewer rows than a
 // dedicated-page scrape already cached, and collapsing the count would inflate %.
-function writePlaylistProgress(listId, freshVideos, title) {
+// The one exception is v1.2.14's `complete` self-heal (see below).
+function writePlaylistProgress(listId, freshVideos, title, complete) {
   chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
     const progress = res[PROGRESS_KEY] || {};
     const prevRec = progress[listId] || {};
@@ -646,7 +726,7 @@ function writePlaylistProgress(listId, freshVideos, title) {
         // same field-preserving rule as title/duration above.
         if (!("done" in v) && "done" in p) v.done = p.done;
         // Session S: same field-preserving rule for the playlist position — a
-        // tick that couldn't read the #index keeps the stored one.
+        // tick that read none (any watch-panel tick) keeps the stored one.
         if (!v.order && p.order) v.order = p.order;
         merged.push(v);
       } else {
@@ -658,6 +738,27 @@ function writePlaylistProgress(listId, freshVideos, title) {
     freshVideos.forEach((f) => {
       if (!used.has(f.id)) merged.push(f);
     });
+    // v1.2.14 self-heal — the ONLY place a record may shrink. Records written
+    // by ≤1.2.13 can hold rows that were never this list's (another list's
+    // watch-panel rows, scraped out of a hidden page), and a video removed
+    // from a playlist lingers forever, because the merge above only adds.
+    // Why dropping is safe here: `complete` is passed ONLY by the /playlist
+    // DOM scrape, and only when that page provably shows EVERY member of the
+    // list (see scrapePlaylistPage), i.e. ALL of:
+    //   1. rows were read and none was unreadable (no link, no video id);
+    //   2. their absolute positions run exactly 1..N — the page starts at
+    //      row 1 and skips nothing (a duplicate or a gap = no heal);
+    //   3. YouTube's row continuation is gone — no more rows to lazy-load
+    //      (it is swapped for the next rows in the same DOM batch, measured);
+    //   4. the page carries no notice at all — YouTube HIDES unavailable
+    //      (private/deleted/blocked) members, renumbers the rest gaplessly
+    //      and says so only in its "N unavailable videos are hidden" banner;
+    //   5. the playlist's own count in the header (digits-only span) equals
+    //      N — a member hidden any other way leaves count > N.
+    // On such a page "not shown" means "not in this playlist". Partial pages,
+    // the watch panel (virtualised) and the SSR hydration (a ~15-row prefix)
+    // never pass it — they still only add.
+    if (complete) merged = merged.filter((v) => freshById.has(v.id));
     // Session S: restore TRUE playlist order. Appending kept insertion order,
     // which is only the course's order when every scrape started at row 1 — a
     // virtualised watch-side panel or the Session-Q SSR prefix breaks that and
@@ -781,20 +882,32 @@ function pruneOrphanProgress() {
 // usable is found — writePlaylistProgress then keeps any prior title. Because
 // the Learning home links every playlist to /playlist?list=… (where the title
 // renders reliably), a single open is enough to capture a real name.
-function scrapePlaylistTitle() {
+// v1.2.14: read off the visible `surface` only (see playlistSurface) — never a
+// hidden channel/playlist header or a left watch page's panel — and a hidden
+// candidate inside it (the immersive page's [hidden] sidebar twin) is skipped.
+// A title that links to its playlist (the watch panel's does) must link to
+// THIS list: mid-switch the panel can still name the previous one.
+function scrapePlaylistTitle(surface, listId) {
   const selectors = [
     "ytd-playlist-sidebar-primary-info-renderer #title yt-formatted-string",
     "ytd-playlist-sidebar-primary-info-renderer #title",
     "ytd-playlist-header-renderer #title yt-formatted-string",
+    "ytd-playlist-header-renderer #title-display", // immersive header, live 2026-10
     "yt-page-header-view-model h1",
     ".page-header-view-model-wiz__page-header-title h1",
     "ytd-playlist-panel-renderer #header-description #title",
     "ytd-playlist-panel-renderer .title.ytd-playlist-panel-renderer",
   ];
   for (let i = 0; i < selectors.length; i++) {
-    const el = document.querySelector(selectors[i]);
-    const t = el && el.textContent ? el.textContent.trim() : "";
-    if (t) return t;
+    const els = surface.querySelectorAll(selectors[i]);
+    for (let j = 0; j < els.length; j++) {
+      const el = els[j];
+      if (el.closest("[hidden]")) continue;
+      const a = el.closest("a[href]") || el.querySelector("a[href]");
+      if (a && hrefParam(a.getAttribute("href"), "list") !== listId) continue;
+      const t = el.textContent ? el.textContent.trim() : "";
+      if (t) return t;
+    }
   }
   if (location.pathname.indexOf("/playlist") === 0) {
     const dt = (document.title || "")
@@ -810,21 +923,36 @@ function scrapePlaylistPage() {
   if (!reworkEnabled) return;
   const listId = currentListId();
   if (!listId) return;
+  const surface = playlistSurface();
+  if (!surface) return; // target page not visible yet — retry handles it
+  const onPlaylistPage = location.pathname === "/playlist";
 
-  const renderers = [];
-  PLAYLIST_VIDEO_SELECTORS.forEach((sel) =>
-    document.querySelectorAll(sel).forEach((r) => renderers.push(r))
+  const renderers = surface.querySelectorAll(
+    onPlaylistPage ? PLAYLIST_PAGE_ROWS : PLAYLIST_PANEL_ROWS
   );
+  if (onPlaylistPage) playlistRowsScraped = listId + ":" + renderers.length;
   if (renderers.length === 0) return; // not hydrated yet — retry handles it
 
   const seen = new Set();
   const videos = [];
+  let unreadable = false; // a row that may be this list's but can't be read
   renderers.forEach((r) => {
     const a =
       r.querySelector("a#thumbnail[href]") ||
       r.querySelector("a#wc-endpoint[href]") ||
       r.querySelector("a[href*='watch']");
-    const id = videoIdFromHref(a && a.getAttribute("href"));
+    const href = a && a.getAttribute("href");
+    // v1.2.14, belt and braces: a row whose own link names ANOTHER list is
+    // never this record's — a panel mid-switch still showing the previous
+    // list, or the "more courses" lockups a course playlist page appends
+    // under its own rows (live: 10 of them, each carrying its own list=).
+    const rowList = hrefParam(href, "list");
+    if (rowList !== listId) {
+      if (!rowList) unreadable = true; // no link (yet) — can't rule it out
+      return;
+    }
+    const id = videoIdFromHref(href);
+    if (!id) unreadable = true;
     if (!id || seen.has(id)) return; // de-dupe, keep first (playlist order)
     seen.add(id);
     const ratio = progressRatioFor(r);
@@ -837,27 +965,75 @@ function scrapePlaylistPage() {
     const vDuration = playlistVideoDurationFor(r);
     if (vDuration) video.duration = vDuration;
     // Session S: the row's real 1-based playlist position, so the merge can
-    // restore true course order however partial this scrape is. Canonical rows
-    // only (see playlistVideoOrderFor) — the watch-side panel contributes none.
-    const vOrder = playlistVideoOrderFor(r);
-    if (vOrder) video.order = vOrder;
+    // restore true course order however partial this scrape is. /playlist
+    // rows only (see playlistVideoOrderFor) — the watch-side panel contributes
+    // none.
+    if (onPlaylistPage) {
+      const vOrder = playlistVideoOrderFor(r, href);
+      if (vOrder) video.order = vOrder;
+    }
     videos.push(video);
   });
   if (videos.length === 0) return;
 
-  writePlaylistProgress(listId, videos, scrapePlaylistTitle());
+  // v1.2.14: does this page show EVERY member of the list? Gates the
+  // self-heal in writePlaylistProgress — the five conditions and why they
+  // make a prune safe are listed there. (The section-level continuation
+  // outside the item section only ever brings other shelves — measured: a
+  // course page's "more courses" — so only the row continuation counts.)
+  const complete =
+    onPlaylistPage &&
+    !unreadable &&
+    videos.every((v, i) => v.order === i + 1) &&
+    !surface.querySelector(PLAYLIST_ROW_CONTINUATION) &&
+    !surface.querySelector(PLAYLIST_ALERTS) &&
+    playlistHeaderCount(surface) === videos.length;
+
+  writePlaylistProgress(
+    listId,
+    videos,
+    scrapePlaylistTitle(surface, listId),
+    complete
+  );
 }
 
-// Playlist DOM hydrates late and lazy-loads rows; re-scrape across a bounded
-// window so late overlays/items are captured (each tick merges, never shrinks).
-// Mount-timing only — not a persistent MutationObserver. Guarded so the multiple
-// nav channels firing per navigation share ONE loop (see makeBoundedRetry).
+// v1.2.14: a long /playlist renders its first 100 rows and lazy-loads the rest
+// 100 at a time as the user scrolls — whenever that is, usually long after the
+// retry's 4 s window below, so rows 101+ were never scraped. A debounced
+// observer on the VISIBLE playlist page re-scrapes only when its row count
+// moved (a hover or our own header button changes nothing -> one cheap count,
+// no scrape). The retry attaches it on /playlist and sheds it on every other
+// route, on /results and on master-off; makeDecorateObserver also re-checks
+// shouldObserve before each re-attach.
+let playlistRowsScraped = ""; // "<list>:<row count>" the last /playlist scrape saw
+const playlistRowObserver = makeDecorateObserver(
+  playlistSurface,
+  () => {
+    const s = location.pathname === "/playlist" ? playlistSurface() : null;
+    if (!s) return;
+    const n = s.querySelectorAll(PLAYLIST_PAGE_ROWS).length;
+    if (currentListId() + ":" + n !== playlistRowsScraped) scrapePlaylistPage();
+  },
+  () => reworkEnabled && location.pathname === "/playlist" && !!currentListId()
+);
+
+// Playlist DOM hydrates late; re-scrape across a bounded window so late
+// overlays/items are captured (each tick merges; only a complete /playlist
+// page may shrink a record). Rows lazy-loaded after the window are the row
+// observer's job. Guarded so the multiple nav channels firing per navigation
+// share ONE loop (see makeBoundedRetry).
 const scrapePlaylistPageWithRetry = makeBoundedRetry(
   () => {
-    if (onSearchRoute()) return true; // the decree: no LearnTube work on search
-    if (!currentListId()) return true; // not on a playlist -> nothing to do
+    // The decree: no LearnTube work on search; off a playlist nothing to do.
+    if (onSearchRoute() || !currentListId()) {
+      playlistRowObserver.disconnect();
+      return true;
+    }
     scrapePlaylistPage();
-    return false; // keep ticking to capture late/lazy-loaded rows
+    if (reworkEnabled && location.pathname === "/playlist")
+      playlistRowObserver.connect();
+    else playlistRowObserver.disconnect();
+    return false; // keep ticking to capture late-hydrating rows
   },
   250,
   4000
@@ -1102,8 +1278,9 @@ function playlistVideosFromData(data) {
     if (!v || seen.has(v.id)) return; // de-dupe, keep first (playlist order)
     seen.add(v.id);
     // Session S: the SSR payload is the playlist read from the TOP, so document
-    // order here IS absolute order — 1-based, matching the #index the DOM scrape
-    // reads. (Only the first ~15 rows ship; those 15 are rows 1..15.)
+    // order here IS absolute order — 1-based, matching the position the DOM
+    // scrape reads (#index / the row link's index=). (Only the first ~15 rows
+    // ship; those 15 are rows 1..15.)
     v.order = videos.length + 1;
     videos.push(v);
   });
@@ -5942,6 +6119,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
       // Session M: master back ON re-injects the playlist-header button (the
       // retry no-ops off /playlist).
       mountPlaylistAddWithRetry();
+      // v1.2.14: off sheds the /playlist row observer; on re-scrapes (and
+      // re-attaches it). No-op off a playlist.
+      scrapePlaylistPageWithRetry();
       mountLearningHome();
       renderLearningHome();
       decorateSubscriptionsWithRetry();
