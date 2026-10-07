@@ -4603,16 +4603,23 @@ function clampSpeed(rate) {
 let upNextOpen = false;
 let upNextVid = null;
 
-// The <video> the player is using right now. Re-read each interaction (the
-// player can swap the element across SPA nav / ad breaks). The player's own
-// .html5-main-video class is asked for FIRST: "the first <video> in the
-// document" is only the player until YouTube ships a hover-preview element
-// ahead of it, and the speed engine gates every write on identity with this
-// function — a wrong answer would make it silently inert, not merely wrong.
+// The <video> the WATCH player is using right now. Re-read each interaction
+// (the player can swap the element across SPA nav / ad breaks). The player's
+// own .html5-main-video class is asked for FIRST, and the speed engine gates
+// every write on identity with this function — a wrong answer would make it
+// silently inert, not merely wrong.
+//
+// v1.2.16: scoped to #movie_player — the watch player's id, the element the ad
+// check reads, and the one that rides into the miniplayer. YouTube keeps other
+// players in the document: a channel page's trailer (#c4-player, also
+// .html5-main-video) stays in the hidden browse after an SPA nav to /watch,
+// AHEAD of the watch player, and the old document-wide lookup sent every speed
+// write to that hidden trailer (readout 2.00×, lecture still 1×). No
+// #movie_player means no watch player: null, the engine's "not yet".
 function roomVideoEl() {
   return (
-    document.querySelector("video.html5-main-video") ||
-    document.querySelector("video")
+    document.querySelector("#movie_player video.html5-main-video") ||
+    document.querySelector("#movie_player video")
   );
 }
 
@@ -4828,10 +4835,16 @@ function speedControlOn() {
 // (a bare "we are writing" flag also swallowed YouTube's interleaved write and
 // left the readout lying about the real rate). A timer clears it in case a
 // write fires no ratechange at all.
+//
+// v1.2.16: the ONE place an element write happens, so the ad rule's backstop
+// lives here — never during an ad. Returning false is the existing "not yet"
+// answer: a restore stays pending and lands when the ad ends (see the ads
+// section below disarmSpeed).
 function applySpeed(rate) {
   const v = roomVideoEl();
   if (!v) return false;
   if (Math.abs(v.playbackRate - rate) < 1e-6) return true; // already there
+  if (speedAdShowing()) return false;
   speedSelfValue = rate;
   clearTimeout(speedSelfTimer);
   speedSelfTimer = setTimeout(() => {
@@ -4860,15 +4873,37 @@ function applySpeedTarget() {
   return ok;
 }
 
-// Repaint every mounted readout (both mounts share the class, and there is only
+// Repaint every mounted group (both mounts share the class, and there is only
 // ever one of them live). The aria-label carries the live number too — a static
 // one would leave a screen reader with a button that never says its own value.
 function renderSpeedReadouts() {
+  document.querySelectorAll(".ytr-speed").forEach(paintSpeedGroup);
+}
+
+// v1.2.16: one painter for a group, used at build time and on every repaint.
+// During an ad the group goes inert (.is-ad: dimmed by CSS 15c, aria-disabled,
+// every title says why) and the number stays the speed the LECTURE will get
+// back — the ad itself runs at YouTube's own rate.
+const SPEED_TITLES = { down: "Slower", reset: "Back to normal speed", up: "Faster" };
+
+function paintSpeedGroup(g) {
   const label = speedLabel(speedTarget);
-  document.querySelectorAll(".ytr-speed-now").forEach((b) => {
-    b.textContent = label;
-    b.setAttribute("aria-label", label + ", click for normal speed");
+  const ad = speedAdShowing();
+  g.classList.toggle("is-ad", ad);
+  g.querySelectorAll("[data-speed-action]").forEach((b) => {
+    if (ad) b.setAttribute("aria-disabled", "true");
+    else b.removeAttribute("aria-disabled");
+    b.title = ad
+      ? "Speed returns after the ad"
+      : SPEED_TITLES[b.getAttribute("data-speed-action")];
   });
+  const now = g.querySelector(".ytr-speed-now");
+  if (!now) return;
+  now.textContent = label;
+  now.setAttribute(
+    "aria-label",
+    label + (ad ? ", returns after the ad" : ", click for normal speed")
+  );
 }
 
 // Open a put-back window: for the next SPEED_WINDOW_MS, a rate change to
@@ -4934,6 +4969,10 @@ function onSpeedRateChange(e) {
     return;
   }
   if (!speedControlOn()) return; // off = hands off, entirely
+  // v1.2.16: an ad's rate is YouTube's — neither put back (that would speed
+  // the ad up) nor adopted (the ad's 1× is not the user's choice, and adopting
+  // it would throw their chosen speed away before the lecture resumes).
+  if (speedAdShowing()) return;
   if (Math.abs(r - speedTarget) < 1e-6) {
     renderSpeedReadouts();
     return;
@@ -4967,8 +5006,10 @@ document.addEventListener("ratechange", onSpeedRateChange, true);
 // while a user's menu pick can come at any time after it.
 function onSpeedMediaLoad(e) {
   if (!e.target || e.target !== roomVideoEl()) return;
+  watchSpeedAds(); // v1.2.16: a load proves the player exists — watch it
   if (!speedControlOn()) return;
   if (!speedChosen) return; // nothing of ours to defend — leave the rate alone
+  if (speedAdShowing()) return; // v1.2.16: the AD loading — not ours to speed
   openSpeedWindow(SPEED_LOAD_MS);
   applySpeedTarget();
 }
@@ -4984,9 +5025,9 @@ document.addEventListener("canplay", onSpeedMediaLoad, true);
 //
 // Returns true when the disarm SETTLED. Ownership is released only once the
 // restoring write actually lands: if there is no video to write to (the player
-// is gone, or a miniplayer element answers instead), we stay the owner and the
-// caller retries on its next tick — releasing early would strand a 3× element
-// with nothing left that is allowed to bring it back.
+// is gone) or the write has to wait (an ad is showing — v1.2.16), we stay the
+// owner and the caller retries on its next tick — releasing early would strand
+// a 3× element with nothing left that is allowed to bring it back.
 function disarmSpeed(hard) {
   let settled = true;
   if (speedOwned) {
@@ -5003,8 +5044,94 @@ function disarmSpeed(hard) {
   return settled;
 }
 
+// --- v1.2.16: ads ---------------------------------------------------------------
+// A non-Premium pre-roll or mid-roll plays in the SAME <video> as the lecture,
+// while #movie_player carries `ad-showing`. YouTube locks its own speed menu for
+// the ad, and so do we: a LearnTube-sped ad reads as ad-skipping (live, before
+// this patch, a 20s pre-roll ran out in 10s — the put-back re-applied the chosen
+// 2× as the ad loaded, and + / ] stepped the ad itself). So while the class is
+// up we write NOTHING — no press, no hotkey, no put-back, no restore — and a rate
+// change is neither put back nor adopted. (One narrow exception at the ad's
+// start, in onSpeedAdFlip: an ad still running at OUR speed is handed 1×.)
+//
+// What the live probes established (CfT 155, logged-out, 2026-10-08): the class
+// goes up BEFORE the ad's emptied/loadstart and comes down BEFORE the lecture's,
+// and each load resets the element to its default 1× without a ratechange. So
+// an ad we leave alone plays at 1×, and the lecture's own loadeddata/canplay —
+// outside the ad by then — puts the chosen speed back. The class observer is the
+// belt for every other order: it repaints the control the moment an ad starts
+// or ends, and at the end re-applies the chosen speed itself.
+//
+// The observer lives exactly as long as the engine is armed (on /watch with
+// the control on, or a restore still pending): roomTick's retry re-checks it
+// after every tick, and a media load (proof the player exists) re-checks it too.
+let speedAdPlayer = null; // the #movie_player being observed, or null
+let speedAdObserver = null;
+let speedAdOn = false; // the ad state at the last flip we handled
+
+function speedAdShowing() {
+  const mp = document.getElementById("movie_player");
+  return !!(mp && mp.classList.contains("ad-showing"));
+}
+
+function watchSpeedAds() {
+  const mp = speedArmed ? document.getElementById("movie_player") : null;
+  if (mp === speedAdPlayer) return;
+  if (speedAdObserver) speedAdObserver.disconnect();
+  speedAdPlayer = mp;
+  speedAdOn = speedAdShowing();
+  if (!mp) return;
+  if (!speedAdObserver) speedAdObserver = new MutationObserver(onSpeedAdFlip);
+  speedAdObserver.observe(mp, { attributes: true, attributeFilter: ["class"] });
+}
+
+// The player's class changes all the time (autohide, paused, buffering…); only
+// the ad edge does anything.
+function onSpeedAdFlip() {
+  const ad = speedAdShowing();
+  if (ad === speedAdOn) return;
+  speedAdOn = ad;
+  const v = roomVideoEl();
+  if (ad) {
+    // The ONE write ever made while an ad shows, and all it can do is hand the
+    // ad YouTube's own 1×. An ad that arrived WITHOUT a media swap (stitched
+    // into the lecture's stream) would inherit the speed we set for the
+    // lecture — the very sped-up ad this section exists to prevent — and the
+    // only way to undo a rate is to write one. Live, every ad swapped the media
+    // first and the swap had already reset the element to 1×, so there this
+    // is a no-op. It only ever touches a rate WE set, and the ad's end gives
+    // the lecture its speed back.
+    if (
+      v &&
+      speedOwned &&
+      speedTarget !== 1 &&
+      Math.abs(v.playbackRate - speedTarget) < 1e-6
+    ) {
+      v.playbackRate = 1;
+    }
+  } else if (!speedControlOn()) {
+    // The ad is over and the control is off (switch, master, or left /watch
+    // mid-ad): a restore that had to wait the ad out lands through roomTick,
+    // which owns the disarm edge.
+    roomTickWithRetry();
+  } else if (speedChosen) {
+    // The lecture gets its chosen speed back now, under the short put-back
+    // window a media load gets.
+    openSpeedWindow(SPEED_LOAD_MS);
+    applySpeedTarget();
+  } else if (v) {
+    // Nothing chosen: re-read the rate, since we ignored every change during
+    // the ad (a read, never a write).
+    speedTarget = clampSpeed(v.playbackRate);
+  }
+  renderSpeedReadouts();
+}
+
 // The widget: − | readout | +. All three are real <button>s (the readout resets
 // to 1×); labels are static literals via textContent, no innerHTML anywhere.
+// The readout's number + aria-label and every title come from paintSpeedGroup
+// (kept live by renderSpeedReadouts — a screen reader must hear the current
+// speed, not just "reset"), so a group built mid-ad is born inert.
 function makeSpeedGroup() {
   const g = makeEl("div", { className: "ytr-speed" });
   g.append(
@@ -5014,7 +5141,6 @@ function makeSpeedGroup() {
       attrs: {
         type: "button",
         "data-speed-action": "down",
-        title: "Slower",
         "aria-label": "Slower",
       },
     })
@@ -5022,15 +5148,7 @@ function makeSpeedGroup() {
   g.append(
     makeEl("button", {
       className: "ytr-speed-now",
-      text: speedLabel(speedTarget),
-      attrs: {
-        type: "button",
-        "data-speed-action": "reset",
-        title: "Back to normal speed",
-        // Kept live by renderSpeedReadouts — a screen reader must hear the
-        // current speed, not just "reset".
-        "aria-label": speedLabel(speedTarget) + ", click for normal speed",
-      },
+      attrs: { type: "button", "data-speed-action": "reset" },
     })
   );
   g.append(
@@ -5040,11 +5158,11 @@ function makeSpeedGroup() {
       attrs: {
         type: "button",
         "data-speed-action": "up",
-        title: "Faster",
         "aria-label": "Faster",
       },
     })
   );
+  paintSpeedGroup(g);
   return g;
 }
 
@@ -5058,6 +5176,7 @@ function handleSpeedClick(e) {
   if (!btn) return false;
   e.preventDefault();
   e.stopPropagation();
+  if (speedAdShowing()) return true; // v1.2.16: inert during an ad
   const act = btn.getAttribute("data-speed-action");
   if (act === "reset") setSpeed(1);
   else setSpeed(speedTarget + (act === "up" ? speedStep : -speedStep));
@@ -5118,6 +5237,7 @@ function onSpeedKeyDown(e) {
   const down = e.key === speedKeyDown;
   if (!up && !down) return;
   if (!speedControlOn()) return; // master off / switch off / off /watch
+  if (speedAdShowing()) return; // v1.2.16: inert during an ad — passes through
   const path = typeof e.composedPath === "function" ? e.composedPath() : null;
   const src = (path && path[0]) || e.target;
   if (isSpeedTypingTarget(src) || isSpeedTypingTarget(document.activeElement))
@@ -5364,8 +5484,9 @@ function roomTick() {
       // With nothing of ours chosen, the truth is whatever the player is doing:
       // read it, so a bar mounting onto a video already running at the user's
       // remembered 2× says 2.00× instead of lying with a default 1.00×. A read,
-      // never a write.
-      if (!speedChosen) {
+      // never a write — and never of an ad's rate (v1.2.16: the ad-end flip
+      // re-reads it instead).
+      if (!speedChosen && !speedAdShowing()) {
         const v = roomVideoEl();
         if (v) speedTarget = clampSpeed(v.playbackRate);
       }
@@ -5403,7 +5524,17 @@ function roomTick() {
   return false; // keep ticking: progress / DOM may still settle
 }
 
-const roomTickWithRetry = makeBoundedRetry(roomTick, 300, 4000);
+// v1.2.16: after every tick — whatever it decided about speedArmed — the ad
+// observer follows it (attached while armed, gone once a disarm settles).
+const roomTickWithRetry = makeBoundedRetry(
+  () => {
+    const settled = roomTick();
+    watchSpeedAds();
+    return settled;
+  },
+  300,
+  4000
+);
 
 window.addEventListener("yt-rework:locationchange", roomTickWithRetry);
 window.addEventListener("popstate", roomTickWithRetry);

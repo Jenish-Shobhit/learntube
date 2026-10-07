@@ -2425,6 +2425,25 @@ html.yt-rework ytd-watch-flexy .ytr-speed-now:focus-visible {
   outline: none !important;
   box-shadow: var(--lt-focus-ring) !important;
 }
+/* v1.2.16: during an ad (content.js stamps .is-ad while #movie_player has
+   ad-showing) LearnTube never touches the rate, so the pill reads as resting:
+   dimmed, no hover tint, plain cursor. The number stays — it is the speed the
+   lecture gets back when the ad ends — and every title says so. */
+html.yt-rework ytd-watch-flexy .ytr-speed.is-ad {
+  opacity: 0.5 !important;
+}
+html.yt-rework ytd-watch-flexy .ytr-speed.is-ad .ytr-speed-btn,
+html.yt-rework ytd-watch-flexy .ytr-speed.is-ad .ytr-speed-now {
+  cursor: default !important;
+}
+html.yt-rework ytd-watch-flexy .ytr-speed.is-ad .ytr-speed-btn:hover {
+  background: transparent !important;
+  color: var(--lt-text-2) !important;
+}
+html.yt-rework ytd-watch-flexy .ytr-speed.is-ad .ytr-speed-now:hover {
+  background: transparent !important;
+  color: var(--lt-text) !important;
+}
 @media (prefers-reduced-motion: reduce) {
   html.yt-rework ytd-watch-flexy .ytr-speed * {
     transition: none !important;
