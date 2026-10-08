@@ -3981,7 +3981,7 @@ window.addEventListener("yt-navigate-finish", wireNativeBlockMenuWithRetry);
 // "this is a course" is the playlist page itself — and opening it is ALSO what
 // triggers the Step-6 progress scrape, so filing it here means the bars are
 // already populated. Session M injects ONE button into YouTube's own playlist
-// header, next to "Play all":
+// header, on its own line under the native action buttons:
 //
 //   ＋ Add to LearnTube      -> opens a small anchored panel: "Add to which
 //                               topic?", a row per topic, + New topic…
@@ -4003,19 +4003,28 @@ window.addEventListener("yt-navigate-finish", wireNativeBlockMenuWithRetry);
 const PLAYLIST_ADD_ID = "ytr-pl-add";
 const PLAYLIST_ADD_WRAP_CLASS = "ytr-pl-add-wrap";
 
-// Both header generations YouTube currently ships, most specific first:
+// The button never goes INSIDE one of YouTube's action rows — it goes on its
+// own line right AFTER the first visible one (mountPlaylistAdd). Both header
+// generations YouTube currently ships, most specific first:
 //   (a) the newer page-header-view-model builds — the action row is a
-//       yt-flexible-actions-view-model holding Play all / Shuffle / ⋮;
-//   (b) the classic ytd-playlist-header-renderer (+ its old sidebar twin),
-//       whose buttons live in #top-level-buttons-computed / .metadata-action-bar.
-// The last entries are deliberate coarse fallbacks: appending to the header
-// root still puts our button IN the header, just on its own line. Same
-// drift-tolerance rule as scrapePlaylistTitle above.
+//       yt-flexible-actions-view-model holding Play all / Shuffle / ⋮: a
+//       column in the wide sidebar but a nowrap ROW in the narrow-window
+//       banner, where an appended button ran past the window edge (746-911
+//       at 900px). Its old kebab inner action-row selector is gone: it only
+//       ever matched INSIDE a yt-flexible-actions-view-model, which the next
+//       entry already places after;
+//   (b) the immersive ytd-playlist-header-renderer card (+ its old sidebar
+//       twin). Its round Save / Share / Download / ⋮ row sits in a ~312px
+//       card that clips sideways (.immersive-header-content is
+//       overflow-x:hidden): appended to its #top-level-buttons-computed the
+//       button pushed YouTube's own ⋮ half out of the card. .metadata-action-bar
+//       is again a column in the wide card but a ROW in the narrow banner.
+// The last entries are deliberate coarse fallbacks, the header ROOTS — there
+// the button is appended INSIDE, at the end: still in the header, on its own
+// line. Same drift-tolerance rule as scrapePlaylistTitle above.
 const PLAYLIST_ACTION_ROW_SELECTORS = [
-  "yt-page-header-view-model yt-flexible-actions-view-model .yt-flexible-actions-view-model-wiz__action-row",
   "yt-page-header-view-model yt-flexible-actions-view-model",
   "yt-page-header-view-model .page-header-view-model-wiz__page-header-headline-buttons",
-  "ytd-playlist-header-renderer #top-level-buttons-computed",
   "ytd-playlist-header-renderer .metadata-action-bar",
   "ytd-playlist-header-renderer #play-buttons",
   "ytd-playlist-sidebar-primary-info-renderer #play-buttons",
@@ -4023,6 +4032,8 @@ const PLAYLIST_ACTION_ROW_SELECTORS = [
   "ytd-playlist-header-renderer",
   "ytd-playlist-sidebar-primary-info-renderer",
 ];
+const PLAYLIST_HEADER_ROOTS =
+  "yt-page-header-view-model, ytd-playlist-header-renderer, ytd-playlist-sidebar-primary-info-renderer";
 
 // The id this page files under — run through the SAME sanitizer the Library's
 // paste flow uses (parsePlaylistId ends in sanitizePlaylistId), so the key the
@@ -4086,9 +4097,12 @@ function playlistAddWrap() {
 }
 
 // --- the anchored panel ------------------------------------------------------
-// Built fresh on every open (topics change under us), removed on close. The two
-// dismiss listeners are attached only while it is open and always torn down in
-// closePlaylistPanel, so nothing survives a navigation.
+// Built fresh on every open (topics change under us), removed on close. The
+// dismiss + follow listeners are attached only while it is open and always
+// torn down in closePlaylistPanel, so nothing survives a navigation. Every
+// focus() here passes preventScroll: a plain focus() scrolls any ancestor that
+// clips its target to reveal it — the immersive card slid 23-26px sideways
+// ("ural networks") and, having no scrollbar, stayed that way.
 
 function closePlaylistPanel(focusBtn) {
   const wrap = playlistAddWrap();
@@ -4096,24 +4110,95 @@ function closePlaylistPanel(focusBtn) {
   if (panel) panel.remove();
   document.removeEventListener("mousedown", onPlaylistPanelOutside, true);
   document.removeEventListener("keydown", onPlaylistPanelKeydown, true);
+  window.removeEventListener("scroll", onPlaylistPanelViewport, true);
+  window.removeEventListener("resize", onPlaylistPanelViewport);
+  restorePlaylistPanelScroll();
+  playlistPanelScrollMarks = [];
   const btn = wrap && wrap.querySelector(".ytr-pl-add-btn");
   if (btn) {
     btn.setAttribute("aria-expanded", "false");
-    if (focusBtn) btn.focus();
+    if (focusBtn) btn.focus({ preventScroll: true });
   }
 }
 
-function onPlaylistPanelOutside(e) {
+// The panel is an OVERLAY (position:fixed, §17c) placed from the wrap's box.
+// Anchored absolutely it was clipped by the header it opened in — the immersive
+// card is overflow-x:hidden / overflow-y:auto, and the narrow-window banner has
+// no room inside it at all. Below the button by default; flipped above when
+// below is short and above has more room; clamped into the viewport under the
+// masthead, height capped so a long topic list scrolls inside the panel.
+function placePlaylistPanel() {
   const wrap = playlistAddWrap();
-  if (!wrap) return closePlaylistPanel(false);
-  if (wrap.contains(e.target)) return; // inside our button/panel -> not a dismiss
+  const panel = wrap && wrap.querySelector(".ytr-pl-panel");
+  if (!panel) return;
+  const GAP = 8;
+  const set = (prop, px) => panel.style.setProperty(prop, px + "px", "important");
+  // Where (0,0) lands — a transformed/contained ancestor would re-base `fixed`.
+  set("top", 0);
+  set("left", 0);
+  const origin = panel.getBoundingClientRect();
+  const a = wrap.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  const mast = document.getElementById("masthead-container");
+  const ceiling = (mast ? Math.max(0, mast.getBoundingClientRect().bottom) : 0) + GAP;
+  // The guide drawer keeps an invisible 20px swipe-open strip just right of its
+  // edge (#contentContainer::after) — the window's left 20px while it is
+  // closed — and it takes the clicks. Keep the panel clear of it.
+  const cc = document.querySelector("tp-yt-app-drawer[swipe-open] #contentContainer");
+  const strip = cc
+    ? cc.getBoundingClientRect().right + (parseFloat(getComputedStyle(cc, "::after").width) || 0)
+    : 0;
+  const minLeft = Math.max(0, strip) + GAP;
+  const below = vh - GAP - (a.bottom + GAP);
+  const above = a.top - GAP - ceiling;
+  const want = panel.scrollHeight;
+  const up = want > below && above > below;
+  const room = Math.max(0, Math.min(up ? above : below, vh * 0.6));
+  set("max-height", room);
+  set("top", (up ? a.top - GAP - Math.min(want, room) : a.bottom + GAP) - origin.top);
+  set("left", Math.max(minLeft, Math.min(a.left, vw - GAP - panel.offsetWidth)) - origin.left);
+}
+
+// Belt and braces for the sideways shift: whatever each overflow-x:hidden
+// ancestor's scrollLeft read when the panel opened, it reads again on every
+// scroll while open and on close — so even a Tab into something it clips
+// can't leave the card cut off.
+let playlistPanelScrollMarks = [];
+function restorePlaylistPanelScroll() {
+  playlistPanelScrollMarks.forEach((m) => {
+    if (m.el.scrollLeft !== m.left) m.el.scrollLeft = m.left;
+  });
+}
+
+// While open the panel follows its button (the card scrolls inside itself; the
+// narrow banner scrolls with the page). Its own inner scroll is not a move.
+// YouTube can tear the header down (or hide its copy) long after the mount
+// window, with the panel open: playlistAddWatch (below) closes it the moment
+// the wrap stops being live, and every open-panel listener re-checks too, so
+// nothing outlives the button.
+function playlistPanelGone() {
+  const wrap = playlistAddWrap();
+  return !wrap || !wrap.querySelector(".ytr-pl-panel") || !isPlaylistAddWrapLive(wrap);
+}
+
+function onPlaylistPanelViewport(e) {
+  if (playlistPanelGone()) return closePlaylistPanel(false);
+  const wrap = playlistAddWrap();
+  if (e && e.target instanceof Node && wrap.contains(e.target)) return;
+  restorePlaylistPanelScroll();
+  placePlaylistPanel();
+}
+
+function onPlaylistPanelOutside(e) {
+  if (playlistPanelGone()) return closePlaylistPanel(false);
+  if (playlistAddWrap().contains(e.target)) return; // inside our button/panel -> not a dismiss
   closePlaylistPanel(false);
 }
 
 function onPlaylistPanelKeydown(e) {
+  if (playlistPanelGone()) return closePlaylistPanel(false); // any key: clean up
   if (e.key !== "Escape") return;
-  const wrap = playlistAddWrap();
-  if (!wrap || !wrap.querySelector(".ytr-pl-panel")) return;
   e.stopPropagation(); // ours to handle — don't also close a YouTube overlay
   closePlaylistPanel(true);
 }
@@ -4257,7 +4342,8 @@ function buildPlaylistPanel(listId) {
       ev.stopPropagation();
       newBtn.remove();
       form.classList.add("is-open");
-      input.focus();
+      placePlaylistPanel(); // its height changed — re-fit before focusing
+      input.focus({ preventScroll: true });
     });
     panel.appendChild(newBtn);
   } else {
@@ -4272,15 +4358,25 @@ function openPlaylistPanel() {
   const listId = currentPlaylistKey();
   if (!wrap || !listId) return;
   if (wrap.querySelector(".ytr-pl-panel")) return closePlaylistPanel(true); // toggle
+  playlistPanelScrollMarks = [];
+  for (let x = wrap.parentElement; x; x = x.parentElement) {
+    if (getComputedStyle(x).overflowX === "hidden") {
+      playlistPanelScrollMarks.push({ el: x, left: x.scrollLeft });
+    }
+  }
   const built = buildPlaylistPanel(listId);
   wrap.appendChild(built.panel);
+  placePlaylistPanel();
   const btn = wrap.querySelector(".ytr-pl-add-btn");
   if (btn) btn.setAttribute("aria-expanded", "true");
   // Attached on mousedown (not click): the click that OPENED the panel has
   // already delivered its mousedown, so this can never close it immediately.
   document.addEventListener("mousedown", onPlaylistPanelOutside, true);
   document.addEventListener("keydown", onPlaylistPanelKeydown, true);
-  if (built.input) built.input.focus();
+  // Capture: element scrolls don't bubble, and the card scrolls inside itself.
+  window.addEventListener("scroll", onPlaylistPanelViewport, true);
+  window.addEventListener("resize", onPlaylistPanelViewport);
+  if (built.input) built.input.focus({ preventScroll: true });
 }
 
 // Re-render an OPEN panel from the live topicsCache (a topic deleted / added /
@@ -4297,7 +4393,8 @@ function rebuildPlaylistPanel() {
   if (!listId) return closePlaylistPanel(false);
   const built = buildPlaylistPanel(listId);
   panel.replaceWith(built.panel);
-  if (built.input) built.input.focus();
+  placePlaylistPanel();
+  if (built.input) built.input.focus({ preventScroll: true });
 }
 
 // --- the button --------------------------------------------------------------
@@ -4351,10 +4448,38 @@ function mountPlaylistAdd() {
   });
 
   wrap.appendChild(btn);
-  row.appendChild(wrap);
+  // Own line in every form (see PLAYLIST_ACTION_ROW_SELECTORS): right after an
+  // action row, never inside it; at the end of a bare header root.
+  if (row.matches(PLAYLIST_HEADER_ROOTS)) row.appendChild(wrap);
+  else row.after(wrap);
+  playlistAddWatch.observe(wrap);
+  syncPlaylistAddStamp();
   refreshPlaylistAddButton();
   return true;
 }
+
+// While a live button is up, YouTube's app-level text tooltips go click-through
+// (§17c: the newer header's "Save playlist" one fades out over the pill), via
+// this <html> stamp — which must exist exactly as long as a live wrap does.
+function syncPlaylistAddStamp() {
+  document.documentElement.toggleAttribute(
+    "data-ytr-pl-add",
+    isPlaylistAddWrapLive(playlistAddWrap())
+  );
+}
+
+// Watches the mounted wrap for its whole life (one at a time; mount observes,
+// removePlaylistAdd disconnects). YouTube can tear the header down, hide its
+// copy or move its action row at any time — long after the 10s mount window —
+// and the moment the wrap's box changes and it is no longer live, the stamp
+// goes, an open panel closes, and the same job runs again to put the button
+// back where it belongs.
+const playlistAddWatch = new ResizeObserver(() => {
+  syncPlaylistAddStamp();
+  if (isPlaylistAddWrapLive(playlistAddWrap())) return;
+  closePlaylistPanel(false);
+  if (isPlaylistPage() && reworkEnabled) mountPlaylistAddWithRetry();
+});
 
 // Full teardown: the panel's document listeners first (closePlaylistPanel), then
 // every wrap — including a stray one YouTube may have cloned into a re-rendered
@@ -4365,9 +4490,11 @@ function removePlaylistAdd() {
     clearTimeout(playlistToastTimer); // no timer left pointing at a dead node
     playlistToastTimer = null;
   }
+  playlistAddWatch.disconnect();
   document
     .querySelectorAll("." + PLAYLIST_ADD_WRAP_CLASS)
     .forEach((n) => n.remove());
+  document.documentElement.removeAttribute("data-ytr-pl-add");
 }
 
 // A mounted wrap only counts as live while it still RENDERS in a live header:
@@ -4376,10 +4503,19 @@ function removePlaylistAdd() {
 // lets a display:contents wiz host inside a display:none container through.
 // Without this the tick's fast path saw `document.contains(wrap)` succeed for a
 // wrap stranded in the flipped-away channel browse and idled on it forever.
+// And it must still sit where mount would put it NOW: YouTube MOVES
+// yt-flexible-actions-view-model to another container when the window crosses
+// a layout breakpoint (800 <-> 900px), which left the after-mounted wrap
+// rendering fine but stranded under the thumbnail, away from Play all.
 function isPlaylistAddWrapLive(wrap) {
   if (!wrap || !document.contains(wrap)) return false;
   if (!isVisibleHeaderCandidate(wrap.parentElement)) return false;
-  return wrap.offsetParent !== null || wrap.getClientRects().length > 0;
+  if (wrap.offsetParent === null && !wrap.getClientRects().length) return false;
+  const row = playlistActionRow();
+  if (!row) return false;
+  return row.matches(PLAYLIST_HEADER_ROOTS)
+    ? wrap.parentElement === row && !wrap.nextElementSibling
+    : wrap.previousElementSibling === row;
 }
 
 // One tick of the per-nav job. Off-route or master-off -> tear down and stop.
@@ -4405,17 +4541,17 @@ function playlistAddTick() {
       closePlaylistPanel(false);
       wrap.dataset.ytrList = currentPlaylistKey();
     }
+    syncPlaylistAddStamp();
     refreshPlaylistAddButton();
     return "idle";
   }
   // Idempotent by construction: a wrap without an id (impossible today, but a
   // clone would qualify) is cleared before we mount the single owned one. The
-  // close() first sheds the panel's document listeners — if YouTube re-rendered
-  // the header out from under an OPEN panel, they'd otherwise outlive it.
-  closePlaylistPanel(false);
-  document
-    .querySelectorAll("." + PLAYLIST_ADD_WRAP_CLASS)
-    .forEach((n) => n.remove());
+  // full teardown first sheds the panel's document listeners (if YouTube
+  // re-rendered the header out from under an OPEN panel, they'd otherwise
+  // outlive it), the watch and the <html> stamp — so a list with no mountable
+  // header is left with neither a button nor a stamp.
+  removePlaylistAdd();
   return mountPlaylistAdd() ? false : "idle";
 }
 
@@ -4423,6 +4559,22 @@ const mountPlaylistAddWithRetry = makeBoundedRetry(playlistAddTick, 300, 10000);
 window.addEventListener("yt-rework:locationchange", mountPlaylistAddWithRetry);
 window.addEventListener("popstate", mountPlaylistAddWithRetry);
 window.addEventListener("yt-navigate-finish", mountPlaylistAddWithRetry);
+
+// The newer header ships TWO copies (wide sidebar + narrow banner) and YouTube
+// flips which one shows when the window crosses ~1100px, and moves the action
+// row inside the banner at ~800px — often long after the 10s mount window,
+// stranding the button in a hidden copy or away from its row. Once a resize
+// settles, re-run the same job, but only when the wrap is no longer live (the
+// watch usually beats this to it): a resize on any other page, or with a live
+// button, costs one timer.
+let playlistAddResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(playlistAddResizeTimer);
+  playlistAddResizeTimer = setTimeout(() => {
+    if (!isPlaylistPage() || !reworkEnabled) return;
+    if (!isPlaylistAddWrapLive(playlistAddWrap())) mountPlaylistAddWithRetry();
+  }, 250);
+});
 
 // --- Inbox read state (dim opened videos) ------------------------------------
 // A video is "read" the moment it is OPENED (locked decision) — detected by

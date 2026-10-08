@@ -2822,11 +2822,14 @@ html.yt-rework .ytr-native-block-icon {
 /* =====================================================================
    17c. "＋ Add to LearnTube" on the playlist page (Session M)
    ---------------------------------------------------------------------
-   content.js injects ONE button into YouTube's own playlist header, in
-   the row that already holds Play all / Shuffle / ⋮ — on BOTH header
+   content.js injects ONE button into YouTube's own playlist header, on
+   its own line under the native action buttons — on BOTH header
    generations (ytd-playlist-header-renderer and the newer
    yt-page-header-view-model builds), so these rules are scoped to the
    injected classes rather than to a header shape that keeps drifting.
+   The panel is a position:fixed overlay that content.js places from the
+   button's box (placePlaylistPanel): the immersive card clips both ways,
+   so nothing anchored inside it could open fully visible.
    Two palettes on purpose, and the split is deliberate:
      • the BUTTON is ours — a solid --lt-accent pill, the same "one green"
        as the Library's Resume pill, so it reads as LearnTube's affordance
@@ -2838,16 +2841,57 @@ html.yt-rework .ytr-native-block-icon {
    Master-gated on html.yt-rework like everything else — with the rework
    off content.js removes the button outright, so nothing can linger.
    ===================================================================== */
+/* Always its own line (content.js mounts it right AFTER a native action row,
+   or at the end of a bare header root), flush with the header's column, with
+   the newer header's own 12px row rhythm above it. */
 html.yt-rework .ytr-pl-add-wrap {
-  position: relative !important; /* the panel + toast anchor to this */
-  display: inline-flex !important;
+  position: relative !important; /* the toast anchors to this */
+  display: flex !important;
   align-items: center !important;
-  margin: 0 0 0 8px !important;
-  vertical-align: middle !important;
+  margin: 12px 0 0 !important;
   font-family: var(--lt-font) !important;
-  /* NO z-index here on purpose: `position:relative` alone is enough to anchor
-     the absolutely-positioned panel/toast, while any z-index would open a
-     stacking context that caps their z-index against the rest of the page. */
+}
+/* Newer header, narrow-window banner: there the action row carries an 8px
+   bottom margin (the banner's own bottom spacing). Top it up to the same
+   12px above the pill and hand those 8px on below it. (Kebab A/B builds:
+   matched by the modifier's tail, as its block prefix isn't certain.) */
+html.yt-rework :is(.ytPageHeaderViewModelFlexibleActionsMarginBottom, [class*="flexible-actions--margin-bottom"]) + .ytr-pl-add-wrap {
+  margin: 4px 0 8px !important;
+}
+/* The immersive card (ytd-playlist-header-renderer, ~312px, clips sideways):
+   right after .metadata-action-bar, never inside its round-button row. The
+   card's 16px block gap above; below, the next block brings its own margin
+   (Play / Comments: 16px). At 1080px and under (the card's own breakpoints)
+   the next visible block is the description instead — 8px of its own, none
+   under 720px — so the wrap supplies the rest: 12px either side. */
+html.yt-rework ytd-playlist-header-renderer .ytr-pl-add-wrap {
+  margin: 16px 0 0 !important;
+}
+@media (max-width: 1080px) {
+  html.yt-rework ytd-playlist-header-renderer .ytr-pl-add-wrap {
+    margin: 12px 0 4px !important;
+  }
+}
+/* Under 720px the bar's text column keeps its own 12px bottom margin, so
+   the gap above is already there: none on top, 12px below (description: 0). */
+@media (max-width: 719px) {
+  html.yt-rework ytd-playlist-header-renderer .ytr-pl-add-wrap {
+    margin: 0 0 12px !important;
+  }
+}
+/* YouTube's tooltips drop straight onto the pill (they open just under their
+   button) and keep taking clicks while they fade out — a click on the pill
+   right after hovering Save was swallowed. Click-through, they still show ON
+   TOP of the pill; a z-index on the pill instead would bury YouTube's own
+   tooltip text under it. The card's are its own tp-yt-paper-tooltips; the
+   newer header's live in an app-level yt-tooltip portal, so those are only
+   made click-through while the button is mounted (content.js stamps
+   data-ytr-pl-add on <html>) — and only the plain-text kind. */
+html.yt-rework ytd-playlist-header-renderer tp-yt-paper-tooltip,
+html.yt-rework ytd-playlist-header-renderer tp-yt-paper-tooltip *,
+html.yt-rework[data-ytr-pl-add] yt-tooltip .ytTooltipContainerDefaultTooltipContent,
+html.yt-rework[data-ytr-pl-add] yt-tooltip .ytTooltipContainerDefaultTooltipContent * {
+  pointer-events: none !important;
 }
 html.yt-rework .ytr-pl-add-btn {
   display: inline-flex !important;
@@ -2886,11 +2930,12 @@ html.yt-rework .ytr-pl-add-btn.is-saved:focus-visible {
   box-shadow: inset 0 0 0 1px var(--lt-accent), var(--lt-focus-ring) !important;
 }
 
-/* --- the anchored panel (native-chrome palette, like §17b) -------------- */
+/* --- the anchored panel (native-chrome palette, like §17b) --------------
+   An overlay: top / left / max-height are written inline by content.js
+   (placePlaylistPanel), so no header's overflow can clip it and focusing
+   its input never scrolls the card it opened from. */
 html.yt-rework .ytr-pl-panel {
-  position: absolute !important;
-  top: calc(100% + 8px) !important;
-  left: 0 !important;
+  position: fixed !important;
   z-index: 2900 !important; /* above the header, below YouTube's own dialogs */
   box-sizing: border-box !important;
   min-width: 240px !important;
