@@ -193,8 +193,11 @@ function redirectShorts() {
 }
 
 // SPA navigations: YouTube routes through the History API and fires
-// yt-navigate-finish. Patch push/replaceState to emit an event we can hear, then
-// listen for that, popstate, and YouTube's own navigation event. The pending
+// yt-navigate-finish. The push/replaceState patch below only ever sees calls
+// made in THIS isolated world — YouTube's own navigations (including the
+// in-app hops LearnTube's links ask for through spa-nav.js, v1.2.21) run in the
+// page's world and never pass through it (see Session S below). What actually
+// carries them here is popstate and YouTube's yt-navigate-finish. The pending
 // guard above makes overlapping channels harmless.
 ["pushState", "replaceState"].forEach((fn) => {
   const orig = history[fn];
@@ -303,30 +306,151 @@ let addTileOpen = false;
 let currentTopicId = null;
 
 // --- Step 23: "‹ Back to <topic>" arrival hint --------------------------------
-// The focus strip's Back link navigates home like any other anchor — YouTube
-// may SPA-route it or hard-load (we never fight the router) — so the
+// The focus strip's Back link goes home through YouTube's router (v1.2.21,
+// below) — or, if the router doesn't take it, as a hard load — so the
 // open-the-course hint rides per-tab sessionStorage, which survives BOTH paths
-// and dies with the tab (never synced, never persisted). Set on the Back
-// click, consumed one-shot by the next mountLearningHome on the home route.
-// A stale/deleted topic id falls back to the Library — fail-quiet by design.
+// and dies with the tab (never synced, never persisted). Set on a Back click
+// that navigates this tab (and only while the Library replaces home — S6 off
+// has no course view to open), consumed one-shot by the next mountLearningHome
+// on the home route. A stale/deleted topic id falls back to the Library —
+// fail-quiet by design. v1.2.21: the hint is for THAT arrival only (the
+// in-app hop, or its hard-load fallback, which took 27.6 s at 60 kbit/s), so
+// it carries its arming time and one older than OPEN_COURSE_HINT_TTL_MS — a
+// hop superseded by another navigation, say — is dropped unread, never left
+// to open a course later or to hold off the S7 redirect on a later fresh "/".
 const OPEN_COURSE_HINT = "ytr-open-course";
+const OPEN_COURSE_HINT_TTL_MS = 60000;
 
 function armOpenCourseHint(topicId) {
   try {
-    if (topicId) sessionStorage.setItem(OPEN_COURSE_HINT, topicId);
+    if (topicId)
+      sessionStorage.setItem(
+        OPEN_COURSE_HINT,
+        JSON.stringify({ id: topicId, at: Date.now() })
+      );
   } catch (_) {
     // storage unavailable -> Back simply lands on the Library
   }
 }
 
-function takeOpenCourseHint() {
+// The armed topic id while the hint is fresh, else null (a stale or
+// malformed hint is removed on sight). Read-only otherwise: the S7 check
+// peeks with it and leaves the hint for mountLearningHome to take.
+function readOpenCourseHint() {
   try {
-    const id = sessionStorage.getItem(OPEN_COURSE_HINT);
-    if (id) sessionStorage.removeItem(OPEN_COURSE_HINT);
-    return id || null;
+    const raw = sessionStorage.getItem(OPEN_COURSE_HINT);
+    if (!raw) return null;
+    let hint = null;
+    try {
+      hint = JSON.parse(raw);
+    } catch (_) {}
+    if (
+      hint &&
+      typeof hint.id === "string" &&
+      Date.now() - hint.at < OPEN_COURSE_HINT_TTL_MS
+    )
+      return hint.id;
+    sessionStorage.removeItem(OPEN_COURSE_HINT);
+    return null;
   } catch (_) {
     return null;
   }
+}
+
+function takeOpenCourseHint() {
+  const id = readOpenCourseHint();
+  try {
+    if (id) sessionStorage.removeItem(OPEN_COURSE_HINT);
+  } catch (_) {}
+  return id;
+}
+
+// --- v1.2.21: LearnTube's own links navigate in-app ---------------------------
+// Continue, Resume/Start, the course's lecture rows and the focus strip's
+// Back / Previous / Next / Up next rows are plain <a href> — and YouTube's
+// router only follows anchors YouTube rendered, so every one of them was a full
+// page load (~2.1 s click→playing, a 1.8 MB document, YouTube and LearnTube
+// booted from scratch, where YouTube's own Next takes ~1.35 s). A plain click
+// on one now goes through the router. The router lives in the page's world,
+// which this isolated script can't call, so spa-nav.js (a tiny MAIN-world
+// content script) receives the path as a string on SPA_NAV_EVENT and
+// dispatches YouTube's own yt-navigate; its preventDefault() on our event is
+// the ack. No ack (helper absent, ytd-app missing, a path it doesn't map) →
+// the click is left alone and the browser follows the link as before. Acked
+// but YouTube never starts (no yt-navigate-start within SPA_NAV_GRACE_MS) →
+// location.assign, the same load the link would have made. Anything that
+// isn't a plain same-tab click — Cmd/Ctrl/Shift/Alt, the middle button,
+// target=_blank (the module's "Open ↗") — stays entirely the browser's.
+// The one hop where the router would end somewhere else than the page load
+// did is Back (lecture → course): YouTube carries a playlist lecture on in its
+// miniplayer. spa-nav.js keeps that hop to the old outcome — video stopped,
+// no miniplayer — and leaves the user's own navigation alone.
+const SPA_NAV_EVENT = "yt-rework:navigate";
+const SPA_NAV_GRACE_MS = 700;
+
+// True when this activation navigates THIS tab: a primary-button click with no
+// modifier on a same-tab link. Enter on a focused link arrives as that same
+// click, so the keyboard path needs nothing extra.
+function isSameTabActivation(e, link) {
+  return (
+    e.button === 0 &&
+    !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) &&
+    (!link.target || link.target === "_self")
+  );
+}
+
+// The hop we asked for, from the ask until YouTube finishes a navigation:
+// { href, at, started }. A double-click asks twice: for the URL YouTube is
+// already loading, which it answers with no yt-navigate-start (so the second
+// ask ran out its grace and reloaded the page), or, once the strip has
+// re-rendered for the URL YouTube already pushed, for the lecture after it.
+// So for SPA_REPEAT_MS after a hop starts, a further click on any of our
+// links is swallowed (that covers any double-click), and a click for the
+// very URL still loading is swallowed until the hop finishes. After that
+// first second, a click on another link is the user's: it starts a new hop,
+// which YouTube's router lets supersede the first (each ask keeps its own
+// fallback, and the first was already started). SPA_HOP_STALE_MS only
+// bounds the bookkeeping for a hop YouTube starts but never finishes.
+const SPA_REPEAT_MS = 1000;
+const SPA_HOP_STALE_MS = 10000;
+let spaHop = null;
+window.addEventListener("yt-navigate-start", () => {
+  if (spaHop) spaHop.started = true;
+});
+window.addEventListener("yt-navigate-finish", () => {
+  spaHop = null;
+});
+
+// Hand one of our links to YouTube's router (or leave the click to the browser).
+function followInApp(e, link) {
+  if (e.defaultPrevented || !isSameTabActivation(e, link)) return;
+  const url = new URL(link.href, location.href);
+  if (url.origin !== location.origin) return;
+  const age = spaHop ? Date.now() - spaHop.at : Infinity;
+  if (
+    age < SPA_REPEAT_MS ||
+    (age < SPA_HOP_STALE_MS && spaHop.href === url.href)
+  ) {
+    e.preventDefault(); // part of the hop already on its way
+    return;
+  }
+  const previous = spaHop;
+  const hop = { href: url.href, at: Date.now(), started: false };
+  spaHop = hop; // before the ask: YouTube starts it synchronously, inside it
+  const acked = !document.dispatchEvent(
+    new CustomEvent(SPA_NAV_EVENT, {
+      detail: url.pathname + url.search, // a string: objects don't cross worlds
+      cancelable: true,
+    })
+  );
+  if (!acked) {
+    spaHop = previous;
+    return; // the browser follows the link, as before v1.2.21
+  }
+  e.preventDefault();
+  setTimeout(() => {
+    if (!hop.started) location.assign(url.href);
+  }, SPA_NAV_GRACE_MS);
 }
 
 // --- Topic store (read-modify-write on the shared settings object) -----------
@@ -2647,11 +2771,17 @@ function onLearningClick(e) {
     }
   }
   const btn = e.target.closest("[data-action]");
-  if (!btn) return;
   // Step 21: the whole card carries open-course, but a real deep-link inside
-  // it (Resume/Start) wins — let native navigation proceed.
+  // it (Resume/Start) wins; so do the links that sit in no action at all
+  // (Continue, the course's Resume and lecture rows). v1.2.21: they go through
+  // YouTube's router (followInApp; anything but a plain click stays native).
+  // A control INSIDE a link — the lecture row's done-tick — is still the control.
   const link = e.target.closest("a[href]");
-  if (link && btn.contains(link)) return;
+  if (link && (!btn || btn.contains(link))) {
+    followInApp(e, link);
+    return;
+  }
+  if (!btn) return;
   const action = btn.dataset.action;
   if (action && action.indexOf("-key") === -1) {
     e.preventDefault();
@@ -5794,9 +5924,11 @@ function renderFocusStrip(ctx) {
   }
 }
 
-// Delegated capture-phase click for the strip's three live pieces. Back lets
-// the native <a href="/"> proceed (YouTube's router — or a hard load — does
-// the navigation; we only arm the open-course hint). Up next (Session G)
+// Delegated capture-phase click for the strip's live pieces. Every link in it
+// (Back, Previous, Next, the Up next rows) goes through YouTube's router
+// (v1.2.21, followInApp — anything but a plain click stays native); Back also
+// arms the open-course hint, but only when it navigates THIS tab (a Cmd-click
+// opens a new tab, and the hint would linger here). Up next (Session G)
 // toggles the lecture list. Speed re-reads the live <video> each click (the
 // player can swap the element across SPA nav).
 function onRoomClick(e) {
@@ -5807,11 +5939,18 @@ function onRoomClick(e) {
   // in its own bar elsewhere — one shared handler for both.
   if (handleSpeedClick(e)) return;
 
-  const back = t.closest("[data-room-back]");
-  if (back) {
-    const strip = document.getElementById(FOCUS_STRIP_ID);
-    armOpenCourseHint(strip && strip.dataset.topicId);
-    return; // no preventDefault — the navigation IS the action
+  const link = t.closest("a[href]");
+  if (link) {
+    if (
+      link.hasAttribute("data-room-back") &&
+      isSameTabActivation(e, link) &&
+      togglesCache.replaceHome !== false // S6 off: no course view to open
+    ) {
+      const strip = document.getElementById(FOCUS_STRIP_ID);
+      armOpenCourseHint(strip && strip.dataset.topicId);
+    }
+    followInApp(e, link);
+    return;
   }
 
   // B1 (Session G): fold / unfold the Up next list. Re-render the strip from
@@ -6483,11 +6622,14 @@ chrome.storage.sync.get([SETTINGS_KEY, LEGACY_KEY], (res) => {
   // ONLY here (the hard-load seed), never on the SPA nav channels, so clicking the
   // logo / Home afterwards still reaches the Library, and a direct link (video /
   // search / playlist) is never redirected. replace() (like /shorts) so Back
-  // never loops.
+  // never loops. v1.2.21: a "‹ Back to <topic>" arrival (its open-course hint
+  // armed) is not a fresh landing either — the in-app Back never reaches here,
+  // but its hard-load fallback does, and it is going to the course.
   if (
     reworkEnabled &&
     togglesCache.startOnSubscriptions === true &&
-    location.pathname === "/"
+    location.pathname === "/" &&
+    !readOpenCourseHint()
   ) {
     // Session Q: flag the document so the storage.local seed's backfill (a
     // separate async callback that does NOT see this early return) doesn't kick
