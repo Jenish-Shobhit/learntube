@@ -2699,9 +2699,83 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
    v1.2.23, from its Watch / call-to-action button row; its row grows to fit).
    That is YouTube's own card in a view that shows native cards, so it is left
    as drawn. The S6-off native feed never stamps data-ytr-peek, so native stays
-   fully native. */
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-item-renderer:has(:is(ytd-ad-slot-renderer, ad-slot-view-model)) {
+   fully native.
+   v1.2.25: the same goes for the MASTHEAD slot at the top of the feed
+   (ytd-rich-grid-renderer > #masthead-ad, a sibling of #contents, not a row):
+   a muted autoplay video beside a banner, headline, Sponsored badge and See
+   more, 291px tall above 65px rows. The List recipe has no two-line form for it
+   either (§16·3 only strips the advertiser logo, the rest stays full size), so
+   in List it is not drawn and the first row sits right under the List/Grid bar.
+   CSS only, the ad's player is left alone. Undrawn, its video does exactly what
+   it already does before Peek is opened (§9 hides the whole feed then): YouTube
+   plays it at most once, muted, to the end, then resets it. Nothing keeps
+   running, so nothing needs stopping. Grid keeps it, fitted to the column (§16·15). */
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-item-renderer:has(:is(ytd-ad-slot-renderer, ad-slot-view-model)),
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad {
   display: none !important;
+}
+
+/* 16·15. v1.2.25: the masthead fits the Peek GRID column, at every width.
+   It is a flex row in a box as wide as the column less 2x24px (832px in the
+   full column, overflow hidden): the video at its 424px minimum + 16px gap,
+   then a side column (banner, logo + headline + ⋮, Sponsored, See more /
+   Book Now) capped at 436px. Two things went wrong in our column:
+   - Full width: the side column keeps the default auto min-width, so once an
+     advertiser logo loads it won't go below logo + the whole one-line
+     headline: 424 + 16 + 436 = 876px in 832, the ⋮ and the end of the
+     headline cut off. min-width:0 lets it take the 392px that is there (the
+     headline ellipsizes), so the box keeps the cards' edges.
+   - Narrower windows: YouTube restyles the masthead from its own
+     grid-N-columns class, N from the window width minus the guide, the same
+     number that sizes our column. At a column of 670px and under (grid-1/2)
+     it hides the side column and lays the headline and Sponsored OVER the
+     video, the badge in the page's near-black ink: unreadable on video in the
+     light theme. So in Peek Grid the side column is always the one drawn and
+     the over-the-video overlay never is: the Sponsored badge stays beside the
+     video, drawn as YouTube draws it there, at every width and class.
+   Some creatives also carry a separate disclosure label (ad-disclosure-
+   banner-view-model, e.g. "Paid promotion": white text on a dark chip).
+   YouTube draws it over the video's top-left corner in #banner-container, and
+   at grid-1/2 (or in a window of 638px or less) moves it into that overlay
+   instead. With the overlay never drawn here, #banner-container always is, so
+   the label keeps its usual corner. Every other piece of the overlay (headline,
+   Sponsored, advertiser, live note, reminder button, ⋮ with "About this ad")
+   has its twin in the side column.
+   Below a 748px column the side column would get under 260px, too narrow for
+   the logo (120px with its margins) plus a call-to-action button ("Book Now"
+   was clipped at 210-227px), so it wraps BELOW the video instead, the video
+   kept at its usual 424px. In a window under 671px YouTube sizes the box
+   itself, from the same class: 428px at grid-2 (the video fits) and 214px at
+   grid-1 (a column of 456px or less, e.g. zoomed in), where the video
+   spills ~210px past the box and ~100px past the column, as on YouTube's
+   own page and the call-to-action can lose a few px; the Sponsored badge still
+   fits. The collapsed state (the "Show ad" stub) keeps its own layout. Grid
+   only (List: §16·14), home, master on; the S6-off native feed and Premium
+   (empty slot) are untouched. */
+html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad {
+  container: ytr-masthead / inline-size !important;
+}
+html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer:not([collapsed]) #top-container > #right-container {
+  display: flex !important;
+  min-width: 0 !important;
+}
+html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer:not([collapsed]) #top-container > #banner-container {
+  display: block !important;
+}
+html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer #top-container > #video-overlay {
+  display: none !important;
+}
+@container ytr-masthead (max-width: 747px) {
+  html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer #top-container {
+    flex-wrap: wrap !important;
+    row-gap: 12px !important;
+  }
+  html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer #top-container > #video-container {
+    flex-grow: 0 !important;
+  }
+  html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer > #masthead-ad ytd-video-masthead-ad-v3-renderer #top-container > #right-container {
+    flex-basis: 100% !important;
+  }
 }
 
 /* =====================================================================
