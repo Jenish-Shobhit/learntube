@@ -919,10 +919,23 @@ function scrapePlaylistTitle(surface, listId) {
   return null;
 }
 
+// v1.2.19: a progress record is only ever worth keeping for a list some topic
+// holds. Every list= page used to scrape and write one — a /watch?…&list= of a
+// playlist nobody filed included — which pruneOrphanProgress dropped again on
+// the next topics change and the next visit wrote back: pure churn, and each
+// such write re-rendered the Library in every open tab.
+function isTrackedList(listId) {
+  return !!listId && topicsWithPlaylist(listId).length > 0;
+}
+
 function scrapePlaylistPage() {
   if (!reworkEnabled) return;
   const listId = currentListId();
   if (!listId) return;
+  // v1.2.19: untracked -> nothing to record. Before the sync seed lands we
+  // can't tell, so we don't write blind: the seed re-kicks this scrape, and
+  // the topicsChanged branch re-kicks it the moment the list gets filed.
+  if (!topicsSeeded || !isTrackedList(listId)) return;
   const surface = playlistSurface();
   if (!surface) return; // target page not visible yet — retry handles it
   const onPlaylistPage = location.pathname === "/playlist";
@@ -1002,9 +1015,9 @@ function scrapePlaylistPage() {
 // retry's 4 s window below, so rows 101+ were never scraped. A debounced
 // observer on the VISIBLE playlist page re-scrapes only when its row count
 // moved (a hover or our own header button changes nothing -> one cheap count,
-// no scrape). The retry attaches it on /playlist and sheds it on every other
-// route, on /results and on master-off; makeDecorateObserver also re-checks
-// shouldObserve before each re-attach.
+// no scrape). The retry attaches it on a tracked list's /playlist and sheds it
+// on every other route, on /results, on an untracked list and on master-off;
+// makeDecorateObserver also re-checks shouldObserve before each re-attach.
 let playlistRowsScraped = ""; // "<list>:<row count>" the last /playlist scrape saw
 const playlistRowObserver = makeDecorateObserver(
   playlistSurface,
@@ -1014,7 +1027,10 @@ const playlistRowObserver = makeDecorateObserver(
     const n = s.querySelectorAll(PLAYLIST_PAGE_ROWS).length;
     if (currentListId() + ":" + n !== playlistRowsScraped) scrapePlaylistPage();
   },
-  () => reworkEnabled && location.pathname === "/playlist" && !!currentListId()
+  () =>
+    reworkEnabled &&
+    location.pathname === "/playlist" &&
+    isTrackedList(currentListId())
 );
 
 // Playlist DOM hydrates late; re-scrape across a bounded window so late
@@ -1025,7 +1041,14 @@ const playlistRowObserver = makeDecorateObserver(
 const scrapePlaylistPageWithRetry = makeBoundedRetry(
   () => {
     // The decree: no LearnTube work on search; off a playlist nothing to do.
-    if (onSearchRoute() || !currentListId()) {
+    // v1.2.19: nor on a list no topic holds — but only once the topics are
+    // in; until then keep ticking so the first tick after the seed scrapes.
+    const listId = currentListId();
+    if (
+      onSearchRoute() ||
+      !listId ||
+      (topicsSeeded && !isTrackedList(listId))
+    ) {
       playlistRowObserver.disconnect();
       return true;
     }
@@ -2336,10 +2359,73 @@ function renderCourseInto(root, topic) {
   root.append(course);
 }
 
-// Re-render the already-mounted root in place (if present). Called by onChanged.
+// The nodes of a Library render that hold the user's in-progress state, keyed
+// by what they are + the topic they belong to: every input row (key
+// "<input action>|<topic id>"; the topic part is empty for the add-tile and the
+// first-run paste) and each card's ··· wrap ("menu|<topic id>") — of those,
+// only an OPEN one holds anything, so `openOnly` picks the ones worth keeping.
+function libraryStateSlots(root, openOnly) {
+  const slots = new Map();
+  root.querySelectorAll("input.ytr-input").forEach((input) => {
+    const key = input.dataset.action + "|" + (topicIdOf(input) || "");
+    slots.set(key, input.parentElement); // the makeInputRow row
+  });
+  root
+    .querySelectorAll(openOnly ? ".ytr-card-ovf.is-open" : ".ytr-card-ovf")
+    .forEach((wrap) => slots.set("menu|" + topicIdOf(wrap), wrap));
+  return slots;
+}
+
+// Re-render the already-mounted root in place (if present). Called by onChanged
+// (a progress / topics write from ANY tab or synced device) and by the
+// Library's own actions.
+// v1.2.19: a rebuild never eats what the user is in the middle of. It used to:
+// renderLearningInto starts with root.textContent = "", so a write that landed
+// while someone typed a topic name, pasted a link or had a card's ··· open
+// threw the text, the focus and the menu away. Now the nodes holding that state
+// (libraryStateSlots) are lifted out and put back into the same slot of the
+// fresh tree — the input keeps its value and error line — and focus (with the
+// caret / selection) inside one of them is restored. A slot the new render no
+// longer has (the add-tile closed, the topic deleted elsewhere, the course
+// left) just drops its node. Everything around them (counts, Continue, cards)
+// is fresh, so nothing goes stale while you type.
+// Two gestures can't survive even a carried move, so a render that lands
+// during one waits for its end handler (libraryRenderPending):
+//   - a card DRAG: rebuilding the dragged card strands dragend on a detached
+//     node (dragState / justDragged stick and swallow every later click);
+//   - an IME COMPOSITION: moving the input commits the half-composed text
+//     early (measured: "nam" left behind ahead of the finished "नमस्ते").
+let libraryRenderPending = false;
+let libraryComposing = null; // the Library input an IME composition runs in
 function renderLearningHome() {
   const root = document.getElementById(LEARNING_ROOT_ID);
-  if (root) renderLearningInto(root);
+  if (!root) return;
+  if (
+    (dragState && root.contains(dragState.el)) ||
+    (libraryComposing && root.contains(libraryComposing))
+  ) {
+    libraryRenderPending = true;
+    return;
+  }
+  libraryRenderPending = false;
+  const kept = libraryStateSlots(root, true);
+  const active = document.activeElement;
+  const refocus = [...kept.values()].some((n) => n.contains(active))
+    ? active
+    : null;
+  const sel =
+    refocus && refocus.matches("input")
+      ? [refocus.selectionStart, refocus.selectionEnd, refocus.selectionDirection]
+      : null;
+  renderLearningInto(root);
+  libraryStateSlots(root, false).forEach((slot, key) => {
+    const node = kept.get(key);
+    if (node) slot.replaceWith(node);
+  });
+  if (refocus && root.contains(refocus)) {
+    refocus.focus({ preventScroll: true });
+    if (sel) refocus.setSelectionRange(sel[0], sel[1], sel[2]);
+  }
 }
 
 // --- Event handling (delegated on the root) ----------------------------------
@@ -2557,6 +2643,15 @@ function onLearningKeydown(e) {
   }
 }
 
+// v1.2.19: track an IME composition in a Library input so renderLearningHome
+// can hold a rebuild until it ends; the held render runs on the next task,
+// once the IME has finished committing.
+function onLearningComposition(e) {
+  libraryComposing = e.type === "compositionstart" ? e.target : null;
+  if (!libraryComposing && libraryRenderPending)
+    setTimeout(renderLearningHome, 0);
+}
+
 // (No focus-out handler: onLearningFocusOut saved the per-lecture notes, and
 // notes are a killed non-goal — removed from the course view in Step 22 and
 // from the watch rail in Step 23. Nothing on these surfaces persists on blur.)
@@ -2663,6 +2758,9 @@ function onLearningDragEnd() {
   setTimeout(() => {
     justDragged = false;
   }, 0);
+  // v1.2.19: a write that landed mid-drag held its re-render (see
+  // renderLearningHome) — the Library catches up now.
+  if (libraryRenderPending) renderLearningHome();
 }
 
 // Persist a card reorder. mutateTopics is read-modify-write that never clobbers
@@ -2771,6 +2869,8 @@ function mountLearningHome() {
   // Delegated listeners attached once per root (re-renders reuse the node).
   root.addEventListener("click", onLearningClick);
   root.addEventListener("keydown", onLearningKeydown);
+  root.addEventListener("compositionstart", onLearningComposition);
+  root.addEventListener("compositionend", onLearningComposition);
   // Step 13: drag-to-reorder topic cards (handle-driven DnD).
   root.addEventListener("dragstart", onLearningDragStart);
   root.addEventListener("dragover", onLearningDragOver);
@@ -6383,6 +6483,9 @@ chrome.storage.sync.get([SETTINGS_KEY, LEGACY_KEY], (res) => {
   // Session M: inject "＋ Add to LearnTube" if we hard-loaded straight onto a
   // /playlist?list=… page (no-op on every other route).
   mountPlaylistAddWithRetry();
+  // v1.2.19: the playlist scrape waits for the topics (it records tracked
+  // lists only) — they are in now. No-op off a list page.
+  scrapePlaylistPageWithRetry();
   // …and stamp the surfaces with no decorate pass of their own (watch sidebar,
   // grid shelves) on a hard load.
   reapplyBlockedSweep();
@@ -6606,6 +6709,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (topicsChanged) {
       // A delete-topic may have orphaned a scraped record.
       pruneOrphanProgress();
+      // v1.2.19: the list on screen may have just been filed (the playlist
+      // header's Add, a course's "add module", a first-run paste — here or in
+      // another synced tab). Untracked lists aren't scraped, so scrape the
+      // visible page now rather than leave the record to the hydration fetch
+      // alone; an unfiled list sheds the row observer. No-op off a list page.
+      scrapePlaylistPageWithRetry();
       // The Library reflects the new topic set / order.
       mountLearningHome();
       renderLearningHome();
