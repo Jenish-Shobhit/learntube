@@ -100,6 +100,51 @@ function applyToggles() {
   h.toggleAttribute("data-ytr-show-home", t.replaceHome === false);
 }
 
+// --- v1.2.24: the extension-update guard --------------------------------------
+// An update from the store — or a reload, a disable, an uninstall — cuts every
+// YouTube tab already open off from LearnTube, and Chrome leaves the OLD copy
+// of this script running in them: chrome.runtime.id is gone (reading it can
+// even throw — chrome.runtime itself is undefined if this script never touched
+// it before), every chrome.storage get and set throws "Extension context
+// invalidated." on the spot, a call already in flight never calls back, and
+// storage.onChanged falls silent. The stylesheet stays applied, and MV3 never
+// injects the new version into a tab that is already open — so the tab stays
+// orphaned until it is reloaded (all measured, CfT 155). Until v1.2.24 a star,
+// a block, an archive or a topic edit there changed the page and was never
+// saved, and a read mark or a scrape threw.
+//
+// ctxAlive() is the one test. Every storage call asks it first and fails
+// cleanly instead (done(false); the sync queue and lock let go), and the work
+// that exists only to be stored — the playlist scrape, the background
+// hydration, the store migration — stops. The hard-load seeds don't ask: they
+// run in the injecting task, alive by construction. Everything that only DRAWS
+// from what this tab already holds keeps running, so navigating an orphaned tab
+// still gets the Library, the lecture's strip and the inbox, as of the update.
+// A LearnTube control used there does nothing but say so (orphaned(); the first
+// navigation says so too — showUpdatedNotice); a LearnTube LINK is left to the
+// browser, whose full load brings the tab back on the new version.
+let ctxDead = false;
+
+function ctxAlive() {
+  if (ctxDead) return false;
+  try {
+    if (chrome.runtime.id) return true;
+  } catch (_) {
+    // chrome.runtime went with the context
+  }
+  ctxDead = true;
+  return false;
+}
+
+// A LearnTube control asks this first. True when the script is orphaned: the
+// user is told (showUpdatedNotice) and the control does nothing else — no
+// optimistic change that could never be saved.
+function orphaned() {
+  if (ctxAlive()) return false;
+  showUpdatedNotice();
+  return true;
+}
+
 // --- Bounded-retry utility ---------------------------------------------------
 // YouTube hydrates pages late and lazy-loads rows, so several per-nav jobs
 // (mount the Learning shell, decorate Subscriptions, scrape a playlist) must
@@ -434,6 +479,9 @@ window.addEventListener("yt-navigate-finish", () => {
 // Hand one of our links to YouTube's router (or leave the click to the browser).
 function followInApp(e, link) {
   if (e.defaultPrevented || !isSameTabActivation(e, link)) return;
+  // v1.2.24: orphaned by an update -> the browser's own load, which brings
+  // the tab back on the new version (see ctxAlive).
+  if (!ctxAlive()) return;
   const url = new URL(link.href, location.href);
   if (url.origin !== location.origin) return;
   const age = spaHop ? Date.now() - spaHop.at : Infinity;
@@ -889,7 +937,10 @@ const SYNC_LOCK_MAX_MS = 5000;
 // the lock — so when the wait does run out, two of them still can't race.
 let syncQueue = Promise.resolve();
 
-function withSyncLock(job) {
+// `lost` (v1.2.24): run when the cutoff frees a holder whose callback can never
+// come — an update orphaned this script mid-call (see ctxAlive) — so the job's
+// caller still hears that it failed.
+function withSyncLock(job, lost) {
   syncQueue = syncQueue.then(
     () =>
       new Promise((next) => {
@@ -902,7 +953,10 @@ function withSyncLock(job) {
               resolve();
               next();
             };
-            const timer = setTimeout(release, SYNC_LOCK_MAX_MS);
+            const timer = setTimeout(() => {
+              release();
+              if (lost && !ctxAlive()) lost();
+            }, SYNC_LOCK_MAX_MS);
             try {
               job(release);
             } catch (e) {
@@ -942,10 +996,23 @@ const SYNC_FRESH_TRIES = 4;
 // storage.onChanged drives every surface. `done(ok)` runs either way; a refused
 // write is named in the in-page notice unless `quiet` (writes nobody clicked
 // for).
+// v1.2.24: in a script an update orphaned (see ctxAlive) nothing can land — on
+// the way in, after the wait for the queue and lock, or with the call already
+// in flight — so `done(false)` runs at once, the caller's optimistic mirror goes
+// back, and the notice says why.
 function writeSync(key, fn, done, quiet) {
+  const orphanedWrite = () => {
+    if (!quiet) showUpdatedNotice();
+    if (done) done(false);
+  };
+  if (!ctxAlive()) return orphanedWrite();
   withSyncLock((release) => {
     let tries = 0;
     const attempt = () => {
+      if (!ctxAlive()) {
+        release();
+        return orphanedWrite();
+      }
       const asked = performance.now();
       chrome.storage.sync.get(SYNC_KEYS, (res) => {
         if (performance.now() - asked > SYNC_FRESH_MS && ++tries < SYNC_FRESH_TRIES)
@@ -975,7 +1042,7 @@ function writeSync(key, fn, done, quiet) {
       });
     };
     attempt();
-  });
+  }, orphanedWrite);
 }
 
 // --- v1.2.22: bring the store to its resting shape (the migration) -----------
@@ -1042,6 +1109,11 @@ function migrateLegacy(tries = 0) {
     migrateLegacy();
   };
   withSyncLock((release) => {
+    if (!ctxAlive()) {
+      // v1.2.24: orphaned by an update (a retry outlived it) -> nothing to tidy
+      release();
+      return finish();
+    }
     const asked = performance.now();
     chrome.storage.sync.get(SYNC_KEYS, (res) => {
       if (performance.now() - asked > SYNC_FRESH_MS) {
@@ -1154,6 +1226,59 @@ function removeSyncNotice() {
   const note = document.getElementById(SYNC_NOTICE_ID);
   if (note) note.remove();
 }
+
+// v1.2.24: the same line, in a tab LearnTube was cut off from (see ctxAlive),
+// with the way out. Worded for both causes: after an update the reload brings
+// the new version, after a disable plain YouTube. Unlike a refused write's line
+// it stays until acted on — the tab can't heal by itself — and while it is up,
+// another control adds nothing (it is the only line that carries a button).
+// Clicking the line still dismisses it. A control used after that says it
+// again; a navigation says it only if nothing has yet (below).
+const UPDATED_NOTICE_TEXT = "LearnTube was updated or turned off — reload this tab.";
+const RELOAD_BUTTON_STYLE = {
+  "margin-left": "12px",
+  padding: "3px 12px",
+  border: "0",
+  "border-radius": "var(--lt-radius-pill)",
+  background: "var(--lt-accent)",
+  color: "var(--lt-on-accent)",
+  "font-family": "inherit",
+  "font-size": "inherit",
+  "font-weight": "600",
+  "line-height": "inherit",
+  cursor: "pointer",
+};
+
+let updatedNoticeShown = false;
+
+function showUpdatedNotice() {
+  const up = document.getElementById(SYNC_NOTICE_ID);
+  if (up && up.querySelector("button")) return; // already saying so
+  showSyncNotice(UPDATED_NOTICE_TEXT);
+  const note = document.getElementById(SYNC_NOTICE_ID);
+  if (!note) return; // master off, or no body yet
+  updatedNoticeShown = true;
+  clearTimeout(syncNoticeTimer); // stays up
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.textContent = "Reload";
+  Object.keys(RELOAD_BUTTON_STYLE).forEach((p) =>
+    reload.style.setProperty(p, RELOAD_BUTTON_STYLE[p], "important")
+  );
+  reload.addEventListener("click", (e) => {
+    e.stopPropagation(); // a reload, not also a dismiss
+    location.reload();
+  });
+  note.appendChild(reload);
+}
+
+// The first navigation in an orphaned tab says it unasked: the page it lands on
+// is drawn as of the cut-off — the lecture watched now isn't recorded, nor the
+// read mark, and changes made in other tabs never arrive — which no control
+// would reveal. Once — a dismissed line stays dismissed.
+window.addEventListener("yt-navigate-finish", () => {
+  if (!updatedNoticeShown && !ctxAlive()) showUpdatedNotice();
+});
 
 // --- Topic store --------------------------------------------------------------
 // Every topic mutation goes through here: `fn(s)` edits `s.topics` (or replaces
@@ -1545,6 +1670,7 @@ function sameProgressVideos(a, b) {
 // dedicated-page scrape already cached, and collapsing the count would inflate %.
 // The one exception is v1.2.14's `complete` self-heal (see below).
 function writePlaylistProgress(listId, freshVideos, title, complete) {
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
     const progress = res[PROGRESS_KEY] || {};
     const prevRec = progress[listId] || {};
@@ -1678,6 +1804,7 @@ function writePlaylistProgress(listId, freshVideos, title, complete) {
 // a watched lecture is a durable override — the K1 escape hatch (see
 // isLectureComplete). No-op when the lecture isn't scraped yet (nothing to tick).
 function mutateVideoDone(listId, videoId, done) {
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
     const progress = res[PROGRESS_KEY] || {};
     const rec = progress[listId];
@@ -1707,6 +1834,7 @@ function mutateVideoDone(listId, videoId, done) {
 // seed (gated on topicsSeeded so an early local seed can't wipe everything).
 function pruneOrphanProgress() {
   if (!topicsSeeded) return; // topics not loaded yet — never prune blind
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   // v1.2.22: nor against an EMPTY topic list. Synced items can land out of
   // order on another device, and a store some other build wrote may read as no
   // topics for a moment — while records cost nothing to keep. Deleting the last
@@ -1789,6 +1917,7 @@ function isTrackedList(listId) {
 
 function scrapePlaylistPage() {
   if (!reworkEnabled) return;
+  if (!ctxAlive()) return; // v1.2.24: orphaned — a scrape could never be stored
   const listId = currentListId();
   if (!listId) return;
   // v1.2.19: untracked -> nothing to record. Before the sync seed lands we
@@ -1889,7 +2018,8 @@ const playlistRowObserver = makeDecorateObserver(
   () =>
     reworkEnabled &&
     location.pathname === "/playlist" &&
-    isTrackedList(currentListId())
+    isTrackedList(currentListId()) &&
+    ctxAlive() // v1.2.24: an orphaned tab has nothing to scrape for
 );
 
 // Playlist DOM hydrates late; re-scrape across a bounded window so late
@@ -1902,11 +2032,13 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
     // The decree: no LearnTube work on search; off a playlist nothing to do.
     // v1.2.19: nor on a list no topic holds — but only once the topics are
     // in; until then keep ticking so the first tick after the seed scrapes.
+    // v1.2.24: nor in a tab an update orphaned — nothing it reads can be stored.
     const listId = currentListId();
     if (
       onSearchRoute() ||
       !listId ||
-      (topicsSeeded && !isTrackedList(listId))
+      (topicsSeeded && !isTrackedList(listId)) ||
+      !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
       return true;
@@ -2206,6 +2338,7 @@ function hydratePlaylistInBackground(listId) {
   if (!reworkEnabled || !listId || hydratedLists.has(listId)) return;
   hydratedLists.add(listId); // claim it SYNCHRONOUSLY — no double-fetch
   runWhenIdle(() => {
+    if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> nowhere to store it
     // Accept: text/html is explicit insurance — fetch's default "*/*" invites
     // YouTube to answer with an SPA JSON payload that carries no ytInitialData.
     fetch(playlistUrl(listId), {
@@ -2234,6 +2367,7 @@ function hydratePlaylistInBackground(listId) {
 // document only, so the next hard load re-queues the list.
 const ABSORB_DEFER_MAX = 40; // ~2 min consecutive on /results -> drop this absorb
 function absorbPlaylistHtml(listId, html, deferrals) {
+  if (!ctxAlive()) return; // v1.2.24: orphaned mid-fetch -> nowhere to store it
   if (onSearchRoute()) {
     const n = (deferrals || 0) + 1;
     if (n > ABSORB_DEFER_MAX) return; // give up quietly; next hard load retries
@@ -2267,6 +2401,7 @@ function absorbPlaylistHtml(listId, html, deferrals) {
 // (this hydration or the real DOM scrape) rebuilds the record wholesale and
 // drops the marker, which is exactly the intended reset.
 function markHydrateFailed(listId) {
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
     const progress = res[PROGRESS_KEY] || {};
     const prev = progress[listId] || {};
@@ -2373,7 +2508,8 @@ function backfillMissingPlaylistScrapes() {
   const step = (n) => {
     // documentDoomed re-checked per step, not just at entry: an S7 redirect can
     // be decided AFTER the queue started, and a doomed document must not fetch.
-    if (n >= PLAYLIST_FETCH_MAX || documentDoomed) return;
+    // (v1.2.24: nor one an update orphaned — see ctxAlive.)
+    if (n >= PLAYLIST_FETCH_MAX || documentDoomed || !ctxAlive()) return;
     if (onSearchRoute()) {
       if (++deferrals > BACKFILL_DEFER_MAX) return; // give up; next hard load retries
       setTimeout(() => step(n), BACKFILL_DEFER_MS); // same n — no budget burned
@@ -3311,6 +3447,7 @@ function showErr(el, msg) {
 }
 
 function handleAction(action, el) {
+  if (orphaned()) return; // v1.2.24: an update cut this tab off — say so
   if (action === "add-topic") {
     const input = rowInput(el);
     const name = input ? input.value.trim() : "";
@@ -3561,6 +3698,10 @@ function onLearningDragStart(e) {
   if (kind !== "topic") return; // Step 21: only topic cards drag
   const card = grip.closest(".ytr-card");
   if (!card) return;
+  if (orphaned()) {
+    e.preventDefault(); // v1.2.24: no reorder that could never be saved
+    return;
+  }
   dragState = { el: card };
   justDragged = false;
   if (e.dataTransfer) {
@@ -4736,6 +4877,14 @@ function closeNativeMenu() {
 function onNativeBlockActivate(e) {
   e.preventDefault();
   e.stopPropagation();
+  if (orphaned()) {
+    // v1.2.24: a row offered before an update cut this tab off — nothing is
+    // blocked (or hidden); the notice says why, and the menu closes as a
+    // picked item's would.
+    closeNativeMenu();
+    removeNativeBlockItem();
+    return;
+  }
   const item = e.currentTarget;
   const ck = item && item.dataset ? item.dataset.ytrChan : null;
   // Belt (2) against a wrong-channel window: re-resolve the remembered row NOW
@@ -5269,6 +5418,7 @@ function buildPlaylistPanel(listId) {
     row.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (orphaned()) return; // v1.2.24: an update cut this tab off — say so
       // The Library's own writer — and we only confirm on a write that really
       // landed: the topic may have been deleted in another synced tab between
       // this panel being built and the click.
@@ -5305,6 +5455,7 @@ function buildPlaylistPanel(listId) {
       ev.preventDefault();
       ev.stopPropagation();
     }
+    if (orphaned()) return; // v1.2.24: say so; the typed name stays in the box
     // A blank name is allowed and meaningful: the new topic then adopts the
     // playlist's real scraped title, exactly like the first-run paste flow.
     createTopicWithPlaylist(input.value, listId, (ok) => {
@@ -5429,6 +5580,7 @@ function mountPlaylistAdd() {
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (orphaned()) return; // v1.2.24: an update cut this tab off — say so
     openPlaylistPanel();
   });
 
@@ -5635,6 +5787,7 @@ function refreshSubsArchived(browse) {
 // and fires yt-navigate-finish; navigating back re-decorates the now-read row.
 function markCurrentWatchRead() {
   if (!reworkEnabled) return;
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   const vid = currentWatchVideoId(); // same /watch gate + v= read, one place
   if (!vid || readCache[vid]) return; // off-page, unknown, or already read
   readCache[vid] = Date.now(); // optimistic local update
@@ -6417,6 +6570,7 @@ function handleSpeedClick(e) {
   if (!btn) return false;
   e.preventDefault();
   e.stopPropagation();
+  if (orphaned()) return true; // v1.2.24: an update cut this tab off — say so
   if (speedAdShowing()) return true; // v1.2.16: inert during an ad
   const act = btn.getAttribute("data-speed-action");
   if (act === "reset") setSpeed(1);
@@ -6483,6 +6637,8 @@ function onSpeedKeyDown(e) {
   const src = (path && path[0]) || e.target;
   if (isSpeedTypingTarget(src) || isSpeedTypingTarget(document.activeElement))
     return; // the search box, a comment field, a rename input — leave it alone
+  // v1.2.24: an update cut this tab off — say so, and leave the key to YouTube.
+  if (orphaned()) return;
   e.preventDefault();
   e.stopPropagation();
   setSpeed(speedTarget + (up ? speedStep : -speedStep));
@@ -6682,6 +6838,7 @@ function onRoomClick(e) {
   if (up) {
     e.preventDefault();
     e.stopPropagation();
+    if (orphaned()) return; // v1.2.24: an update cut this tab off — say so
     upNextOpen = !upNextOpen;
     const ctx = resolveCourseContext();
     if (ctx) renderFocusStrip(ctx);
@@ -6904,6 +7061,7 @@ let archivedCache = {};
 
 // Read-modify-write the archived map alone (never touches read/progress/notes).
 function mutateArchived(fn) {
+  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
   chrome.storage.local.get({ [ARCHIVED_KEY]: {} }, (res) => {
     const archived = res[ARCHIVED_KEY] || {};
     fn(archived);
@@ -7209,6 +7367,20 @@ function setChannelStars(key, val) {
 function onSubsClick(e) {
   const t = e.target;
   if (!t || !t.closest) return;
+
+  // v1.2.24: an update cut this tab off (see ctxAlive). Our controls only say
+  // so — still swallowing the click, so a star never opens the video — and
+  // nothing changes (no glyph, no archive, no filter); a ··· menu left open
+  // closes, as after any pick.
+  if (!ctxAlive()) {
+    if (t.closest(".ytr-stars, .ytr-ovf, [data-vip-toggle]")) {
+      e.preventDefault();
+      e.stopPropagation();
+      showUpdatedNotice();
+    }
+    closeOverflowMenus();
+    return;
+  }
 
   // 1. Star rating.
   const star = t.closest(".ytr-star");
