@@ -676,6 +676,22 @@ html.yt-rework:not([data-ytr-show-home]) ytd-browse[page-subtype="home"] ytd-fee
 html.yt-rework:not([data-ytr-show-home]) ytd-browse[page-subtype="home"] #chips-wrapper {
   display: none !important;
 }
+/* v1.2.23: ...and the frosted band YouTube draws for that chip bar. On a Home
+   that has chips (logged in) YouTube paints ytd-app's #frosted-glass in its
+   with-chipbar mode: a FIXED 112px strip (masthead 56 + chips 56), solid while
+   the page loads (loading-with-chipbar), then blurred and 80-90% opaque
+   (with-chipbar), and it stays that tall with the chips hidden above. So an
+   empty frosted band sat at y 56-112 over the Library, the empty state and the
+   course view as soon as they scrolled under it. Cut it back to the masthead's
+   own 56px rather than hiding it: in this mode YouTube switches the masthead's
+   own background off, so this strip IS the masthead's frosted backdrop.
+   Only while Home is replaced (S6 on) AND the home browse is on screen:
+   #frosted-glass sits BEFORE ytd-page-manager in #content, hence the :has()
+   on #content. Every other route, and the S6-off native Home with its chips,
+   keeps YouTube's band. */
+html.yt-rework:not([data-ytr-show-home]) ytd-app > #content:has(> ytd-page-manager > ytd-browse[page-subtype="home"]:not([hidden])) > #frosted-glass:is(.with-chipbar, .loading-with-chipbar) {
+  height: 56px !important; /* geometry (YouTube's masthead height), not a token */
+}
 
 /* =====================================================================
    10·DS. Injected-UI design system — the --lt-* tokens (ONE source)
@@ -830,8 +846,10 @@ html.yt-rework #yt-rework-learning {
 
 /* --- K5: slim page header — "Library" + the reconciling counts on ONE baseline
    row (was a title-over-subtitle stack with the Peek pill floated right; the
-   Peek controls moved to the bottom feed-bar). Keeps the §14 space-7 frosted-
-   glass top clearance and tabular numerals. */
+   Peek controls moved to the bottom feed-bar). Keeps the space-7 (56px) top
+   spacing and tabular numerals. (That 56px began as clearance under YouTube's
+   112px frosted band; since v1.2.23 §9 cuts the band to the masthead's 56px on
+   the replaced Home, so it is plain breathing room under the masthead now.) */
 html.yt-rework #yt-rework-learning .ytr-head {
   display: flex;
   align-items: baseline;
@@ -1459,13 +1477,13 @@ html.yt-rework #yt-rework-learning.ytr-animate .ytr-grid > *:nth-child(n + 4) {
    ===================================================================== */
 
 /* --- "‹ Library" back row (above the header, per the mock) --------------- */
-/* H-Bug 1 (root cause): the pill is the injected root's TOPMOST element, and
-   YouTube's fixed `#frosted-glass.with-chipbar` masthead backdrop overlays the
-   top ~112px of the browse column. With only --lt-space-6 (28px) of top pad the
-   pill sat at y=84 — its label fell UNDER that translucent blur and read as an
-   "empty box" (verified live over CDP). Use --lt-space-7 (56px), the SAME
-   clearance `.ytr-head` uses to seat the "Library" title exactly at the frosted
-   glass's 112px bottom edge, so the pill clears it too and the label shows. */
+/* H-Bug 1: the pill is the injected root's TOPMOST element. With only
+   --lt-space-6 (28px) of top pad it sat at y=84, under YouTube's fixed 112px
+   `#frosted-glass.with-chipbar` band, and its label read as an "empty box"
+   (verified live over CDP). The band itself is the real fix now (§9, v1.2.23:
+   cut to the masthead's 56px on the replaced Home, so nothing sits under it at
+   rest). The pad stays --lt-space-7 (56px), the SAME top spacing `.ytr-head`
+   gives the Library title, so the view doesn't jump when a course opens. */
 html.yt-rework #yt-rework-learning .ytr-course-back-row {
   padding: var(--lt-space-7) var(--lt-space-1) 0;
 }
@@ -2494,6 +2512,24 @@ html.yt-rework[data-ytr-peek] ytd-browse[page-subtype="home"] ytd-rich-grid-rend
   padding-right: 0 !important;
 }
 
+/* 16·0c. v1.2.23: Peek GRID is always three cards across. YouTube picks the
+   column count itself from the grid's own width, against a minimum card width
+   that a per-account experiment moves (310px, or 270px in some profiles). The
+   880px column above sits right on that edge (3 needs 874px at 270, ~994 at
+   310), so the same Library showed 3x267 cards in one profile and 2x408 in
+   another. Pin it to 3 (overrides YouTube's inline value; cards stay 267px in
+   the full column). Only from 900px up: below that the column has shrunk with
+   the window (the mini guide and scrollbar take ~87px) and a third card would
+   drop below ~250px, smaller than any YouTube draws (~265px), so YouTube's own
+   count takes over again (2 down to a ~600-670px window, then 1). Grid only:
+   List is §16·1, and the S6-off native feed (no data-ytr-peek) keeps YouTube's
+   own count. */
+@media (min-width: 900px) {
+  html.yt-rework[data-ytr-peek]:not([data-ytr-peek-view="list"]) ytd-browse[page-subtype="home"] ytd-rich-grid-renderer {
+    --ytd-rich-grid-items-per-row: 3 !important;
+  }
+}
+
 /* 16·1. Collapse the grid to one column (mirrors §1). */
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-grid-renderer {
   --ytd-rich-grid-items-per-row: 1 !important;
@@ -2658,9 +2694,12 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
    a block the List recipe cannot render as a two-line row simply does not
    render. Display-only, never reorders.
    Scope is deliberately narrow: List Peek, home, master on. Peek GRID is NOT
-   included — there the ad renders at exactly the card size of its neighbours
-   (424x317, same as the video cards), so there is nothing to fix; and the S6-off
-   native feed never stamps data-ytr-peek, so native stays fully native. */
+   included: there the ad is a card in the same column, as wide as the video
+   cards beside it, only a little taller (252-282px against 228px measured in
+   v1.2.23, from its Watch / call-to-action button row; its row grows to fit).
+   That is YouTube's own card in a view that shows native cards, so it is left
+   as drawn. The S6-off native feed never stamps data-ytr-peek, so native stays
+   fully native. */
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-item-renderer:has(:is(ytd-ad-slot-renderer, ad-slot-view-model)) {
   display: none !important;
 }
