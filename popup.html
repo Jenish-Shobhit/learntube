@@ -162,10 +162,24 @@
     flex: 0 0 auto;
   }
   .blocked-x:hover { color: #ff6961; background: #241819; }
+  /* v1.2.22: why a change didn't save (sync storage full / rate-limited). One
+     calm line above the panels; hidden until a write is refused. */
+  .sync-error {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid #3d2e1f;
+    border-radius: 8px;
+    background: #1d1711;
+    color: #f0b67f;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .sync-error[hidden] { display: none; }
 </style>
 </head>
 <body>
   <h1>LearnTube</h1>
+  <p class="sync-error" id="sync-error" role="status" hidden></p>
   <div class="panel">
     <div class="row master">
       <span class="label">Master switch</span>

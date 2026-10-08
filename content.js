@@ -6,11 +6,21 @@
 // the injected Library / course / focus-strip DOM, the playlist scrape, the
 // Block row inside YouTube's own menu, and all chrome.storage state.
 
-// All durable state lives in a single chrome.storage.sync object under
-// SETTINGS_KEY. masterEnabled is the master on/off switch. Future steps add
-// more fields to this object (block toggles, topics, stars, …) without
-// reshaping it. Default is master ON.
+// Durable synced state lives in chrome.storage.sync, ONE item per kind
+// (v1.2.22): SETTINGS_KEY holds the small switchboard (masterEnabled — the
+// master on/off switch, default ON — toggles, peekView, speedStep and the two
+// speed keys), TOPICS_KEY the Library's topics, STARS_KEY the creator ratings,
+// BLOCKED_KEY the blocklist. Chrome caps every sync item at 8,192 bytes (key +
+// JSON). Up to v1.2.21 all four lived inside the one `settings` item, so a big
+// Library plus stars plus blocks filled it and EVERY later write failed, the
+// popup's switches included. Split, each kind has its own 8 KB, and a full one
+// can't take the others down. `settings` keeps a mirror of the three for
+// builds older than v1.2.22 — see §v1.2.22 below (LEGACY_FIELD, migrateLegacy).
 const SETTINGS_KEY = "settings";
+const TOPICS_KEY = "topics";
+const STARS_KEY = "stars";
+const BLOCKED_KEY = "blocked";
+const SYNC_KEYS = [SETTINGS_KEY, TOPICS_KEY, STARS_KEY, BLOCKED_KEY];
 const DEFAULT_SETTINGS = { masterEnabled: true };
 // Legacy key from the old "Subscriptions — List View" build; migrated once.
 const LEGACY_KEY = "listModeEnabled";
@@ -32,12 +42,12 @@ function apply(enabled) {
 }
 
 // --- v1.1 "The Switchboard" — the nine switches, Peek, Block -----------------
-// All durable state still rides the ONE synced `settings` object (zero new
-// top-level keys). Phase 1 adds `settings.toggles` (the switches); Phase 2
-// adds `settings.peekView` ("grid"|"list", the remembered Peek view); Phase 3
-// adds `settings.blockedCreators` ({ "<channelKey>": ts }). Every field is
-// ABSENT on a v1.0 install and reads as its default, so an untouched upgrade
-// behaves byte-identically — zero migration.
+// Phase 1 adds `settings.toggles` (the switches); Phase 2 adds
+// `settings.peekView` ("grid"|"list", the remembered Peek view); Phase 3 adds
+// the blocklist ({ "<channelKey>": ts } — settings.blockedCreators until
+// v1.2.22 gave it its own BLOCKED_KEY item; mirrored there since). Every field
+// is ABSENT on a v1.0 install and reads as its default, so an untouched upgrade
+// behaves byte-identically.
 //
 // Phase 1 defaults = v1.0 exactly: the six hide-switches ON, startOnSubscriptions
 // OFF. applyToggles stamps a data-ytr-show-* attr on <html> when a hide is turned
@@ -69,7 +79,7 @@ let togglesCache = Object.assign({}, DEFAULT_TOGGLES);
 // here so they exist before any async callback (seed / onChanged) runs.
 let peekOn = false; // session-only — resets when you leave the Library
 let peekView = "grid"; // mirror of settings.peekView (remembered)
-let blockedCache = {}; // mirror of settings.blockedCreators
+let blockedCache = {}; // mirror of the synced blocklist (BLOCKED_KEY)
 
 // Merge stored toggles over the defaults so an absent field reads as its default.
 function readToggles(settings) {
@@ -268,12 +278,12 @@ window.addEventListener("yt-navigate-finish", syncRouteStamp);
 // The one thing CSS can't do besides routing: CREATE new DOM. Step 3 hid
 // YouTube's home feed; this mounts a single root in its place. Step 5 makes it
 // data-driven: real topics + playlists, created/edited inline and persisted in
-// chrome.storage.sync under settings.topics.
+// chrome.storage.sync under TOPICS_KEY.
 // All of its appearance lives in CSS section 10, gated on html.yt-rework; JS
 // here only injects/renders/removes the node and keeps it mounted across SPA nav.
 const LEARNING_ROOT_ID = "yt-rework-learning";
 
-// Live mirror of settings.topics. Seeded from storage on first read and kept in
+// Live mirror of the synced topics. Seeded from storage on first read and kept in
 // sync by the storage.onChanged listener. Render reads from here.
 let topicsCache = [];
 // True once topicsCache reflects REAL stored topics (not the initial empty
@@ -453,30 +463,714 @@ function followInApp(e, link) {
   }, SPA_NAV_GRACE_MS);
 }
 
-// --- Topic store (read-modify-write on the shared settings object) -----------
-// Every mutation goes through here so masterEnabled (and other future fields) is
-// never clobbered. We don't re-render here — storage.onChanged drives the render
-// so synced tabs stay consistent.
-function mutateTopics(fn, done) {
-  chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    const settings = Object.assign({}, DEFAULT_SETTINGS, res[SETTINGS_KEY]);
-    settings.topics = Array.isArray(settings.topics)
-      ? settings.topics.slice()
-      : [];
-    fn(settings);
-    chrome.storage.sync.set({ [SETTINGS_KEY]: settings }, () => {
-      // Surface (but tolerate) a write failure; storage stays source of truth.
-      const failed = !!chrome.runtime.lastError;
-      if (failed) {
-        console.warn("[yt-rework] topics write failed:", chrome.runtime.lastError);
+// --- v1.2.22: the synced store, one item per kind -----------------------------
+// Up to v1.2.21 the topics, the stars and the blocklist rode INSIDE `settings`
+// as these fields. They still do, as a MIRROR: a device not yet on v1.2.22 reads
+// only `settings`, and a 1.2.21 that finds no settings.topics prunes every
+// watched-progress record (manual ticks included) as orphaned. So every write
+// rebuilds the mirror (withMirror) in the same set as the key it changes, and
+// nothing ever strips a mirror that fits. The own keys are the truth here; the
+// mirror is a copy for old builds — and the place their edits arrive. Its
+// topics leave out the saved `videos` lists: v1.2.21 never reads them (only
+// "Save to topic" appends there, and a fold takes that in), and without them
+// the topics fit the mirror for nearly every Library.
+const LEGACY_FIELD = {
+  [TOPICS_KEY]: "topics",
+  [STARS_KEY]: "stars",
+  [BLOCKED_KEY]: "blockedCreators",
+};
+// A fingerprint of the mirror, written next to it by every v1.2.22 writer. A
+// mirror whose fingerprint matches is our own copy — possibly a step behind
+// the keys (another writer landed in between), so it is re-copied, never
+// merged back: merging a stale copy of ours would resurrect a deletion. A
+// mismatch means a v1.2.21 device (which keeps the field but can't update it)
+// or the pre-update data wrote the mirror, and it is folded into the keys.
+const MIRROR_TAG = "mirrorTag";
+// The whole `settings` item, mirror included, is kept under this many bytes —
+// 1.2 KB short of Chrome's 8,192 cap, so an old device can still add to it and
+// the switches always fit. A mirror that doesn't fit is dropped (stars and the
+// blocklist first, then the topics): data that big sits within 1.2 KB of the
+// one 8 KB item v1.2.21 has, where that build's own writes are already failing
+// or about to. (The cost: a v1.2.21 device left without settings.topics prunes
+// its progress — only for the very largest Libraries.)
+const MIRROR_BUDGET = 7000;
+
+// What this tab knows chrome.storage.sync holds, key by key: filled by the
+// hard-load seed, then advanced by every storage.onChanged. A write Chrome
+// REFUSES fires no onChanged, so this is also the truth an optimistic mirror (a
+// star, a block, the Peek view) rolls back to when its write fails.
+const syncRaw = {};
+let syncSeeded = false;
+
+function hasOwn(obj, key) {
+  return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function syncSettingsOf(raw) {
+  const s = raw[SETTINGS_KEY];
+  return s && typeof s === "object" ? s : DEFAULT_SETTINGS;
+}
+
+// One kind's stored value: its own key once that exists, else its legacy field
+// inside `settings` (an install that hasn't migrated yet — the back-compat
+// read), else empty. Malformed reads as empty. Fresh objects per
+// chrome.storage get, so a writer may mutate them.
+function syncValue(raw, key) {
+  const v =
+    raw[key] !== undefined ? raw[key] : syncSettingsOf(raw)[LEGACY_FIELD[key]];
+  if (key === TOPICS_KEY) return Array.isArray(v) ? v : [];
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+
+function isEmptyKind(v) {
+  return Array.isArray(v) ? v.length === 0 : !v || Object.keys(v).length === 0;
+}
+
+// JSON with every object's keys sorted: chrome.storage hands objects back with
+// sorted keys, so this is the form two copies can be compared (and
+// fingerprinted) in.
+function canonJSON(value) {
+  return JSON.stringify(value, (k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.keys(v)
+          .sort()
+          .reduce((o, key) => {
+            o[key] = v[key];
+            return o;
+          }, {})
+      : v
+  );
+}
+
+// Bytes Chrome charges an item, exactly (checked against getBytesInUse): the
+// key plus the value as Chrome's own JSON writer spells it, in UTF-8. Where that
+// differs from JSON.stringify().length: a non-ASCII character costs its UTF-8
+// bytes (é 2, Devanagari 3, an emoji 4); '<', U+2028 and U+2029 are written as
+// \uXXXX escapes (6 bytes) and a lone surrogate as U+FFFD (3); a number outside
+// int32 is stored as a double — from 1e12 up in exponent form (a Date.now() is
+// "1.727000000001e+12"), and a whole one below that gains ".0". (Our keys are
+// plain ASCII, so the key counts its length.)
+function syncBytes(key, value) {
+  return key.length + jsonBytes(value);
+}
+
+function jsonBytes(v) {
+  if (v === null) return 4;
+  if (typeof v === "boolean") return v ? 4 : 5;
+  if (typeof v === "number") {
+    if (!isFinite(v)) return 4; // written as null
+    if (Number.isInteger(v) && v >= -2147483648 && v <= 2147483647) return String(v).length;
+    const a = Math.abs(v);
+    if (a >= 1e12 || a < 1e-6) return v.toExponential().length;
+    const t = String(v);
+    return t.length + (/[.e]/.test(t) ? 0 : 2);
+  }
+  if (typeof v === "string") {
+    let n = 2;
+    for (let i = 0; i < v.length; i++) {
+      const c = v.charCodeAt(i);
+      if (c === 0x22 || c === 0x5c || c === 8 || c === 9 || c === 10 || c === 12 || c === 13) n += 2;
+      else if (c < 0x20 || c === 0x3c || c === 0x2028 || c === 0x2029) n += 6;
+      else if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c < 0xdc00 && (v.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+        n += 4; // a surrogate pair: one 4-byte character
+        i++;
+      } else n += 3;
+    }
+    return n;
+  }
+  if (typeof v !== "object") return 0;
+  let n = 2;
+  let count = 0;
+  if (Array.isArray(v)) {
+    v.forEach((x) => {
+      n += x === undefined || typeof x === "function" ? 4 : jsonBytes(x);
+      count++;
+    });
+  } else {
+    Object.keys(v).forEach((k) => {
+      if (v[k] === undefined || typeof v[k] === "function") return;
+      n += jsonBytes(k) + 1 + jsonBytes(v[k]);
+      count++;
+    });
+  }
+  return n + Math.max(count - 1, 0);
+}
+
+function fingerprint(value) {
+  const str = canonJSON(value);
+  let h = 0x811c9dc5; // FNV-1a
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function mirrorTag(settings) {
+  const m = {};
+  Object.keys(LEGACY_FIELD).forEach((key) => {
+    if (hasOwn(settings, LEGACY_FIELD[key])) m[LEGACY_FIELD[key]] = settings[LEGACY_FIELD[key]];
+  });
+  return fingerprint(m);
+}
+
+// …and, on every `settings` we write, the fingerprint of the `settings` this
+// write READ. foldBack compares it with what the write replaced: equal means
+// the writer saw that value and changed it on purpose; different means it
+// overwrote something it never saw. (Left out of "is the store at rest" —
+// it is about the write, not the data.)
+const MIRROR_FROM = "mirrorFrom";
+
+function withoutFrom(settings) {
+  const s = Object.assign({}, settings);
+  delete s[MIRROR_FROM];
+  return s;
+}
+
+// Mirror content no v1.2.22 writer put there (pre-update data, or a v1.2.21
+// device's edit): fold it into the keys before it is overwritten.
+function mirrorIsForeign(settings) {
+  const any = Object.keys(LEGACY_FIELD).some((k) => hasOwn(settings, LEGACY_FIELD[k]));
+  return any && settings[MIRROR_TAG] !== mirrorTag(settings);
+}
+
+// `settings` with its mirror rebuilt from `kinds` (the three kinds' values):
+// every non-empty kind that fits MIRROR_BUDGET, the topics kept longest, and
+// the fingerprint. The ONE place a mirror's shape is decided — every writer and
+// the migration go through it, so they can't disagree about what to drop.
+// A kind as the mirror carries it: topics without their saved `videos`.
+function mirrorOf(key, value) {
+  if (key !== TOPICS_KEY) return value;
+  return value.map((t) => {
+    if (!t || typeof t !== "object") return t;
+    const copy = Object.assign({}, t);
+    delete copy.videos;
+    return copy;
+  });
+}
+
+function withMirror(settings, kinds) {
+  const base = Object.assign({}, settings);
+  Object.keys(LEGACY_FIELD).forEach((k) => delete base[LEGACY_FIELD[k]]);
+  delete base[MIRROR_TAG];
+  const mirrored = {};
+  Object.keys(LEGACY_FIELD).forEach((k) => (mirrored[k] = mirrorOf(k, kinds[k])));
+  const tiers = [[TOPICS_KEY, STARS_KEY, BLOCKED_KEY], [TOPICS_KEY], []];
+  for (let i = 0; i < tiers.length; i++) {
+    const s = Object.assign({}, base);
+    tiers[i].forEach((k) => {
+      if (!isEmptyKind(mirrored[k])) s[LEGACY_FIELD[k]] = mirrored[k];
+    });
+    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) s[MIRROR_TAG] = mirrorTag(s);
+    if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
+  }
+}
+
+// Fold a legacy field into the value its own key already holds. Union only:
+// a legacy topic the key lacks is appended; one it has gains any playlist /
+// saved video it lacks (and the legacy name, if the key's copy is still
+// unnamed); a star the key lacks is added (where both rate a channel the key
+// wins — it is the newer copy); a block the key lacks is added, and a block in
+// both keeps the newer timestamp. Nothing in the key is removed or reordered, so
+// an old device sending `topics: []` can never empty the Library. Returns the
+// merged value, or null when the key already holds all of it.
+function foldLegacy(key, own, legacy) {
+  let changed = false;
+  if (key === TOPICS_KEY) {
+    const out = Array.isArray(own) ? own.slice() : [];
+    if (!Array.isArray(own)) changed = true; // malformed key -> rebuilt
+    (Array.isArray(legacy) ? legacy : []).forEach((lt) => {
+      if (!lt || typeof lt !== "object") return;
+      const i = out.findIndex((t) => t && t.id === lt.id);
+      if (i < 0) {
+        out.push(lt);
+        changed = true;
+        return;
       }
-      // Optional completion hook (used by adoptScrapedTopicNames' in-flight
-      // latch); runs on success or failure so the latch always clears. Passes
-      // whether the write actually landed (sync quota etc.) — lastError is only
-      // readable here, so callers showing a confirmation depend on this flag.
-      if (done) done(!failed);
+      const t = Object.assign({}, out[i]);
+      let grew = false;
+      ["playlists", "videos"].forEach((list) => {
+        const have = Array.isArray(t[list]) ? t[list] : [];
+        const extra = (Array.isArray(lt[list]) ? lt[list] : []).filter(
+          (x) => x && !have.some((y) => y && y.id === x.id)
+        );
+        if (extra.length) {
+          t[list] = have.concat(extra);
+          grew = true;
+        }
+      });
+      if (!t.name && lt.name) {
+        t.name = lt.name;
+        grew = true;
+      }
+      if (grew) {
+        out[i] = t;
+        changed = true;
+      }
+    });
+    return changed ? out : null;
+  }
+  const ok = own && typeof own === "object" && !Array.isArray(own);
+  const out = Object.assign({}, ok ? own : {});
+  if (!ok) changed = true;
+  const from = legacy && typeof legacy === "object" ? legacy : {};
+  Object.keys(from).forEach((k) => {
+    const add =
+      key === BLOCKED_KEY
+        ? !hasOwn(out, k) || from[k] > out[k] // newest block time wins
+        : !hasOwn(out, k);
+    if (add) {
+      out[k] = from[k];
+      changed = true;
+    }
+  });
+  return changed ? out : null;
+}
+
+// A kind's value as a writer should start from: its own key, with whatever a
+// foreign mirror holds for it folded in — or, before the key exists, the
+// legacy field itself.
+function kindBase(res, key, foreign = mirrorIsForeign(res[SETTINGS_KEY])) {
+  const s = res[SETTINGS_KEY];
+  const own = res[key];
+  const leg = hasOwn(s, LEGACY_FIELD[key]) ? s[LEGACY_FIELD[key]] : undefined;
+  let v = own;
+  if (own === undefined) v = leg;
+  else if (leg !== undefined && foreign) v = foldLegacy(key, own, leg) || own;
+  return syncValue({ [key]: v }, key);
+}
+
+// The store brought to rest — every kind in its own key (a foreign mirror's
+// content folded in, the pre-update data copied over), the mirror rebuilt from
+// those keys by withMirror — with `fn` applied on the way to `key`'s value (a
+// kind, or SETTINGS_KEY; none for the migration). Returns { items, stuck }:
+// the items that change, as ONE set — one write per action, and the mirror
+// never passes through a shape withMirror wouldn't build. `extras`: foreign
+// `settings` values no longer in the store (foldBack), folded the same way.
+// STUCK: a fold that would push a kind's key past Chrome's 8,192-byte item cap
+// can't land yet. Then that kind keeps its key as stored — `fn` still applies
+// to it, so a deletion or a cleared star always goes through — and the mirror
+// stays as read, fingerprint still mismatched, for a later write or migration
+// to fold once there is room; only `key`'s own field follows the write
+// (followField). The kinds that do fit are folded and written as usual.
+const ITEM_CAP = 8192;
+
+function restItems(res, key, fn, extras) {
+  const s0 = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : null;
+  const foreign = mirrorIsForeign(s0);
+  const items = {};
+  const kinds = {};
+  const stuck = {};
+  const edit = (v) => {
+    const copy = JSON.parse(JSON.stringify(v));
+    const out = fn(copy);
+    return out === undefined ? copy : out;
+  };
+  Object.keys(LEGACY_FIELD).forEach((k) => {
+    const plain = kindBase(res, k, false); // the key as stored (or the legacy field before it exists)
+    let v = foreign ? kindBase(res, k, true) : plain;
+    (extras || []).forEach((e) => {
+      if (hasOwn(e, LEGACY_FIELD[k])) v = foldLegacy(k, v, e[LEGACY_FIELD[k]]) || v;
+    });
+    if (k === key) {
+      let out = edit(v);
+      if (v !== plain && syncBytes(k, out) > ITEM_CAP) {
+        stuck[k] = { before: plain, after: (out = edit(plain)) };
+      }
+      items[k] = kinds[k] = out;
+      return;
+    }
+    const write =
+      res[k] === undefined
+        ? hasOwn(s0, LEGACY_FIELD[k]) || !isEmptyKind(v)
+        : canonJSON(v) !== canonJSON(res[k]);
+    if (write && syncBytes(k, v) > ITEM_CAP) {
+      stuck[k] = true;
+      v = plain;
+    } else if (write) items[k] = v;
+    kinds[k] = v;
+  });
+  const isStuck = Object.keys(stuck).length > 0;
+  let s = s0;
+  if (key === SETTINGS_KEY) {
+    s = Object.assign({}, DEFAULT_SETTINGS, s0);
+    const out = fn(s);
+    if (out !== undefined) s = out;
+  }
+  if (!s) return { items, stuck: isStuck };
+  if (!isStuck) {
+    const want = withMirror(s, kinds);
+    if (key === SETTINGS_KEY || canonJSON(withoutFrom(want)) !== canonJSON(withoutFrom(s0))) {
+      want[MIRROR_FROM] = fingerprint(s0);
+      if (fitsItem(want, res, kinds) || key === SETTINGS_KEY) items[SETTINGS_KEY] = want;
+    }
+    return { items, stuck: false };
+  }
+  if (!key) return { items, stuck: true }; // the migration: just the kinds that fit
+  const next = Object.assign({}, s);
+  if (key !== SETTINGS_KEY) followField(next, key, kinds[key], stuck[key]);
+  next[MIRROR_FROM] = fingerprint(s0);
+  // (A `settings` write IS the user's change: it goes out even if it can't fit, so
+  // a refusal is reported, never swallowed.)
+  if (fitsItem(next, res, kinds) || key === SETTINGS_KEY) items[SETTINGS_KEY] = next;
+  return { items, stuck: true };
+}
+
+// While the mirror stays foreign (STUCK above), `key`'s field follows the write
+// so a later fold can't undo it: when the kind's fold was stuck, the change is
+// replayed onto the foreign field (removals removed, additions and edits put in
+// — a foreign topic gains, never loses, playlists); otherwise the field becomes
+// the written value, which now holds all of it.
+function followField(next, key, value, change) {
+  const field = LEGACY_FIELD[key];
+  let v;
+  if (!change) v = mirrorOf(key, value);
+  else if (key === TOPICS_KEY) {
+    const was = new Map(change.before.map((t) => [t && t.id, t]));
+    const now = new Set(change.after.map((t) => t && t.id));
+    v = (Array.isArray(next[field]) ? next[field] : []).filter(
+      (t) => !(t && was.has(t.id) && !now.has(t.id))
+    );
+    change.after.forEach((t) => {
+      if (!t || (was.has(t.id) && canonJSON(was.get(t.id)) === canonJSON(t))) return;
+      const m = mirrorOf(TOPICS_KEY, [t])[0];
+      const i = v.findIndex((x) => x && x.id === t.id);
+      if (i < 0) v.push(m);
+      else v[i] = (foldLegacy(TOPICS_KEY, [m], [v[i]]) || [m])[0];
+    });
+  } else {
+    const f = next[field];
+    v = Object.assign({}, f && typeof f === "object" && !Array.isArray(f) ? f : {});
+    Object.keys(change.before).forEach((k) => {
+      if (!hasOwn(change.after, k)) delete v[k];
+    });
+    Object.keys(change.after).forEach((k) => {
+      if (change.before[k] !== change.after[k]) v[k] = change.after[k];
+    });
+  }
+  if (isEmptyKind(v)) delete next[field];
+  else next[field] = v;
+}
+
+// A foreign `settings` can sit right at the cap (a v1.2.21 device filled it), and
+// one more byte would refuse the whole write. Make room by dropping, in turn,
+// mirror fields the keys already hold — never one with content still to fold —
+// blocks, then stars, then the write's MIRROR_FROM, and the topics LAST: a
+// v1.2.21 device left without settings.topics prunes its progress. False if
+// that still isn't enough: a kind's write then leaves `settings` alone.
+function fitsItem(next, res, kinds) {
+  [BLOCKED_KEY, STARS_KEY, MIRROR_FROM, TOPICS_KEY].forEach((k) => {
+    if (syncBytes(SETTINGS_KEY, next) <= ITEM_CAP) return;
+    if (k === MIRROR_FROM) delete next[MIRROR_FROM];
+    else if (hasOwn(next, LEGACY_FIELD[k]) && foldLegacy(k, kinds[k], next[LEGACY_FIELD[k]]) === null)
+      delete next[LEGACY_FIELD[k]];
+  });
+  return syncBytes(SETTINGS_KEY, next) <= ITEM_CAP;
+}
+
+// --- v1.2.22: one synced read-modify-write at a time, across YouTube tabs ----
+// Every write here reads the store, edits it and sets it back. Two tabs doing
+// that at once both read the same "before" and the second set wipes the first
+// one's change — and since each kind's write also rewrites the `settings`
+// mirror, that is any two writes, not just two of the same kind. So they queue
+// on one Web Lock, shared by every YouTube tab (same origin). The popup lives on
+// the extension's origin and can't join the queue — its writes stay small (a
+// switch, an unblock) and quick. Nothing may wait on it for long: a tab that
+// dies mid-write drops the lock with it; a holder whose callback never comes (an
+// extension reload orphaning this script) lets go after SYNC_LOCK_MAX_MS; and a
+// tab that can't get the lock within SYNC_LOCK_MAX_MS — the holder frozen in a
+// background tab, say — writes without it, as every write did before v1.2.22.
+const SYNC_LOCK = "learntube-sync";
+const SYNC_LOCK_MAX_MS = 5000;
+
+// This tab's own writes also queue here, one after another, BEFORE asking for
+// the lock — so when the wait does run out, two of them still can't race.
+let syncQueue = Promise.resolve();
+
+function withSyncLock(job) {
+  syncQueue = syncQueue.then(
+    () =>
+      new Promise((next) => {
+        let started = false;
+        const run = () => {
+          started = true;
+          return new Promise((resolve) => {
+            const release = () => {
+              clearTimeout(timer);
+              resolve();
+              next();
+            };
+            const timer = setTimeout(release, SYNC_LOCK_MAX_MS);
+            try {
+              job(release);
+            } catch (e) {
+              release();
+              console.warn("[yt-rework] synced write failed:", e && e.message);
+            }
+          });
+        };
+        const fallback = () => {
+          if (!started) run(); // no lock (none here, or the wait ran out)
+        };
+        try {
+          navigator.locks
+            .request(SYNC_LOCK, { signal: AbortSignal.timeout(SYNC_LOCK_MAX_MS) }, run)
+            .catch(fallback);
+        } catch (_) {
+          fallback();
+        }
+      })
+  );
+}
+
+// The lock orders our tabs, not the popup or another device. A read whose answer
+// a busy tab took longer than SYNC_FRESH_MS to see (measured up to 713 ms with
+// four YouTube tabs loading at once) may already be overtaken by one of those,
+// so it is asked again, a few times. That narrows the window; it can't close it
+// (chrome.storage has no compare-and-set).
+const SYNC_FRESH_MS = 100;
+const SYNC_FRESH_TRIES = 4;
+
+// Read-modify-write ONE kind. `fn` gets its current value (settings: the whole
+// object with DEFAULT_SETTINGS filled in) to mutate in place, or returns a
+// replacement. Writes that kind's key (and, for a kind, `settings` for its
+// mirror) in ONE set, which Chrome applies all-or-nothing (measured: one item
+// over the cap and nothing is written) — so a star can't clobber a topic edit
+// and a full Library can't block a switch. Nothing re-renders here —
+// storage.onChanged drives every surface. `done(ok)` runs either way; a refused
+// write is named in the in-page notice unless `quiet` (writes nobody clicked
+// for).
+function writeSync(key, fn, done, quiet) {
+  withSyncLock((release) => {
+    let tries = 0;
+    const attempt = () => {
+      const asked = performance.now();
+      chrome.storage.sync.get(SYNC_KEYS, (res) => {
+        if (performance.now() - asked > SYNC_FRESH_MS && ++tries < SYNC_FRESH_TRIES)
+          return attempt();
+        const extras = migrateExtras.slice();
+        let rest;
+        try {
+          rest = restItems(res, key, fn, extras);
+        } catch (e) {
+          // a mutate that throws writes nothing, but still frees the queue and
+          // reports back, so no caller waits forever and no latch sticks
+          release();
+          console.warn("[yt-rework] " + key + " write not attempted:", e && e.message);
+          if (done) done(false);
+          return;
+        }
+        chrome.storage.sync.set(rest.items, () => {
+          const err = chrome.runtime.lastError;
+          release();
+          if (!err && !rest.stuck) dropExtras(extras); // folded in by this write
+          if (err) {
+            console.warn("[yt-rework] " + key + " write failed:", err.message);
+            if (!quiet) showSyncNotice(syncFailureText(key, err));
+          }
+          if (done) done(!err);
+        });
+      });
+    };
+    attempt();
+  });
+}
+
+// --- v1.2.22: bring the store to its resting shape (the migration) -----------
+// The first run after the update copies the v1.2.21 fields into their own keys
+// and fingerprints them as our mirror — nothing is removed from `settings`. It
+// runs again whenever a change leaves the store off that shape: a v1.2.21
+// device edited the mirror (folded in, union only — foldLegacy), a writer
+// outside the lock left the mirror a step behind (re-copied), a mirror now fits
+// or no longer does. Safe in every tab at once: it holds the lock, re-reads,
+// and a store already at rest is a no-op. A refused set (quota) leaves things
+// as they were — syncValue keeps reading the mirror for a kind with no key —
+// and is not retried until `settings` changes or the next load.
+// What a fold can't know is a deletion: a device on v1.2.21 re-sending a topic
+// deleted here brings it back. A resurrection, never a loss (no tombstones).
+const MIGRATE_RETRY_MS = 300;
+const MIGRATE_TRIES = 20;
+let migrateBusy = false; // one chain per tab at a time…
+let migrateAgain = false; // …and one more after it if asked meanwhile
+let migrateRefused = null; // canonJSON of the `settings` a refused set read
+let migrateExtras = []; // overwritten foreign mirrors still to fold (foldBack)
+
+function dropExtras(done) {
+  migrateExtras = migrateExtras.filter((e) => done.indexOf(e) < 0);
+}
+
+function needsMigrate(raw) {
+  const s = raw[SETTINGS_KEY];
+  if (!s || typeof s !== "object" || canonJSON(s) === migrateRefused) return false;
+  return Object.keys(restItems(raw, null).items).length > 0;
+}
+
+// The lock orders our tabs only. A write whose read came just before a v1.2.21
+// device's edit of the mirror landed (or the popup, or a fold whose read was a
+// moment old) overwrites that edit — chrome.storage has no compare-and-set. But
+// every tab sees what a change replaced, as its oldValue: if that was a foreign
+// mirror holding something the keys still lack, it is folded back in. Union only,
+// so the usual case — a fold that already took it in — is a no-op. Not when the
+// writer READ this very value (its MIRROR_FROM says so): then it folded the
+// mirror itself and changed it on purpose — folding it back would undo a
+// deletion made right here.
+function foldBack(prev, next) {
+  if (!prev || typeof prev !== "object" || !mirrorIsForeign(prev)) return;
+  if (next && typeof next === "object" && next[MIRROR_FROM] === fingerprint(prev)) return;
+  const lost = Object.keys(LEGACY_FIELD).some(
+    (key) =>
+      hasOwn(prev, LEGACY_FIELD[key]) &&
+      foldLegacy(key, kindBase(syncRaw, key), prev[LEGACY_FIELD[key]]) !== null
+  );
+  if (!lost) return;
+  migrateExtras.push(prev);
+  migrateLegacy();
+}
+
+function migrateLegacy(tries = 0) {
+  if (migrateBusy && tries === 0) {
+    migrateAgain = true;
+    return;
+  }
+  migrateBusy = true;
+  const finish = () => {
+    migrateBusy = false;
+    if (!migrateAgain) return;
+    migrateAgain = false;
+    migrateLegacy();
+  };
+  withSyncLock((release) => {
+    const asked = performance.now();
+    chrome.storage.sync.get(SYNC_KEYS, (res) => {
+      if (performance.now() - asked > SYNC_FRESH_MS) {
+        // A busy tab: let the others go first and ask again shortly.
+        release();
+        if (tries < MIGRATE_TRIES)
+          setTimeout(() => migrateLegacy(tries + 1), MIGRATE_RETRY_MS);
+        else finish(); // the fallback read covers it until next time
+        return;
+      }
+      const extras = migrateExtras.slice();
+      let rest;
+      try {
+        rest = restItems(res, null, null, extras);
+      } catch (e) {
+        release();
+        console.warn("[yt-rework] tidying the synced store failed:", e && e.message);
+        return finish();
+      }
+      // A queued fold-back stays queued until it has landed: while a fold is
+      // stuck for room, the next write (or migration) tries it again.
+      if (Object.keys(rest.items).length === 0) {
+        if (!rest.stuck) dropExtras(extras); // the keys already hold them
+        release();
+        return finish();
+      }
+      chrome.storage.sync.set(rest.items, () => {
+        const err = chrome.runtime.lastError;
+        release();
+        if (err) {
+          migrateRefused = canonJSON(res[SETTINGS_KEY]);
+          console.warn("[yt-rework] tidying the synced store failed:", err.message);
+        } else if (!rest.stuck) dropExtras(extras);
+        finish();
+      });
     });
   });
+}
+
+// --- v1.2.22: say so when Chrome refuses a synced write -----------------------
+// Until now a refused write (the 8 KB item cap, sync's write-rate limits) only
+// reached the console: a star or a block showed, then wasn't there on the next
+// load, and a new topic just never appeared. The tab that acted now shows one
+// calm line at the foot of the page for a few seconds (click to dismiss). It is
+// the one page-level notice LearnTube draws, so its look rides inline on the
+// same --lt-* tokens as everything else injected.
+const SYNC_NOTICE_ID = "ytr-sync-notice";
+const SYNC_NOTICE_MS = 9000;
+const SYNC_NOTICE_STYLE = {
+  position: "fixed",
+  left: "50%",
+  bottom: "24px",
+  transform: "translateX(-50%)",
+  "z-index": "3000",
+  "box-sizing": "border-box",
+  width: "max-content",
+  "max-width": "min(560px, calc(100vw - 32px))",
+  padding: "10px 16px",
+  "border-radius": "var(--lt-radius-ctl)",
+  border: "1px solid var(--lt-track)",
+  background: "var(--lt-surface)",
+  color: "var(--lt-text)",
+  "box-shadow": "var(--lt-shadow)",
+  "font-family": "var(--lt-font)",
+  "font-size": "var(--lt-fs-sm)",
+  "line-height": "var(--lt-leading-body)",
+  "text-align": "center",
+  cursor: "pointer",
+};
+const SYNC_FULL_HINT = {
+  [TOPICS_KEY]: "that Library change wasn't saved. Delete a topic you've finished to make room.",
+  [STARS_KEY]: "that rating wasn't saved. Clear a few star ratings to make room.",
+  [BLOCKED_KEY]: "that channel wasn't blocked. Unblock a few in the LearnTube popup to make room.",
+  [SETTINGS_KEY]: "that setting wasn't saved.",
+};
+let syncNoticeTimer = 0;
+
+// Chrome's own words, measured: "Resource::kQuotaBytesPerItem quota exceeded"
+// (the 8 KB cap) and "This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE
+// quota." (the rate limit; there is a per-hour one too).
+function syncFailureText(key, err) {
+  const m = String((err && err.message) || "");
+  if (/WRITE_OPERATIONS/i.test(m))
+    return "Chrome sync is limiting how fast LearnTube can save, so that wasn't saved. Try again in a little while.";
+  if (/quota/i.test(m))
+    return "LearnTube's synced storage is full — " + SYNC_FULL_HINT[key];
+  return "LearnTube couldn't save that change. Please try again.";
+}
+
+function showSyncNotice(text) {
+  if (!reworkEnabled || !document.body) return;
+  let note = document.getElementById(SYNC_NOTICE_ID);
+  if (!note) {
+    note = document.createElement("div");
+    note.id = SYNC_NOTICE_ID;
+    note.setAttribute("role", "status");
+    Object.keys(SYNC_NOTICE_STYLE).forEach((p) =>
+      note.style.setProperty(p, SYNC_NOTICE_STYLE[p], "important")
+    );
+    note.addEventListener("click", removeSyncNotice);
+    document.body.appendChild(note);
+  }
+  note.textContent = text;
+  clearTimeout(syncNoticeTimer);
+  syncNoticeTimer = setTimeout(removeSyncNotice, SYNC_NOTICE_MS);
+}
+
+function removeSyncNotice() {
+  clearTimeout(syncNoticeTimer);
+  const note = document.getElementById(SYNC_NOTICE_ID);
+  if (note) note.remove();
+}
+
+// --- Topic store --------------------------------------------------------------
+// Every topic mutation goes through here: `fn(s)` edits `s.topics` (or replaces
+// it). `done(ok)` reports whether the write landed — lastError is only readable
+// in the callback, so callers showing a confirmation depend on it (and
+// adoptScrapedTopicNames' in-flight latch clears on it either way).
+function mutateTopics(fn, done, quiet) {
+  writeSync(
+    TOPICS_KEY,
+    (topics) => {
+      const s = { topics };
+      fn(s);
+      return s.topics;
+    },
+    done,
+    quiet
+  );
 }
 
 function newTopicId() {
@@ -519,6 +1213,9 @@ function addPlaylistToTopic(topicId, listId, done) {
   let ok = false;
   mutateTopics(
     (s) => {
+      // Per run: restItems may run this twice (the merged value, then the key as
+      // stored) and only the last run is written — it alone may claim success.
+      ok = false;
       const t = s.topics.find((x) => x.id === topicId);
       if (!t) return; // gone (deleted elsewhere) -> write nothing, report false
       t.playlists = Array.isArray(t.playlists) ? t.playlists : [];
@@ -603,7 +1300,7 @@ function parsePlaylistId(raw) {
 // title?, duration?, watched, ratio }] } — title/duration are OPTIONAL (absent
 // on pre-Step-19 scrapes and on rows whose read failed; backfilled on the next
 // playlist open, never blanked once known).
-// The Learning home joins this cache against settings.topics at render time to
+// The Learning home joins this cache against the synced topics at render time to
 // show a real per-topic bar + a resume link to the next unwatched video.
 const PROGRESS_KEY = "progress";
 const WATCHED_RATIO = 0.95; // YouTube marks "watched" near the end; tolerate credits.
@@ -1003,13 +1700,18 @@ function mutateVideoDone(listId, videoId, done) {
 }
 
 // Drop progress records for playlists no longer referenced by ANY topic. The
-// delete-topic path only edits settings.topics — it never
+// delete-topic path only edits the synced topics — it never
 // touches storage.local.progress — so a deleted topic's scraped record would
 // linger forever. This bounds the map to the user's current topic set. Called
 // after every topicsCache refresh (sync onChanged) and once from each hard-load
 // seed (gated on topicsSeeded so an early local seed can't wipe everything).
 function pruneOrphanProgress() {
   if (!topicsSeeded) return; // topics not loaded yet — never prune blind
+  // v1.2.22: nor against an EMPTY topic list. Synced items can land out of
+  // order on another device, and a store some other build wrote may read as no
+  // topics for a moment — while records cost nothing to keep. Deleting the last
+  // topic leaves its records until the next non-empty change prunes them.
+  if (topicsCache.length === 0) return;
   const live = new Set();
   topicsCache.forEach((t) => {
     (Array.isArray(t.playlists) ? t.playlists : []).forEach((pl) => {
@@ -1824,9 +2526,11 @@ function topicDisplayName(t) {
 }
 
 // Persist the adopted name: once an unnamed topic's first playlist has a
-// scraped title, write it into settings.topics so the name is durable, synced,
+// scraped title, write it into the synced topics so the name is durable, synced,
 // and renameable. Guarded so it only writes while something is adoptable —
-// after one write every such topic is named, so this can't loop.
+// after one write every such topic is named, so this can't loop. Quiet on
+// failure (v1.2.22): nobody clicked anything, and the card shows the scraped
+// title either way.
 // In-flight latch (#8): adopt reads the in-memory topicsCache, but the sync
 // write only propagates back (clearing `adoptable`) one onChanged later. A
 // scrape burst that fires several adopt calls before that echo would otherwise
@@ -1857,7 +2561,8 @@ function adoptScrapedTopicNames() {
     },
     () => {
       adoptInProgress = false;
-    }
+    },
+    true
   );
 }
 
@@ -2614,10 +3319,17 @@ function handleAction(action, el) {
       return;
     }
     addTileOpen = false; // collapse the tile; storage.onChanged re-renders
-    mutateTopics((s) => {
-      s.topics.push({ id: newTopicId(), name, playlists: [] });
-    });
-    if (input) input.value = "";
+    mutateTopics(
+      (s) => {
+        s.topics.push({ id: newTopicId(), name, playlists: [] });
+      },
+      (ok) => {
+        // v1.2.22: a refused write (the notice says why) leaves the tile open
+        // with the name still in it — nothing typed is lost.
+        if (!ok) addTileOpen = true;
+        else if (input) input.value = "";
+      }
+    );
     return;
   }
 
@@ -2642,8 +3354,10 @@ function handleAction(action, el) {
       return;
     }
     // "" name -> adopted from the scraped playlist title, never invented.
-    createTopicWithPlaylist("", id); // the ONE writer (shared with Session M)
-    if (input) input.value = "";
+    // the ONE writer (shared with Session M); a refused write keeps the link
+    createTopicWithPlaylist("", id, (ok) => {
+      if (ok && input) input.value = "";
+    });
     showErr(el, "");
     return;
   }
@@ -2718,8 +3432,10 @@ function handleAction(action, el) {
       showErr(el, "Couldn't read a playlist id");
       return;
     }
-    addPlaylistToTopic(topicId, id); // the ONE writer (shared with Session M)
-    if (input) input.value = "";
+    // the ONE writer (shared with Session M); a refused write keeps the link
+    addPlaylistToTopic(topicId, id, (ok) => {
+      if (ok && input) input.value = "";
+    });
     showErr(el, "");
     return;
   }
@@ -2926,8 +3642,8 @@ function onLearningDragEnd() {
   if (libraryRenderPending) renderLearningHome();
 }
 
-// Persist a card reorder. mutateTopics is read-modify-write that never clobbers
-// masterEnabled/stars/other settings fields; we only reorder settings.topics.
+// Persist a card reorder. mutateTopics is a read-modify-write of the topics key
+// alone — one set, so the new order lands whole or not at all.
 function reorderPersist(movedId, targetId, place) {
   mutateTopics((s) => {
     spliceById(s.topics, movedId, targetId, place);
@@ -3359,23 +4075,31 @@ function setPeek(on) {
 }
 
 // Persist the remembered Peek view (read-modify-write settings.peekView, never
-// clobbering masterEnabled / topics / stars / toggles / blockedCreators).
-function mutatePeekView(view) {
-  chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    const settings = Object.assign({}, DEFAULT_SETTINGS, res[SETTINGS_KEY]);
-    settings.peekView = view === "list" ? "list" : "grid";
-    chrome.storage.sync.set({ [SETTINGS_KEY]: settings }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn("[yt-rework] peekView write failed:", chrome.runtime.lastError);
-      }
-    });
-  });
+// clobbering masterEnabled / toggles / the speed settings).
+function mutatePeekView(view, done) {
+  writeSync(
+    SETTINGS_KEY,
+    (s) => {
+      s.peekView = view === "list" ? "list" : "grid";
+    },
+    done
+  );
 }
 
 function setPeekView(view) {
   peekView = view === "list" ? "list" : "grid";
   document.documentElement.setAttribute("data-ytr-peek-view", peekView);
-  mutatePeekView(peekView); // remembered for next time (onChanged re-fills mirrors)
+  // Remembered for next time (onChanged re-fills mirrors). v1.2.22: a refused
+  // write puts the view the store still holds back on screen, so this tab never
+  // shows a choice the next load won't remember.
+  mutatePeekView(peekView, (ok) => {
+    if (ok) return;
+    peekView = syncSettingsOf(syncRaw).peekView === "list" ? "list" : "grid";
+    if (reworkEnabled)
+      document.documentElement.setAttribute("data-ytr-peek-view", peekView);
+    renderLearningHome();
+    if (peekOn) decorateHomeWithRetry();
+  });
   // Switching view re-runs the decorate pass (List needs the read-dimming stamps;
   // Grid leaves the native cards untouched).
   if (peekOn) decorateHomeWithRetry();
@@ -3480,33 +4204,31 @@ window.addEventListener("yt-navigate-finish", decorateHomeWithRetry);
 
 // --- Phase 3: Block — silence a channel everywhere recommendations render -----
 // The blocklist is synced (small, bounded, user-authored — wanted on every
-// device) inside settings.blockedCreators ({ "<channelKey>": ts }). mutateBlocked
-// is the read-modify-write twin of mutateStars (never clobbers masterEnabled /
-// topics / stars / toggles / peekView). A blocked channel's videos are hidden by
-// CSS on search + both Peek views + the native home feed (S6 off) — display-only,
-// no reorder. Subscriptions is deliberately untouched (you chose those).
-function mutateBlocked(fn) {
-  chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    const settings = Object.assign({}, DEFAULT_SETTINGS, res[SETTINGS_KEY]);
-    settings.blockedCreators =
-      settings.blockedCreators && typeof settings.blockedCreators === "object"
-        ? Object.assign({}, settings.blockedCreators)
-        : {};
-    fn(settings.blockedCreators);
-    chrome.storage.sync.set({ [SETTINGS_KEY]: settings }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn("[yt-rework] blocked write failed:", chrome.runtime.lastError);
-      }
-    });
-  });
+// device) in its own BLOCKED_KEY item ({ "<channelKey>": ts }). mutateBlocked
+// is the read-modify-write twin of mutateStars. A blocked channel's videos are
+// hidden by CSS on search + both Peek views + the native home feed (S6 off) —
+// display-only, no reorder. Subscriptions is deliberately untouched (you chose
+// those).
+function mutateBlocked(fn, done) {
+  writeSync(BLOCKED_KEY, fn, done);
 }
 
 function blockCreator(key) {
   if (!key || blockedCache[key]) return;
-  blockedCache[key] = Date.now(); // optimistic mirror
-  mutateBlocked((b) => {
-    if (!b[key]) b[key] = Date.now();
-  });
+  // Optimistic mirror — a fresh object, never an edit of the stored one, so
+  // syncRaw stays the store's truth for the rollback below.
+  blockedCache = Object.assign({}, blockedCache, { [key]: Date.now() });
+  mutateBlocked(
+    (b) => {
+      if (!b[key]) b[key] = Date.now();
+    },
+    (ok) => {
+      // v1.2.22: refused (the notice says why) -> un-hide what we hid.
+      if (ok) return;
+      blockedCache = syncValue(syncRaw, BLOCKED_KEY);
+      reapplyBlockedSweep();
+    }
+  );
   // Hide the rows present now, then re-hide across the reflow window: a
   // single-channel search RE-FETCHES and replaces its result rows ~1-2s after a
   // result is removed (blocking the channel result triggers it), so the fresh
@@ -3516,7 +4238,7 @@ function blockCreator(key) {
 }
 
 // (Unblock has no content.js entry point: the popup's ✕ does its own
-// read-modify-write on settings.blockedCreators via writeSettings, and every
+// read-modify-write on the blocklist via its writeSync, and every
 // YouTube tab's blockedChanged onChanged diff -> restampBlocked() reflects it
 // live. Kept as one path, not two, so there's no orphaned helper to drift.)
 
@@ -3672,8 +4394,8 @@ window.addEventListener("yt-navigate-finish", reapplyBlockedSweep);
 //   (3) injectNativeBlockItem — idempotent: it re-uses an already-injected row
 //       (just re-pointing it at the new channel) instead of stacking duplicates
 //       when the shared popup re-opens.
-// Clicking the row calls blockCreator() — the SAME synced settings.blockedCreators
-// path the v1.1 chip used, so the popup's Blocked list and its ✕ unblock are
+// Clicking the row calls blockCreator() — the SAME synced blocklist path the
+// v1.1 chip used, so the popup's Blocked list and its ✕ unblock are
 // untouched.
 //
 // Session S narrows the contract by one route: NOT on /results. Both (1) and (3)
@@ -4029,7 +4751,7 @@ function onNativeBlockActivate(e) {
     removeNativeBlockItem();
     return;
   }
-  // The EXISTING store: settings.blockedCreators via blockCreator (which also
+  // The EXISTING store: the synced blocklist via blockCreator (which also
   // updates blockedCache and runs the re-stamp sweep that hides the rows).
   blockCreator(ck);
   closeNativeMenu();
@@ -4301,7 +5023,7 @@ const PLAYLIST_HEADER_ROOTS =
 // The id this page files under — run through the SAME sanitizer the Library's
 // paste flow uses (parsePlaylistId ends in sanitizePlaylistId), so the key the
 // button compares against is provably identical to the key stored in
-// settings.topics. Null when the route has no usable list id.
+// the synced topics. Null when the route has no usable list id.
 function currentPlaylistKey() {
   return sanitizePlaylistId(currentListId());
 }
@@ -6215,13 +6937,14 @@ function archiveVideo(videoId) {
 // --- Creator stars (display-only marker) -------------------------------------
 // A 1-5 star rating per CREATOR, shown beside the bold channel name. Purely a
 // VISUAL marker: it does NOT reorder the feed or touch YouTube's algorithm.
-// Ratings are small, bounded, user-authored -> stored in the SYNCED settings
-// object under `settings.stars` ({ "<channelKey>": 1..5 }), so they ride along
-// to every device via the browser's own account sync (no server / database).
+// Ratings are small, bounded, user-authored -> stored SYNCED in their own
+// STARS_KEY item ({ "<channelKey>": 1..5 }; mirrored in settings.stars), so
+// they ride along to every device via the browser's own account sync (no
+// server / database).
 // CSS section 6i styles the glyphs; JS resolves each row's channel key, persists
 // /looks up the rating, injects the buttons, and toggles their filled state.
 
-// Live mirror of settings.stars; seeded on load + kept fresh by onChanged.
+// Live mirror of the synced stars; seeded on load + kept fresh by onChanged.
 let starsCache = {};
 // Step 25: setChannelStars refreshes the glyphs synchronously for instant
 // feedback; this latch lets the acting tab's own onChanged echo skip the
@@ -6447,32 +7170,35 @@ function removeSubsHeader() {
     browse.querySelectorAll(".ytr-ovf, .ytr-stars").forEach((n) => n.remove());
 }
 
-// Read-modify-write the synced settings.stars map (never clobbers masterEnabled
-// / topics). onChanged drives the re-fill in synced tabs; the acting tab also
+// Read-modify-write the synced stars map (its own key — never touches topics or
+// settings). onChanged drives the re-fill in synced tabs; the acting tab also
 // re-fills immediately via setChannelStars below.
-function mutateStars(fn) {
-  chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    const settings = Object.assign({}, DEFAULT_SETTINGS, res[SETTINGS_KEY]);
-    settings.stars =
-      settings.stars && typeof settings.stars === "object"
-        ? Object.assign({}, settings.stars)
-        : {};
-    fn(settings.stars);
-    chrome.storage.sync.set({ [SETTINGS_KEY]: settings }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn("[yt-rework] stars write failed:", chrome.runtime.lastError);
-      }
-    });
-  });
+function mutateStars(fn, done) {
+  writeSync(STARS_KEY, fn, done);
 }
 
 function setChannelStars(key, val) {
-  starsCache[key] = val; // optimistic mirror
+  // Optimistic mirror — a fresh object, never an edit of the stored one, so
+  // syncRaw stays the store's truth for the rollback below.
+  const next = Object.assign({}, starsCache);
+  if (val >= 1 && val <= 5) next[key] = val;
+  else delete next[key];
+  starsCache = next;
   starsSelfWrite = true; // we refresh now; our own onChanged echo can skip it
-  mutateStars((stars) => {
-    if (val >= 1 && val <= 5) stars[key] = val;
-    else delete stars[key];
-  });
+  mutateStars(
+    (stars) => {
+      if (val >= 1 && val <= 5) stars[key] = val;
+      else delete stars[key];
+    },
+    (ok) => {
+      // v1.2.22: refused (the notice says why) -> no echo is coming, so drop
+      // the latch and put the stored rating back on the glyphs.
+      if (ok) return;
+      starsSelfWrite = false;
+      starsCache = syncValue(syncRaw, STARS_KEY);
+      refreshSubsStars();
+    }
+  );
   refreshSubsStars(); // instant feedback here; onChanged covers other tabs
 }
 
@@ -6576,8 +7302,14 @@ function refreshSubsStars(browse) {
   });
 }
 
-chrome.storage.sync.get([SETTINGS_KEY, LEGACY_KEY], (res) => {
-  let settings = res[SETTINGS_KEY];
+chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
+  // v1.2.22: record what the store holds. A key an onChanged already delivered
+  // (one that raced this get) is at least as new as this snapshot — keep it.
+  SYNC_KEYS.forEach((k) => {
+    if (!hasOwn(syncRaw, k)) syncRaw[k] = res[k];
+  });
+  syncSeeded = true;
+  let settings = syncRaw[SETTINGS_KEY];
   if (!settings) {
     // First run, or upgrading from the old boolean — seed the settings object,
     // preserving any prior on/off choice, then drop the legacy key.
@@ -6604,19 +7336,21 @@ chrome.storage.sync.get([SETTINGS_KEY, LEGACY_KEY], (res) => {
   if (reworkEnabled)
     document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   // Phase 3: seed the synced blocklist mirror before the first search/home stamp.
-  blockedCache =
-    settings.blockedCreators && typeof settings.blockedCreators === "object"
-      ? settings.blockedCreators
-      : {};
+  // (v1.2.22: blocklist, topics and stars each read their own key — or, until
+  // migrateLegacy has copied them there, their old field inside `settings`.)
+  blockedCache = syncValue(syncRaw, BLOCKED_KEY);
   // Seed the live topics cache before the first render.
-  topicsCache = Array.isArray(settings.topics) ? settings.topics : [];
+  topicsCache = syncValue(syncRaw, TOPICS_KEY);
   topicsSeeded = true;
   // Drop progress records orphaned by a delete in a prior session (no-op if the
   // progress seed hasn't resolved yet; that callback re-runs the prune).
   pruneOrphanProgress();
   // Seed the live creator-stars cache before the first Subscriptions decorate.
-  starsCache =
-    settings.stars && typeof settings.stars === "object" ? settings.stars : {};
+  starsCache = syncValue(syncRaw, STARS_KEY);
+  // v1.2.22: an install updated from v1.2.21 has its topics / stars /
+  // blocklist only inside `settings` — copy them to their own keys and keep
+  // the copy there as the mirror (a no-op once done; safe in every tab).
+  if (needsMigrate(syncRaw)) migrateLegacy();
   // S7 — first-landing-only: a FRESH open of youtube.com's home route ("/", from
   // a new tab / typed address / bookmark) lands on the Subscriptions inbox. Fires
   // ONLY here (the hard-load seed), never on the SPA nav channels, so clicking the
@@ -6729,42 +7463,59 @@ chrome.storage.onChanged.addListener((changes, area) => {
     return;
   }
   // (Step 23: the `notes` onChanged branch is gone with the notes code path.)
-  if (area === "sync" && changes[SETTINGS_KEY]) {
-    const prev = changes[SETTINGS_KEY].oldValue || {};
-    const next = changes[SETTINGS_KEY].newValue || DEFAULT_SETTINGS;
-    // Field-diff (Step 25 churn-reduction): mutateTopics / mutateStars / the
-    // popup each rewrite the WHOLE settings object, so onChanged fires for any
-    // of them. Re-running the entire cross-surface fan-out on a single star
-    // rating or card drag is wasted work (×every open tab). Diff the fields and
-    // touch ONLY the surface whose field moved. JSON compare errs toward a
-    // spurious re-decorate (a key reorder) but NEVER toward staleness (different
-    // content always serializes differently), so it can't drop a real change.
+  if (area === "sync" && SYNC_KEYS.some((k) => changes[k])) {
+    // v1.2.22: one sync item per kind, and one set can carry several of them
+    // (a fold writes them together). Advance this tab's record of the store and
+    // keep the state just before this change: our record, with each changed
+    // key's own oldValue (exact even if the record lagged).
+    const prevRaw = Object.assign({}, syncRaw);
+    SYNC_KEYS.forEach((k) => {
+      if (!changes[k]) return;
+      prevRaw[k] = changes[k].oldValue;
+      syncRaw[k] = changes[k].newValue;
+    });
+    // Before the hard-load seed lands there is nothing to refresh: the seed
+    // keeps what this change delivered and does the full first pass itself.
+    if (!syncSeeded) return;
+    // Off the resting shape (a device still on v1.2.21 edited the mirror, the
+    // popup left it a step behind, …): put it back — and fold back an edit some
+    // write just overwrote. Union-only folds, so this never undoes anything.
+    if (changes[SETTINGS_KEY])
+      foldBack(changes[SETTINGS_KEY].oldValue, changes[SETTINGS_KEY].newValue);
+    if (needsMigrate(syncRaw)) migrateLegacy();
+    const prevSettings = prevRaw[SETTINGS_KEY];
+    const prev = prevSettings && typeof prevSettings === "object" ? prevSettings : {};
+    const next = syncSettingsOf(syncRaw);
+    // Field-diff (Step 25 churn-reduction): diff each kind and touch ONLY the
+    // surface whose data moved — re-running the entire cross-surface fan-out on a
+    // single star rating or card drag is wasted work (×every open tab). Topics /
+    // stars / blocklist diff their EFFECTIVE value (syncValue), so a fold that
+    // only moves a kind out of `settings` into its own key changes nothing on
+    // screen. JSON compare errs toward a spurious re-decorate (a key reorder)
+    // but NEVER toward staleness (different content always serializes
+    // differently), so it can't drop a real change.
+    const differs = (key) =>
+      JSON.stringify(syncValue(prevRaw, key)) !== JSON.stringify(syncValue(syncRaw, key));
     const masterChanged = !!prev.masterEnabled !== !!next.masterEnabled;
-    const topicsChanged =
-      JSON.stringify(prev.topics || []) !== JSON.stringify(next.topics || []);
-    const starsChanged =
-      JSON.stringify(prev.stars || {}) !== JSON.stringify(next.stars || {});
+    const topicsChanged = differs(TOPICS_KEY);
+    const starsChanged = differs(STARS_KEY);
     // v1.1 field diffs.
     const togglesChanged =
       JSON.stringify(prev.toggles || {}) !== JSON.stringify(next.toggles || {});
-    const blockedChanged =
-      JSON.stringify(prev.blockedCreators || {}) !==
-      JSON.stringify(next.blockedCreators || {});
+    const blockedChanged = differs(BLOCKED_KEY);
 
-    // Keep the live mirrors fresh no matter which field moved (read when master
-    // flips back on, and by the lazily-built Save-to-topic menus).
-    topicsCache = Array.isArray(next.topics) ? next.topics : [];
+    // Keep the live mirrors fresh (read when master flips back on, and by the
+    // lazily-built Save-to-topic menus). Stars and the blocklist are refreshed
+    // only when they moved: each has an optimistic mirror in this tab, and a
+    // write of another kind landing first must not undo it before its own echo.
+    topicsCache = syncValue(syncRaw, TOPICS_KEY);
     topicsSeeded = true;
-    starsCache =
-      next.stars && typeof next.stars === "object" ? next.stars : {};
+    if (starsChanged) starsCache = syncValue(syncRaw, STARS_KEY);
     // v1.1 mirrors: refresh + re-stamp the show-* attrs / remembered Peek view /
-    // blocklist on every settings write (cheap, and keeps cross-tab tabs honest).
+    // blocklist (cheap, and keeps cross-tab tabs honest).
     togglesCache = readToggles(next);
     applyToggles();
-    blockedCache =
-      next.blockedCreators && typeof next.blockedCreators === "object"
-        ? next.blockedCreators
-        : {};
+    if (blockedChanged) blockedCache = syncValue(syncRaw, BLOCKED_KEY);
     // Patch 2: the speed step is a plain mirror — the next − / + press uses it.
     // Nothing on screen shows the step, so there is nothing to re-render.
     speedStep = readSpeedStep(next);
@@ -6772,7 +7523,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     // the next keystroke, with nothing on screen to re-render.
     syncSpeedKeys(next);
     const nextView = next.peekView === "list" ? "list" : "grid";
-    if (nextView !== peekView) {
+    // (v1.2.22: only when the stored view itself moved — a switch flipped in the
+    // popup must not undo a view this tab just chose and is still saving.)
+    const viewMoved = (prev.peekView === "list") !== (nextView === "list");
+    if (viewMoved && nextView !== peekView) {
       peekView = nextView;
       document.documentElement.setAttribute("data-ytr-peek-view", peekView);
       // Cross-tab: a view flip in another tab must re-run this tab's home pass
@@ -6823,6 +7577,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
         // Session M: …and the playlist header's "＋ Add to LearnTube" button
         // (+ its panel and dismiss listeners). Master off = plain YouTube.
         removePlaylistAdd();
+        // v1.2.22: …and a "couldn't save" notice still on screen.
+        removeSyncNotice();
       }
       // Master back ON: the popup observer refuses to wire while off, so ask
       // for it again here (idempotent — it no-ops once wired).

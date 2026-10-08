@@ -1,9 +1,18 @@
 // Settings panel. It only reads/writes chrome.storage.sync; content.js reacts.
-// Everything is read-modify-write on the ONE `settings` object, so no field ever
-// clobbers another. SETTINGS_KEY + the defaults are duplicated in content.js —
-// keep them in sync.
+// v1.2.22: one sync item per kind — `settings` (the switches, master, speed),
+// `topics`, `stars`, `blocked` — each read-modify-written on its own, so no write
+// clobbers another kind and a full one can't block the rest. `settings` also
+// keeps a MIRROR of the other three for builds older than v1.2.22 (content.js
+// §v1.2.22 has the whole story). The keys, the mirror rules and the failure
+// wording below are duplicated in content.js — keep them in sync.
 const SETTINGS_KEY = "settings";
+const BLOCKED_KEY = "blocked";
+const SYNC_KEYS = [SETTINGS_KEY, "topics", "stars", BLOCKED_KEY];
 const DEFAULT_SETTINGS = { masterEnabled: true };
+const LEGACY_FIELD = { topics: "topics", stars: "stars", blocked: "blockedCreators" };
+const MIRROR_TAG = "mirrorTag";
+const MIRROR_FROM = "mirrorFrom";
+const MIRROR_BUDGET = 7000;
 // The nine switches. The six hides + showFeed ON, startOnSubscriptions OFF,
 // speedButtons ON — an absent field reads as its default, so this equals
 // LearnTube 1.0 exactly (plus the feed button and speed control).
@@ -84,16 +93,299 @@ let capturingCap = null;
 const blockedList = document.getElementById("blocked-list");
 const blockedEmpty = document.getElementById("blocked-empty");
 
-// Read-modify-write the whole settings object (never clobbers other fields).
-function writeSettings(mutate) {
-  chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    const settings = Object.assign({}, DEFAULT_SETTINGS, res[SETTINGS_KEY]);
-    mutate(settings);
-    chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+const syncError = document.getElementById("sync-error");
+
+function hasOwn(obj, key) {
+  return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+// A kind's stored value: its own key once that exists, else its v1.2.21 field
+// inside `settings`, else empty.
+function syncValue(res, key) {
+  const s = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : {};
+  const v = res[key] !== undefined ? res[key] : s[LEGACY_FIELD[key]];
+  if (key === "topics") return Array.isArray(v) ? v : [];
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+
+function canonJSON(value) {
+  return JSON.stringify(value, (k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.keys(v)
+          .sort()
+          .reduce((o, key) => {
+            o[key] = v[key];
+            return o;
+          }, {})
+      : v
+  );
+}
+
+// Chrome's exact byte count for an item (content.js has the reasons).
+function syncBytes(key, value) {
+  return key.length + jsonBytes(value);
+}
+
+function jsonBytes(v) {
+  if (v === null) return 4;
+  if (typeof v === "boolean") return v ? 4 : 5;
+  if (typeof v === "number") {
+    if (!isFinite(v)) return 4;
+    if (Number.isInteger(v) && v >= -2147483648 && v <= 2147483647) return String(v).length;
+    const a = Math.abs(v);
+    if (a >= 1e12 || a < 1e-6) return v.toExponential().length;
+    const t = String(v);
+    return t.length + (/[.e]/.test(t) ? 0 : 2);
+  }
+  if (typeof v === "string") {
+    let n = 2;
+    for (let i = 0; i < v.length; i++) {
+      const c = v.charCodeAt(i);
+      if (c === 0x22 || c === 0x5c || c === 8 || c === 9 || c === 10 || c === 12 || c === 13) n += 2;
+      else if (c < 0x20 || c === 0x3c || c === 0x2028 || c === 0x2029) n += 6;
+      else if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c < 0xdc00 && (v.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+        n += 4;
+        i++;
+      } else n += 3;
+    }
+    return n;
+  }
+  if (typeof v !== "object") return 0;
+  let n = 2;
+  let count = 0;
+  if (Array.isArray(v)) {
+    v.forEach((x) => {
+      n += x === undefined || typeof x === "function" ? 4 : jsonBytes(x);
+      count++;
+    });
+  } else {
+    Object.keys(v).forEach((k) => {
+      if (v[k] === undefined || typeof v[k] === "function") return;
+      n += jsonBytes(k) + 1 + jsonBytes(v[k]);
+      count++;
+    });
+  }
+  return n + Math.max(count - 1, 0);
+}
+
+function fingerprint(value) {
+  const str = canonJSON(value);
+  let h = 0x811c9dc5; // FNV-1a
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function mirrorTag(settings) {
+  const m = {};
+  Object.keys(LEGACY_FIELD).forEach((key) => {
+    if (hasOwn(settings, LEGACY_FIELD[key])) m[LEGACY_FIELD[key]] = settings[LEGACY_FIELD[key]];
+  });
+  return fingerprint(m);
+}
+
+function mirrorIsForeign(settings) {
+  const any = Object.keys(LEGACY_FIELD).some((k) => hasOwn(settings, LEGACY_FIELD[k]));
+  return any && settings[MIRROR_TAG] !== mirrorTag(settings);
+}
+
+function isEmptyKind(v) {
+  return Array.isArray(v) ? v.length === 0 : !v || Object.keys(v).length === 0;
+}
+
+// The mirror rebuilt from the three kinds — content.js withMirror, verbatim in
+// effect: topics without their saved `videos`, every non-empty kind that fits
+// MIRROR_BUDGET (stars and blocks dropped first), and the fingerprint.
+function withMirror(settings, kinds) {
+  const base = Object.assign({}, settings);
+  Object.keys(LEGACY_FIELD).forEach((k) => delete base[LEGACY_FIELD[k]]);
+  delete base[MIRROR_TAG];
+  const mirrored = {
+    topics: kinds.topics.map((t) => {
+      if (!t || typeof t !== "object") return t;
+      const copy = Object.assign({}, t);
+      delete copy.videos;
+      return copy;
+    }),
+    stars: kinds.stars,
+    blocked: kinds.blocked,
+  };
+  const tiers = [["topics", "stars", BLOCKED_KEY], ["topics"], []];
+  for (let i = 0; i < tiers.length; i++) {
+    const s = Object.assign({}, base);
+    tiers[i].forEach((k) => {
+      if (!isEmptyKind(mirrored[k])) s[LEGACY_FIELD[k]] = mirrored[k];
+    });
+    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) s[MIRROR_TAG] = mirrorTag(s);
+    if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
+  }
+}
+
+// The items one write sets — content.js restItems, cut down to what the popup
+// writes: `settings`, or the blocklist (its key + the mirror). With our own
+// mirror, the mirror is rebuilt from the keys (withMirror); a foreign one (a
+// v1.2.21 device's edit, the pre-update data) holds content only content.js
+// folds, so it is kept as read with just the blocklist's field following the
+// write. Either way the write records which `settings` it read (MIRROR_FROM).
+function writeItems(res, key, mutate) {
+  const s0 = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : null;
+  const foreign = mirrorIsForeign(s0);
+  let s = s0;
+  const items = {};
+  let stuck = false;
+  if (key === SETTINGS_KEY) {
+    s = Object.assign({}, DEFAULT_SETTINGS, s0);
+    mutate(s);
+  } else {
+    const leg = hasOwn(s0, LEGACY_FIELD[key]) ? s0[LEGACY_FIELD[key]] : undefined;
+    const plain = Object.assign({}, syncValue(res, key));
+    let value = Object.assign({}, plain);
+    if (res[key] !== undefined && foreign && leg && typeof leg === "object")
+      Object.keys(leg).forEach((k) => {
+        if (!hasOwn(value, k) || leg[k] > value[k]) value[k] = leg[k]; // newest block wins
+      });
+    mutate(value);
+    if (syncBytes(key, value) > ITEM_CAP) {
+      // the fold doesn't fit yet: the change goes to the key as stored (content.js
+      // folds the rest once there is room)
+      value = plain;
+      mutate(value);
+      stuck = true;
+    }
+    items[key] = value;
+  }
+  if (!s) return items;
+  let next;
+  if (foreign) {
+    next = Object.assign({}, s);
+    if (key !== SETTINGS_KEY) {
+      const field = LEGACY_FIELD[key];
+      let f = items[key];
+      if (stuck) {
+        f = Object.assign({}, next[field] && typeof next[field] === "object" ? next[field] : {});
+        mutate(f); // the unblock follows into the foreign field, so a later fold can't undo it
+      }
+      if (isEmptyKind(f)) delete next[field];
+      else next[field] = f;
+    }
+  } else {
+    next = withMirror(s, {
+      topics: syncValue(res, "topics"),
+      stars: syncValue(res, "stars"),
+      blocked: key === BLOCKED_KEY ? items[key] : syncValue(res, BLOCKED_KEY),
+    });
+  }
+  next[MIRROR_FROM] = fingerprint(s0);
+  // A foreign `settings` can sit right at the cap (a v1.2.21 device filled it).
+  // A write that fits must not be refused for the mirror's sake: drop mirror
+  // fields the keys already hold — blocks, stars, then MIRROR_FROM, the topics
+  // LAST (a v1.2.21 device without settings.topics prunes its progress) — and
+  // if that's still not enough, an unblock leaves `settings` alone. A switch's
+  // write IS `settings`, so it goes out regardless and a refusal is shown, never
+  // swallowed. (Same as content.js.)
+  const kinds = {
+    topics: syncValue(res, "topics"),
+    stars: syncValue(res, "stars"),
+    blocked: key === BLOCKED_KEY ? items[key] : syncValue(res, BLOCKED_KEY),
+  };
+  ["blocked", "stars", MIRROR_FROM, "topics"].forEach((k) => {
+    if (syncBytes(SETTINGS_KEY, next) <= ITEM_CAP) return;
+    if (k === MIRROR_FROM) delete next[MIRROR_FROM];
+    else if (hasOwn(next, LEGACY_FIELD[k]) && holds(k, kinds[k], next[LEGACY_FIELD[k]]))
+      delete next[LEGACY_FIELD[k]];
+  });
+  if (syncBytes(SETTINGS_KEY, next) <= ITEM_CAP || key === SETTINGS_KEY) items[SETTINGS_KEY] = next;
+  return items;
+}
+
+const ITEM_CAP = 8192;
+
+// Does a kind's key already hold everything its mirror field has? (content.js:
+// foldLegacy(...) === null.)
+function holds(key, own, field) {
+  const has = (list, x) => Array.isArray(list) && list.some((y) => y && y.id === x.id);
+  if (key === "topics")
+    return (Array.isArray(field) ? field : []).every((lt) => {
+      if (!lt || typeof lt !== "object") return true;
+      const t = (Array.isArray(own) ? own : []).find((x) => x && x.id === lt.id);
+      return (
+        !!t &&
+        ["playlists", "videos"].every((l) =>
+          (Array.isArray(lt[l]) ? lt[l] : []).every((x) => !x || has(t[l], x))
+        ) &&
+        !(lt.name && !t.name)
+      );
+    });
+  const o = own && typeof own === "object" ? own : {};
+  return Object.keys(field && typeof field === "object" ? field : {}).every(
+    (k) => hasOwn(o, k) && !(key === "blocked" && field[k] > o[k])
+  );
+}
+
+// Chrome's own words, measured: "Resource::kQuotaBytesPerItem quota exceeded"
+// (the 8 KB item cap) and "This request exceeds the
+// MAX_WRITE_OPERATIONS_PER_MINUTE quota." (the rate limit; also per hour).
+// The popup only writes `settings` and the blocklist. An unblock only shrinks
+// its item, and LearnTube keeps `settings` well under the cap — unless a device
+// still on v1.2.21 filled the mirror, which an open YouTube tab folds and trims
+// on its own. Hence the advice.
+function syncFailureText(err) {
+  const m = String((err && err.message) || "");
+  if (/WRITE_OPERATIONS/i.test(m))
+    return "Chrome sync is limiting how fast LearnTube can save, so that wasn't saved. Try again in a little while.";
+  if (/quota/i.test(m))
+    return "LearnTube's synced storage is full — that wasn't saved. Open or reload a YouTube tab so LearnTube can tidy it, then try again.";
+  return "LearnTube couldn't save that change. Please try again.";
+}
+
+function showSyncError(text) {
+  syncError.textContent = text || "";
+  syncError.hidden = !text;
+}
+
+// Read-modify-write ONE kind (never clobbers another). `mutate` edits its
+// current value in place (settings: the whole object). Before v1.2.22 a refused
+// write vanished without a word and the switch just stayed flipped; now the
+// line at the top says why and every control is repainted from what storage
+// actually holds. (The YouTube tabs queue their writes on a Web Lock; this page
+// has another origin and can't join it — its writes are single, quick ones.)
+function writeSync(key, mutate) {
+  chrome.storage.sync.get(SYNC_KEYS, (res) => {
+    let items;
+    try {
+      items = writeItems(res, key, mutate);
+    } catch (e) {
+      // nothing written: say so and repaint from storage
+      console.warn("[LearnTube] " + key + " write not attempted:", e && e.message);
+      showSyncError("LearnTube couldn't save that change. Please try again.");
+      render();
+      return;
+    }
+    chrome.storage.sync.set(items, () => {
+      const err = chrome.runtime.lastError;
+      showSyncError(err ? syncFailureText(err) : "");
+      if (err) render();
+    });
   });
 }
 
-function renderFrom(settings) {
+function writeSettings(mutate) {
+  writeSync(SETTINGS_KEY, mutate);
+}
+
+// Paint every control from storage.
+function render() {
+  chrome.storage.sync.get(SYNC_KEYS, (res) => {
+    const s = res[SETTINGS_KEY];
+    renderFrom(s && typeof s === "object" ? s : DEFAULT_SETTINGS, syncValue(res, BLOCKED_KEY));
+  });
+}
+
+function renderFrom(settings, blocked) {
   master.checked = !!settings.masterEnabled;
   const t = Object.assign({}, DEFAULT_TOGGLES, settings.toggles || {});
   toggleInputs.forEach((input) => {
@@ -101,7 +393,7 @@ function renderFrom(settings) {
   });
   speedStepSelect.value = String(readSpeedStep(settings));
   renderSpeedKeys(settings);
-  renderBlocked(settings.blockedCreators || {});
+  renderBlocked(blocked);
 }
 
 // Paint both caps from settings. A box mid-capture keeps its "press a key…"
@@ -165,9 +457,7 @@ function renderBlocked(blocked) {
   });
 }
 
-chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-  renderFrom(res[SETTINGS_KEY] || DEFAULT_SETTINGS);
-});
+render();
 
 master.addEventListener("change", () => {
   writeSettings((s) => {
@@ -270,21 +560,19 @@ document.addEventListener("click", (e) => {
   stopCapture();
 });
 
-// Unblock: read-modify-write settings.blockedCreators (delete the key).
+// Unblock: read-modify-write the blocklist (delete the key).
 blockedList.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-unblock]");
   if (!btn) return;
   const key = btn.dataset.unblock;
-  writeSettings((s) => {
-    if (s.blockedCreators && typeof s.blockedCreators === "object") {
-      delete s.blockedCreators[key];
-    }
+  writeSync(BLOCKED_KEY, (b) => {
+    delete b[key];
   });
 });
 
 // Keep the popup honest if settings change elsewhere (another tab, content.js).
+// Re-read rather than paint from newValue: the blocklist can live in its own key
+// or (until content.js has moved it) inside `settings`.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "sync" && changes[SETTINGS_KEY]) {
-    renderFrom(changes[SETTINGS_KEY].newValue || DEFAULT_SETTINGS);
-  }
+  if (area === "sync" && SYNC_KEYS.some((k) => changes[k])) render();
 });
