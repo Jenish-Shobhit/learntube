@@ -142,27 +142,60 @@ function makeBoundedRetry(job, interval, duration, settleTicks) {
 }
 
 // --- Shorts route redirect ---------------------------------------------------
-// The one thing CSS can't do: change the URL. When the rework is on, any landing
-// on a /shorts/* route is bounced to the home route. Step 2 already hides the
-// Shorts surfaces; this closes the route itself.
+// The one thing CSS can't do: change the URL. When the rework is on, a landing
+// on /shorts/<id> (a shared link, a stray tile) opens THAT video in the normal
+// player — /watch?v=<id>, keeping a t=/start= time — instead of the vertical
+// Shorts UI. A bare /shorts, /shorts/, or a path without a well-formed 11-char
+// video id has no video to keep, so it goes to the home route as before.
+// Step 2 already hides the Shorts surfaces; this closes the route itself.
 
 function isShortsPath(pathname) {
   return pathname === "/shorts" || pathname.startsWith("/shorts/");
 }
 
+// First decision wins — but only while a redirect is genuinely pending.
+// location.replace() is async: until the new document commits, this one still
+// hears popstate / yt-navigate-finish, and YouTube's Shorts player can rewrite
+// the URL to a DIFFERENT /shorts/<id> meanwhile (live: Forward into a swiped
+// Short entry, a few hundred ms in). A second replace() would cancel the first
+// and open the wrong video. So once we redirect, every further call inside
+// SHORTS_PENDING_MS is ignored (same target or a different one).
+// The guard must never strand a document that survives a CANCELLED redirect
+// (Back, Stop/Esc, a refused beforeunload): any nav event off /shorts clears
+// it, and once the window has passed any Short — the same one included —
+// redirects again.
+// Why 5 s: the race lands within a few hundred ms, a normal redirect commits
+// in 0.2-1.5 s (rig) and a 3 s-RTT link in ~3 s — all inside the window, so a
+// slow link still keeps its first decision. The cost is bounded: after a
+// cancel, only a Short opened within those 5 s plays natively.
+const SHORTS_PENDING_MS = 5000;
+let shortsPendingAt = 0; // when our last replace() was issued (0 = none)
+
 function redirectShorts() {
+  if (!isShortsPath(location.pathname)) {
+    shortsPendingAt = 0; // off /shorts: nothing of ours is pending any more
+    return;
+  }
   if (!reworkEnabled) return;
   if (togglesCache.hideShorts === false) return; // S1 off -> /shorts links open
-  if (isShortsPath(location.pathname)) {
-    // Replace (not push) so Back doesn't bounce the user into the Short again.
-    location.replace(location.origin + "/");
+  // Trailing slash tolerated; the query (?feature=share, ?si=…) isn't in pathname.
+  const m = /^\/shorts\/([\w-]{11})\/?$/.exec(location.pathname);
+  let to = "/";
+  if (m) {
+    const q = new URLSearchParams(location.search);
+    const t = q.get("t") || q.get("start");
+    to = "/watch?v=" + m[1] + (t ? "&t=" + encodeURIComponent(t) : "");
   }
+  if (Date.now() - shortsPendingAt < SHORTS_PENDING_MS) return;
+  shortsPendingAt = Date.now();
+  // Replace (not push) so Back doesn't bounce the user into the Short again.
+  location.replace(location.origin + to);
 }
 
 // SPA navigations: YouTube routes through the History API and fires
 // yt-navigate-finish. Patch push/replaceState to emit an event we can hear, then
-// listen for that, popstate, and YouTube's own navigation event. The redirect is
-// idempotent (no-op once off /shorts), so overlapping channels are harmless.
+// listen for that, popstate, and YouTube's own navigation event. The pending
+// guard above makes overlapping channels harmless.
 ["pushState", "replaceState"].forEach((fn) => {
   const orig = history[fn];
   history[fn] = function () {

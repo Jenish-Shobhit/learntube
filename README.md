@@ -26,7 +26,7 @@ switch, with a per-surface switch for any piece you want handed back.
   LearnTube's own additions instead. The defaults are the classic LearnTube 1.0
   experience plus the feed button and the speed control.
 - **Shorts, gone.** Shorts shelves, tiles, and the sidebar entry are hidden
-  site-wide, and any `/shorts/*` link is redirected to the normal player (Back
+  site-wide, and a link to a Short opens that video in the normal player (Back
   won't bounce you into a Short). Flip **Hide Shorts** off and Shorts return.
 - **Subscriptions as an inbox.** Your Subscriptions feed becomes a compact,
   two-line text list (channel name above, title below). Videos you've opened
