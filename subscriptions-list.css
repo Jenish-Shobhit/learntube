@@ -742,6 +742,11 @@ html.yt-rework {
   --lt-accent-soft: rgba(30, 158, 80, 0.12);
   --lt-accent-soft-2: rgba(30, 158, 80, 0.20);
   --lt-on-accent: #ffffff; /* text/glyph on a solid-accent fill */
+  /* v1.2.28: the green deepened to AA where it must carry small text — under
+     white text 5.0:1 (the one green is 3.46:1). Used sparingly (the notice's
+     Reload, the Add button's focus ring and filed label); dark keeps its
+     bright green. */
+  --lt-accent-strong: #178040;
   --lt-gold: #ffd60a; /* ratings only (doc's --gold; one value, both themes) */
   --lt-danger: #e0352b; /* validation errors only — system red, not brand red */
   --lt-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.07);
@@ -816,6 +821,7 @@ html.yt-rework ytd-masthead[dark] {
   --lt-accent-soft: rgba(48, 209, 88, 0.16);
   --lt-accent-soft-2: rgba(48, 209, 88, 0.26);
   --lt-on-accent: #06210e; /* deep green-black on the bright green */
+  --lt-accent-strong: #30d158;
   --lt-shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 12px 32px rgba(0, 0, 0, 0.22);
   --lt-danger: #ff453a; /* system red, dark */
 }
@@ -2140,7 +2146,12 @@ html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-video-re
    only, so it inspects a few fixed nodes and never the player's constant
    churn deeper in #primary. The column-width change itself is invisible to
    the player (it sizes its <video> in px on window resize only) — content.js
-   (trackRoomColumn) turns each one into a single resize nudge. */
+   (trackRoomColumn) turns each one into a single resize nudge.
+   v1.2.28: the column's side padding is made even. YouTube gives #primary
+   16px on the right only (the gap before its side column), so the "centered"
+   player sat 8px left of center at every width, and flush against the left
+   edge with 16px on the right wherever the window is under ~1310px (the
+   column then fills it and the auto margins are 0). 16px both sides. */
 html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"], [target-id="engagement-panel-comments-section"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #secondary,
 html.yt-rework[data-ytr-room][data-ytr-show-comments] ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #secondary,
 html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"], [target-id="engagement-panel-comments-section"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed])))::after,
@@ -2151,6 +2162,8 @@ html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy > #c
 html.yt-rework[data-ytr-room][data-ytr-show-comments] ytd-watch-flexy > #columns:not(:has(> #secondary > #secondary-inner > #panels > [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:not([target-id="engagement-panel-ads"]), > #secondary > #secondary-inner > #chat-container > ytd-live-chat-frame:not([collapsed]))) > #primary {
   margin-left: auto !important;
   margin-right: auto !important;
+  padding-left: 16px !important; /* geometry (YouTube's own right-hand gap), */
+  padding-right: 16px !important; /* mirrored — not a token */
   max-width: 1280px !important; /* geometry (standard player cap), not a token */
 }
 /* 15a-2. The ambient-mode bleed (Patch 3). YouTube's cinematic glow canvas
@@ -2988,9 +3001,9 @@ html.yt-rework .ytr-native-block-icon {
    or at the end of a bare header root), flush with the header's column, with
    the newer header's own 12px row rhythm above it. */
 html.yt-rework .ytr-pl-add-wrap {
-  position: relative !important; /* the toast anchors to this */
   display: flex !important;
   align-items: center !important;
+  gap: 8px !important; /* button ↔ toast, either direction */
   margin: 12px 0 0 !important;
   font-family: var(--lt-font) !important;
 }
@@ -3029,11 +3042,11 @@ html.yt-rework ytd-playlist-header-renderer .ytr-pl-add-wrap {
    tooltip text under it. The card's are its own tp-yt-paper-tooltips; the
    newer header's live in an app-level yt-tooltip portal, so those are only
    made click-through while the button is mounted (content.js stamps
-   data-ytr-pl-add on <html>) — and only the plain-text kind. */
+   data-ytr-pl-add on <html>) — and only the plain-text kind. pointer-events
+   inherits and nothing inside either tooltip sets its own (v1.2.28), so the
+   two hosts carry it for their whole content. */
 html.yt-rework ytd-playlist-header-renderer tp-yt-paper-tooltip,
-html.yt-rework ytd-playlist-header-renderer tp-yt-paper-tooltip *,
-html.yt-rework[data-ytr-pl-add] yt-tooltip .ytTooltipContainerDefaultTooltipContent,
-html.yt-rework[data-ytr-pl-add] yt-tooltip .ytTooltipContainerDefaultTooltipContent * {
+html.yt-rework[data-ytr-pl-add] yt-tooltip .ytTooltipContainerDefaultTooltipContent {
   pointer-events: none !important;
 }
 html.yt-rework .ytr-pl-add-btn {
@@ -3059,18 +3072,41 @@ html.yt-rework .ytr-pl-add-btn {
 html.yt-rework .ytr-pl-add-btn:hover {
   opacity: 0.86 !important;
 }
+/* v1.2.28: a two-tone ring (a surface gap, then the AA green), visible on
+   whatever the header paints behind the button. The shared --lt-focus-ring
+   (the green at 12%) vanished on both headers, which here are a dark tinted
+   card or banner in either theme (measured, CfT 155). */
 html.yt-rework .ytr-pl-add-btn:focus-visible {
   outline: none !important;
-  box-shadow: var(--lt-focus-ring) !important;
+  box-shadow: 0 0 0 2px var(--lt-surface), 0 0 0 4px var(--lt-accent-strong) !important;
 }
-/* Already filed: quieter — an outlined state, never a second call to action. */
+/* Already filed: quieter — an outlined state, never a second call to action.
+   v1.2.28: on its own surface. Transparent, its green read 1.4-3.2:1 on the
+   tinted header both header kinds paint behind it (its colour follows the
+   playlist art, and the text colour it hands down isn't always the white
+   YouTube draws there), so nothing borrowed from the header is safe. The
+   theme's surface under the AA green is 5.0:1 light, 8.9:1 dark, wherever
+   it lands (measured, CfT 155). */
 html.yt-rework .ytr-pl-add-btn.is-saved {
-  background: transparent !important;
-  color: var(--lt-accent) !important;
+  background: var(--lt-surface) !important;
+  color: var(--lt-accent-strong) !important;
   box-shadow: inset 0 0 0 1px var(--lt-accent) !important;
 }
 html.yt-rework .ytr-pl-add-btn.is-saved:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--lt-accent), var(--lt-focus-ring) !important;
+  box-shadow: inset 0 0 0 1px var(--lt-accent), 0 0 0 2px var(--lt-surface), 0 0 0 4px var(--lt-accent-strong) !important;
+}
+
+/* v1.2.28: LearnTube's own words here are English, so they read
+   left-to-right on a right-to-left YouTube (ar, he, fa, ur) too — inheriting
+   rtl, "＋ Add to LearnTube" put its ＋ last, "Added ✓" its ✓ first and the
+   panel asked "?Add to which topic". The wrap keeps the page's direction, so
+   the button still sits at the line's start and the toast after it; a topic
+   name, typed or shown, takes the direction of its own script. */
+html.yt-rework :is(.ytr-pl-add-btn, .ytr-pl-toast, .ytr-pl-panel) {
+  direction: ltr !important;
+}
+html.yt-rework :is(.ytr-pl-row-label, .ytr-pl-input) {
+  unicode-bidi: plaintext !important;
 }
 
 /* --- the anchored panel (native-chrome palette, like §17b) --------------
@@ -3213,12 +3249,13 @@ html.yt-rework .ytr-pl-ok:hover {
   opacity: 0.86 !important;
 }
 
-/* --- the 2-second "Added ✓" confirmation -------------------------------- */
+/* --- the 2-second "Added ✓" confirmation --------------------------------
+   v1.2.28: beside the button, on the wrap's own line (an in-flow flex item
+   after it, so on its left in RTL), the wrap's gap apart. It used to drop
+   below the wrap, over the header's next row — YouTube's own Play / Resume
+   button (live, immersive header) — and in RTL to the far end of the line. */
 html.yt-rework .ytr-pl-toast {
-  position: absolute !important;
-  top: calc(100% + 8px) !important;
-  left: 0 !important;
-  z-index: 2900 !important;
+  flex: 0 0 auto !important;
   padding: 6px 12px !important;
   border-radius: var(--lt-radius-pill) !important;
   background: var(--lt-accent) !important;
@@ -3262,15 +3299,32 @@ html.yt-rework #ytr-sync-notice {
   font-size: var(--lt-fs-sm) !important;
   line-height: var(--lt-leading-body) !important;
   text-align: center !important;
+  /* v1.2.28: the line is English, so it reads left-to-right on a
+     right-to-left YouTube too — inheriting rtl, its full stop jumped to the
+     front. */
+  direction: ltr !important;
   cursor: pointer !important;
 }
-/* The cut-off line's Reload button: a small solid-accent pill. */
+/* v1.2.28: on a watch page the foot of the window is the player's control
+   bar (1470x779: the line covered its bottom row), so there the line sits at
+   the top instead, 12px under the 56px masthead (geometry), over the top of
+   the picture where the player has no controls. YouTube marks the watch page
+   on ytd-app; the :has() is the same test made on the page itself, for a
+   build without that attribute. The line is a later sibling of ytd-app in
+   <body>. */
+html.yt-rework ytd-app[is-watch-page] ~ #ytr-sync-notice,
+html.yt-rework ytd-app:has(> #content > ytd-page-manager > ytd-watch-flexy:not([hidden])) ~ #ytr-sync-notice {
+  top: 68px !important;
+  bottom: auto !important;
+}
+/* The cut-off line's Reload button: a small solid pill, in the AA green
+   (v1.2.28: white on the one green was 3.46:1 in light). */
 html.yt-rework #ytr-sync-notice > button {
-  margin-left: 12px !important;
+  margin-inline-start: 12px !important;
   padding: 3px 12px !important;
   border: 0 !important;
   border-radius: var(--lt-radius-pill) !important;
-  background: var(--lt-accent) !important;
+  background: var(--lt-accent-strong) !important;
   color: var(--lt-on-accent) !important;
   font-family: inherit !important;
   font-size: inherit !important;

@@ -350,9 +350,10 @@ let addTileOpen = false;
 // The Learning root has two renders of the SAME node: the Library
 // (currentTopicId null) and a single topic's COURSE view (currentTopicId set).
 // There is no real URL for a course, so the open course is module-level state,
-// not a route. It is reset on master-off / leaving home / SPA nav (see
-// mountLearningHome / removeLearningHome), so a re-mount always lands on the
-// Library.
+// not a route. A home page you leave stays alive [hidden] with its course open
+// (v1.2.17), so a round-trip finds it as you left it; tearing the shell down
+// (master off, S6 off — removeLearningHome) or a fresh re-mount resets it
+// (mountLearningHome), so a NEW shell always lands on the Library.
 let currentTopicId = null;
 
 // --- Step 23: "‹ Back to <topic>" arrival hint --------------------------------
@@ -3855,8 +3856,8 @@ function removeLearningHome() {
   // course and the add-tile, so the next mount always lands on the Library.
   currentTopicId = null;
   addTileOpen = false;
-  // Phase 2: Peek is session-only — leaving the Library (nav-away / master-off /
-  // S6-off all tear the shell down here) resets the reveal.
+  // Phase 2: Peek is session-only — tearing the shell down (master-off / S6-off)
+  // resets the reveal, as opening a course does (openCourse, the Back arrival).
   if (peekOn) setPeek(false);
 }
 
@@ -3874,6 +3875,11 @@ function mountLearningHome() {
   // so the course survives a re-mount. A deleted topic id is cleared by
   // renderLearningInto — Library fallback.
   const hinted = takeOpenCourseHint();
+  // v1.2.28: the arrival opens a course, which is leaving the Library — so it
+  // drops a Peek left on, as openCourse() does. Since v1.2.21 the hop keeps
+  // the home page (and peekOn) alive, and the course came up with the feed
+  // revealed under it and no pill to put it away.
+  if (hinted && peekOn) setPeek(false);
   // Already mounted in the right place → just apply any hint (idempotent).
   const existing = document.getElementById(LEARNING_ROOT_ID);
   const target = learningMountTarget(browse);
@@ -4494,12 +4500,13 @@ function restampBlocked() {
     });
 }
 
-// Re-stamp NOW and again on a fixed cadence for ~3s. A single-channel search
-// re-fetches and REPLACES its result rows ~1-2s after a result is removed
-// (verified live), so the fresh rows return unstamped; a plain restamp misses
-// them. The cadence outlasts that reflow regardless of its exact timing (it
-// does NOT settle early like the decorate retries). Cheap + idempotent;
-// display-only, never reorders. Runs off-page as harmless no-ops.
+// Re-stamp NOW and again on a fixed cadence for ~5s (12 × 400 ms). A
+// single-channel search re-fetches and REPLACES its result rows ~1-2s after a
+// result is removed (verified live), so the fresh rows return unstamped; a
+// plain restamp misses them. The cadence outlasts that reflow regardless of
+// its exact timing (it does NOT settle early like the decorate retries).
+// Cheap + idempotent; display-only, never reorders. Runs off-page as harmless
+// no-ops.
 //
 // Session S: it never runs on /results at all (see the guard below) — search is
 // native. Ceiling on the surfaces it DOES cover: a blocked channel's rows that
@@ -5312,19 +5319,26 @@ function placePlaylistPanel() {
   set("top", 0);
   set("left", 0);
   const origin = panel.getBoundingClientRect();
-  const a = wrap.getBoundingClientRect();
+  const a = (wrap.querySelector(".ytr-pl-add-btn") || wrap).getBoundingClientRect();
   const vw = document.documentElement.clientWidth;
   const vh = document.documentElement.clientHeight;
   const mast = document.getElementById("masthead-container");
   const ceiling = (mast ? Math.max(0, mast.getBoundingClientRect().bottom) : 0) + GAP;
-  // The guide drawer keeps an invisible 20px swipe-open strip just right of its
-  // edge (#contentContainer::after) — the window's left 20px while it is
+  // The guide drawer keeps an invisible 20px swipe-open strip just past its
+  // inner edge (#contentContainer::after) — the window's left 20px while it is
   // closed — and it takes the clicks. Keep the panel clear of it.
+  // v1.2.28: in a right-to-left YouTube (ar, he, fa, ur) the drawer is on the
+  // RIGHT and the strip just left of it, so that is the edge it bounds. The
+  // left-drawer clamp alone put the panel's left at 1498 in a 1470 window,
+  // off-screen on both headers. The panel also opens under the button's
+  // inline-start edge — its right edge in RTL, where the button sits.
+  const rtl = getComputedStyle(wrap).direction === "rtl";
   const cc = document.querySelector("tp-yt-app-drawer[swipe-open] #contentContainer");
-  const strip = cc
-    ? cc.getBoundingClientRect().right + (parseFloat(getComputedStyle(cc, "::after").width) || 0)
-    : 0;
-  const minLeft = Math.max(0, strip) + GAP;
+  const ccBox = cc && cc.getBoundingClientRect();
+  const strip = cc ? parseFloat(getComputedStyle(cc, "::after").width) || 0 : 0;
+  const rightDrawer = !!ccBox && ccBox.left + ccBox.right > vw; // its centre past the window's
+  const minLeft = (ccBox && !rightDrawer ? Math.max(0, ccBox.right + strip) : 0) + GAP;
+  const maxRight = (ccBox && rightDrawer ? Math.min(vw, ccBox.left - strip) : vw) - GAP;
   const below = vh - GAP - (a.bottom + GAP);
   const above = a.top - GAP - ceiling;
   const want = panel.scrollHeight;
@@ -5332,7 +5346,8 @@ function placePlaylistPanel() {
   const room = Math.max(0, Math.min(up ? above : below, vh * 0.6));
   set("max-height", room);
   set("top", (up ? a.top - GAP - Math.min(want, room) : a.bottom + GAP) - origin.top);
-  set("left", Math.max(minLeft, Math.min(a.left, vw - GAP - panel.offsetWidth)) - origin.left);
+  const w = panel.offsetWidth;
+  set("left", Math.max(minLeft, Math.min(rtl ? a.right - w : a.left, maxRight - w)) - origin.left);
 }
 
 // Belt and braces for the sideways shift: whatever each overflow-x:hidden
@@ -7857,7 +7872,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const viewMoved = (prev.peekView === "list") !== (nextView === "list");
     if (viewMoved && nextView !== peekView) {
       peekView = nextView;
-      document.documentElement.setAttribute("data-ytr-peek-view", peekView);
+      // (v1.2.28: the stamp only while on — a master-off tab keeps the mirror
+      // for the master-on re-stamp below, and no data-ytr-* on <html>.)
+      if (reworkEnabled)
+        document.documentElement.setAttribute("data-ytr-peek-view", peekView);
       // Cross-tab: a view flip in another tab must re-run this tab's home pass
       // (read-dimming stamps are List-only). No-op off home. The acting tab
       // already ran this in setPeekView and skips here (its peekView is already

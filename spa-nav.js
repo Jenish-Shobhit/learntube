@@ -10,8 +10,8 @@
 // what YouTube's own anchors do, so it gives page scripts nothing they couldn't
 // already do. Calling preventDefault() on our event is the ack: content.js
 // reads it back as dispatchEvent() === false, and without it lets the browser
-// follow the link as before. No globals, no state, no work until that event
-// arrives.
+// follow the link as before. No globals and no work until that event arrives;
+// the only state is the miniplayer flag hold below.
 (() => {
   // The two routes LearnTube's same-tab links point at, in the shapes YouTube's
   // own data uses (live, 2026-10): a /playlist row's
@@ -76,22 +76,33 @@
   // player's own Close button (the user's own path; ~0.25 s on screen,
   // measured), watched for CLOSE_WATCH_MS once the hop has landed home, or
   // until the next navigation starts, whichever comes first.
+  // v1.2.28: hops can overlap (a second Back before the first has landed), and
+  // each used to save the flag as it found it — the second saved the first's
+  // temporary `true`, restored it last, and left YouTube's own miniplayer off
+  // until a reload. Overlapping hops now share ONE hold: the first records the
+  // flag as YouTube had it, the last to hand back restores exactly that.
   const NO_MINIPLAYER_FLAG = "web_watch_disable_playlist_auto_miniplayer";
   const STALE_MS = 10000;
   const CLOSE_WATCH_MS = 3000;
+  let holders = 0; // hops currently holding the flag
+  let original = null; // { flags, had, prev } — as found by the first of them
 
   function homeWithoutMiniplayer(app) {
     const cfg = window.ytcfg;
     const flags = cfg && typeof cfg.get === "function" && cfg.get("EXPERIMENT_FLAGS");
     let held = !!flags && typeof flags === "object";
-    const had = held && NO_MINIPLAYER_FLAG in flags;
-    const prev = held && flags[NO_MINIPLAYER_FLAG];
-    if (held) flags[NO_MINIPLAYER_FLAG] = true;
+    if (held) {
+      if (holders++ === 0)
+        original = { flags, had: NO_MINIPLAYER_FLAG in flags, prev: flags[NO_MINIPLAYER_FLAG] };
+      flags[NO_MINIPLAYER_FLAG] = true;
+    }
     const giveBack = () => {
       if (!held) return;
       held = false;
-      if (had) flags[NO_MINIPLAYER_FLAG] = prev;
-      else delete flags[NO_MINIPLAYER_FLAG];
+      if (--holders) return; // another hop still holds it
+      if (original.had) original.flags[NO_MINIPLAYER_FLAG] = original.prev;
+      else delete original.flags[NO_MINIPLAYER_FLAG];
+      original = null;
     };
     setTimeout(giveBack, STALE_MS);
     window.addEventListener(
