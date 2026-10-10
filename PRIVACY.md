@@ -1,6 +1,6 @@
 # Privacy Policy — LearnTube
 
-**Last updated: 16 August 2026**
+**Last updated: 10 October 2026**
 
 LearnTube is a browser extension that reworks the YouTube interface locally in
 your browser. It is built to be private by design.
@@ -18,20 +18,36 @@ any third party.
 ## What the extension stores, and where
 
 LearnTube keeps a small amount of state so your settings and progress persist
-between visits. All of it is stored **on your device** using the browser's
-standard `chrome.storage` API:
+between visits. All of it is stored **on your device**, almost all of it using
+the browser's standard `chrome.storage` API:
 
-- **`chrome.storage.sync`** — your settings: the master on/off switch, the
-  per-surface switches, the topics/playlists you add to the Learning home, your
-  per-creator star ratings, your remembered feed-reveal view (List or Grid), and
-  the list of channels you have blocked. (If you are signed in to your browser,
-  the browser itself may sync this small settings object across your own
-  devices — this is the browser's built-in sync, handled entirely by the
-  browser, never by LearnTube or any LearnTube server.)
+- **`chrome.storage.sync`** — your settings, kept as up to four small items
+  (one for each kind you have data in) so one can't crowd out the others:
+  - `settings` — the master on/off switch, the per-surface switches, your
+    remembered feed-reveal view (List or Grid), and the speed step and speed
+    keys;
+  - `topics` — the topics/playlists you add to the Learning home, and any
+    videos you save to them;
+  - `stars` — your per-creator star ratings;
+  - `blocked` — the list of channels you have blocked.
+
+  So that a device still running an older LearnTube (before 1.2.22, when all
+  of this lived in `settings`) keeps seeing your Library, `settings` also
+  carries a copy of your topics (without saved videos), stars, and blocked
+  list in the older format whenever it fits, plus small bookkeeping values
+  LearnTube uses to keep that copy in step. (If you are signed in to your
+  browser, the browser itself may sync these items across your own devices —
+  this is the browser's built-in sync, handled entirely by the browser, never
+  by LearnTube or any LearnTube server.)
 - **`chrome.storage.local`** — device-local cache: which videos you have opened
-  ("read" state), watched-progress for the playlists you track — including any
-  lecture you tick or un-tick by hand — and which Subscriptions rows you have
-  archived.
+  ("read" state), watched-progress for the playlists you track (each one's
+  title and lecture list with titles and lengths, how far you've watched each
+  lecture, and any lecture you tick or un-tick by hand), and which
+  Subscriptions rows you have archived. Playlists you haven't added as a topic
+  are not recorded.
+- **The tab's own session storage** — one short-lived note per tab: which
+  course to reopen when you click a lecture's **‹ Back to** link. It is used
+  once, ignored after a minute, and gone when you close the tab.
 
 This data never leaves the browser. It is sent to no external service and is
 used only to render the extension's own UI.
@@ -41,23 +57,42 @@ used only to render the extension's own UI.
 LearnTube loads **no remote code** — it runs only the JavaScript and CSS
 bundled inside the extension, never anything downloaded and executed.
 
-It does make one network request of its own: when you add a YouTube playlist
-as a topic, LearnTube fetches that playlist's own page directly from
-`youtube.com` (a same-origin request, credentials included, exactly like your
-browser already makes when you open the page yourself) to read the playlist's
-public title and lecture list right away, instead of waiting for you to open
-it. No new host is contacted, nothing is sent anywhere off the YouTube domain
-you're already on, and the result is parsed and written straight into your
-local watched-progress cache — never synced, never reported anywhere. All
-other network activity on the page is YouTube's own — exactly as it would be
-without the extension installed.
+It does make one kind of network request of its own, and only for playlists
+you have added as topics: LearnTube fetches that playlist's own page directly
+from `youtube.com` (a same-origin request, credentials included, exactly like
+your browser already makes when you open the page yourself) to read the
+playlist's public title and lecture list right away, instead of waiting for you
+to open it. This happens when you add the playlist, and — for a topic that
+still has no lecture data — in the background on a later visit, at most a few
+per page load. No new host is contacted, nothing is sent anywhere off the
+YouTube domain you're already on, and the result is parsed and written into
+your local watched-progress cache, never reported anywhere. (The one thing
+from it that can reach your synced data: a topic you created without a name
+takes the playlist's title as its name.)
+
+A second small script, `spa-nav.js`, runs inside the YouTube page itself,
+because only there can it use YouTube's own in-app navigation. When you click
+one of LearnTube's own links (Continue, a lecture, Next, and so on), it hands
+that address to YouTube the same way YouTube's own links do, so the page
+changes without a full reload. On a lecture's **‹ Back to** link only, so the
+lecture doesn't keep playing in a miniplayer over the course, it also sets
+YouTube's own in-page flag `web_watch_disable_playlist_auto_miniplayer` for
+the length of that one page change (then puts it back exactly as it was), and
+if a miniplayer opens anyway it clicks that miniplayer's own Close button.
+The flag is a setting inside the page you already have open, and the click is
+the same one you could make yourself. The script stores nothing and sends
+nothing; the requests that follow are the ones YouTube makes for any of its own
+links.
+
+All other network activity on the page is YouTube's own — exactly as it would
+be without the extension installed.
 
 ## Permissions
 
 - **`storage`** — to save the settings and cache described above, on your
   device.
 - **Host access to `https://www.youtube.com/*`** — so the extension's content
-  script can restyle YouTube pages. The extension runs on YouTube and nowhere
+  scripts can restyle YouTube pages. The extension runs on YouTube and nowhere
   else.
 
 ## Removing your data

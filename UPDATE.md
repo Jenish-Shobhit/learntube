@@ -3,8 +3,11 @@
 The repeatable loop for shipping a new version to the Chrome Web Store.
 
 ## 1. Make the change
-Edit the runtime files (`content.js`, `subscriptions-list.css`, `popup.*`, `manifest.json`).
-Test locally: `chrome://extensions` → click **reload (↻)** on the unpacked extension → refresh YouTube.
+Edit the runtime files (`content.js`, `spa-nav.js`, `subscriptions-list.css`, `popup.*`, `manifest.json`).
+Test locally: `chrome://extensions` → click **reload (↻)** on the unpacked extension → **hard-reload
+every open YouTube tab**. A tab that was already open keeps the old copy (MV3 doesn't re-inject into
+it); the first time you navigate or use a LearnTube control there it shows "LearnTube was updated or
+turned off — reload this tab." with a **Reload** button — that line is your cue, not a bug.
 
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
@@ -15,25 +18,32 @@ From the repo root, package **only** the runtime set (replace `<version>`):
 
 ```sh
 rm -f learntube-<version>.zip
-zip -rq learntube-<version>.zip manifest.json content.js subscriptions-list.css popup.html popup.js icons -x "*.DS_Store"
-unzip -l learntube-<version>.zip   # sanity check: exactly the 6 runtime items, nothing else
+zip -rq learntube-<version>.zip manifest.json content.js spa-nav.js subscriptions-list.css popup.html popup.js icons -x "*.DS_Store"
+unzip -l learntube-<version>.zip   # sanity check: the 6 files + icons/ (4 PNGs), nothing else
+# every file the manifest names (plus popup.js, which popup.html loads) must be inside — prints nothing when complete:
+for f in $(grep -oE '"[^"]+\.(js|css|html|png)"' manifest.json | tr -d '"' | sort -u) popup.js; do unzip -l learntube-<version>.zip "$f" >/dev/null || echo "MISSING $f"; done
 ```
+
+Chrome refuses to load a package whose manifest names a missing file — `spa-nav.js` (the in-page
+navigation script added in 1.2.21) is the easy one to forget. If a release adds a file to
+`manifest.json` or `popup.html`, add it to the `zip` line too.
 
 ## 4. Test the ZIP unpacked
 Unzip to a temp folder → **Load unpacked** → **hard-reload every open YouTube tab** (a reloaded
 extension does not re-inject its CSS into tabs that are already open — a stale tab has burned a
-whole review round before) → walk the key flows: master toggle, every per-surface
-switch (each hide off hands that piece back to native YouTube; the feed-button and start-page
+whole review round before; since 1.2.24 such a tab also says "reload this tab") → walk the key
+flows: master toggle, every per-surface switch (each hide off hands that piece back to native YouTube; the feed-button and start-page
 switches turn off LearnTube's own additions), truly native search (zero LearnTube DOM/CSS on
 `/results` — results load at YouTube's own speed, blocked channels can still appear there, and the
 **⋮** menu offers no Block row there; the one exception is the Shorts switch — with it on, Shorts
 shelves and Shorts results are hidden there too via pure CSS), Library home, **Show
-feed** (Peek) in both List and Grid, **⊘ Block channel** from YouTube's own **⋮** menu on a home or
+feed** (Peek) in both List and Grid, **Block this channel** from YouTube's own **⋮** menu on a home or
 Peek card / watch-page sidebar (and confirm it's a no-op inside a playlist, on Subscriptions, and
-on a channel's own page) plus unblock from the popup's Blocked list, adding a playlist via the popup
-or the playlist page's **＋ Add to LearnTube** button and checking it hydrates title/lectures right
-away (and that the button still shows up when you land on the playlist via Back/Forward from a
-channel page — e.g. playlist → its `by <channel>` link → Back — not only by search), Subscriptions
+on a channel's own page) plus unblock from the popup's Blocked list, adding a playlist by pasting its
+link into the Library or with the playlist page's **＋ Add to LearnTube** button and checking it
+hydrates title/lectures right away (and that the button still shows up when you land on the playlist
+via Back/Forward from a channel page — e.g. playlist → its `by <channel>` link → Back — not only by
+search), Subscriptions
 inbox (stars / VIP / overflow, **in both light and dark mode**), in-feed ad rows
 (absent from the Subscriptions inbox and from Peek **List**, still there in Peek **Grid** and with the
 master off), a course view (including a manual lecture tick /
@@ -42,11 +52,85 @@ the `/shorts/` redirect, the speed control (on a plain video AND a course lectur
 to 4×, **−** to 0.25×, click the readout to reset to 1×, confirm the speed survives going
 Library → another video, press **]** / **[** and confirm they step it too — and that typing them in
 the search box does not — then flip the popup switch off and confirm the control and the keys both go),
-and **master OFF restores native YouTube**.
+and **master OFF restores native YouTube** (no `data-ytr-*` attribute left anywhere, `<html>`
+included). To check, open the console on the YouTube tab — **View → Developer → JavaScript Console**
+(Cmd+Option+J on a Mac, Ctrl+Shift+J on Windows) — leave the context dropdown at the top of the
+console on **top** (the page itself, not LearnTube), paste this and press Enter; it should print
+`0`. The first time you paste into the console Chrome blocks it: type `allow pasting`, press Enter,
+then paste again.
+`[...document.querySelectorAll('*')].filter(e => [...e.attributes].some(a => a.name.startsWith('data-ytr'))).length`
+
+Then the behaviours added in 1.2.13 – 1.2.28 (use both profiles — Premium/dark/old watch layout and
+non-Premium/light/new watch layout with ads — where it matters):
+
+- **Playlist progress from `/playlist`** — open a tracked course's playlist page: the Library card's
+  watched count matches YouTube's own red bars, in YouTube's order. On a list longer than 100, scroll
+  to the end once and confirm the course view lists every lecture in order. Opening an *untracked*
+  playlist (or a video in one) records nothing.
+- **Side panels** — on a plain video and on a course lecture, open chapters, the transcript, the full
+  description (and live chat on a stream): each opens beside the player and closes again. With none
+  open, the player is centered — no left shift, no blank strip on the right (new layout especially),
+  and at laptop widths too: around 1050–1300px the gaps either side of it are equal.
+- **Speed during ads** (non-Premium) — set 1.5×, open a video with a pre-roll: the ad runs at normal
+  speed, the control dims ("Speed returns after the ad"), **+ / −** and **[ ]** do nothing; when the
+  ad ends the video is back at 1.5×. Also: visit a channel page with a trailer, then a video — the
+  readout and the real playback speed (the player's ⚙ gear → **Playback speed**) agree.
+- **Inbox after scrolling** — scroll Subscriptions down three or four times: every new row has stars,
+  **···** and read-dimming, VIP filters them, archived rows stay gone. A collab row ("X and 2 more")
+  has no star, but its **···** works.
+- **＋ Add to LearnTube** — on a playlist page (wide window and ~1100px) the button sits on its own
+  line under the header's buttons; YouTube's **⋮** stays inside the card; opening the panel and typing
+  doesn't slide the header title sideways; the panel stays on screen. Still there after
+  playlist → `by <channel>` → Back. After adding, "Added ✓" shows right beside the button, over none
+  of YouTube's own buttons. Tab to the button: a clear focus ring. In a right-to-left YouTube
+  (العربية or עברית) the panel opens on screen, under the button, and reads left-to-right.
+- **Library typing kept** — half-type a new topic name (or paste a course link, or open a card's
+  **···** menu), then play a lecture of a tracked course in another tab: counts update, what you typed
+  (and the caret) stays.
+- **Shorts link → the video** — open `youtube.com/shorts/<id>`: it plays in the normal watch page,
+  Back doesn't bounce into the Short; a bare `/shorts` goes Home.
+- **In-app navigation** — Continue, Resume, a lecture row, Next, Previous, an Up next title: the page
+  switches without a full page load (about as fast as YouTube's own Next button). **‹ Back to
+  <topic>** opens that course with the video stopped and no miniplayer. Ctrl/Cmd-click and middle-click
+  still open a new tab.
+- **Update notice** — with a YouTube tab open, reload (↻) or disable the extension, then star a creator
+  or navigate in that tab: the line "LearnTube was updated or turned off — reload this tab." appears
+  with **Reload** — at the foot of the page, or at the top on a video page, clear of the player's
+  controls while the page is scrolled to the top (scrolled down, it can sit over the player; a click
+  dismisses it) — and nothing throws in the console.
+- **Peek Grid** — three cards across from a ~900px window up, in both profiles; List unchanged.
+- **Frosted band** — logged-in Home showing the Library: scroll a little; the top of the Library (or
+  the open course) is not hidden under a blank blurred band.
+- **Top-of-feed banner ad** (non-Premium) — **Show feed**: in List it isn't drawn; in Grid it lines up
+  with the cards and its "Sponsored" labels stay visible at every window width; with the master off
+  it's YouTube's own.
+- **Other languages** — switch YouTube's language (e.g. 日本語, Nederlands): the Shorts sidebar and
+  mini-guide entries and a channel's Shorts tab stay hidden; with **Simplify the top bar** on, Create
+  is gone too.
+- **Theater wordmark** — light theme, press **t** on a video: the LearnTube wordmark stays readable
+  on YouTube's dark theater masthead.
+- **Steady focus strip** — on a course lecture, open **Up next ▾**, scroll its list and Tab onto a
+  pill while the video loads: the list keeps its scroll, focus stays put, and no click is lost.
+- **Peek after Back to topic** — **Show feed** in the Library, play a lecture, then **‹ Back to
+  <topic>**: the course opens with the feed put away.
 
 ## 5. Upload the update
 Developer Dashboard → **LearnTube** → **Package** → **Upload new package** → fill anything new in the
 listing → **Submit for review**. (The manifest `description` field max is **132 characters**.)
+Since 1.2.21 the manifest's `minimum_chrome_version` is **111** (the in-page `spa-nav.js` script needs
+it); a browser older than that won't receive the update.
+
+**Once the store update has landed** (this can't be checked at step 4: the unpacked copy has a
+different extension id, so its storage is separate and starts empty) — on a Chrome profile that had
+the store version installed and in use:
+
+- **Storage split + old-device safety** — after the profile updates itself to the new version, your
+  topics, stars, blocks and switches are all still there. To look at the stored items: click the
+  LearnTube toolbar icon, right-click inside the popup → **Inspect**, open the **Console** tab, and run
+  `chrome.storage.sync.get(null, console.log)` — it shows `settings` plus an item for each kind you
+  have data in (`topics`, `stars`, `blocked`). A second browser synced to the same Google account and
+  still on an older store version (before 1.2.22) keeps seeing its topics/stars/blocks after this one
+  changes them.
 
 ## 6. Tag the release on GitHub
 Commit the version bump, then:
@@ -63,6 +147,49 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.13 – v1.2.28** (7–10 October 2026; committed locally, not yet tagged or uploaded):
+  - **1.2.13** — the popup drops its intro line and the long speed-keys explainer.
+  - **1.2.14** — course progress reads YouTube's current playlist page again (it had silently stopped),
+    every row of a very long list included, and never mixes in another playlist's videos; records
+    damaged by older versions heal on a playlist page that shows the complete list.
+  - **1.2.15** — watch page: no more left-shifted player beside a blank strip, and chapters, the
+    transcript, the description, Ask and live chat open beside the player again.
+  - **1.2.16** — the speed control never speeds up an ad ("Speed returns after the ad"), and it now
+    lands on the video, not on a hidden channel trailer.
+  - **1.2.17** — Subscriptions: rows that load as you scroll get stars, **···** and read-dimming;
+    collab videos lose their dead star; pages you've left cost nothing.
+  - **1.2.18** — **＋ Add to LearnTube** gets its own line under the playlist header; its panel floats
+    over the page and never slides the header sideways.
+  - **1.2.19** — the Library keeps what you're typing (and an open **···** menu) while progress
+    updates; playlists you don't track are never recorded.
+  - **1.2.20** — a link to a Short opens that video in the normal player instead of Home.
+  - **1.2.21** — LearnTube's own links (Continue, Resume, lecture rows, Back / Previous / Next /
+    Up next) switch pages in-app, as fast as YouTube's own Next; new `spa-nav.js`, Chrome 111+.
+  - **1.2.22** — synced data split into separate items (`settings`, `topics`, `stars`, `blocked`), so
+    a big Library can't fill storage and break every save; devices on older versions keep their
+    data; a refused save now says so.
+  - **1.2.23** — Peek Grid is always three across on a wide window; YouTube's blurred band no longer
+    hides the top of the Library.
+  - **1.2.24** — tabs left open through an update or a disable no longer lose changes silently; they
+    say "reload this tab" instead.
+  - **1.2.25** — Peek: YouTube's top-of-feed banner ad isn't drawn in List and fits the column in
+    Grid, its Sponsored labels intact.
+  - **1.2.26** — Shorts and Create hidden in every YouTube language; a steadier focus strip; master
+    off leaves nothing behind; the wordmark reads in light-theme theater mode.
+  - **1.2.27** — efficiency only: LearnTube settles much faster after each page change and stops
+    re-reading storage; behaviour unchanged.
+  - **1.2.28** — final-review polish: the player is truly centered, laptop widths included;
+    **＋ Add to LearnTube** works in right-to-left YouTube, its "Added ✓" sits beside it, and its
+    focus ring and "✓ In your Library" are easy to see; the update notice keeps clear of the player's
+    controls while the page is scrolled to the top, reads right in any language, and its Reload is
+    easier to read; Back to a topic puts Peek away; two quick Back-to-topic hops no longer leave
+    YouTube's own miniplayer switched off; a tab with LearnTube off stays untouched when another tab
+    switches the Peek view.
+- **v1.2.0 – v1.2.12** (August–September 2026; tags v1.2.11, v1.2.12) — Block moves into YouTube's
+  own **⋮** menu; **＋ Add to LearnTube** on the playlist page; **← Previous lecture**; search left
+  fully native (the Shorts switch excepted); no end-screen wall or autoplay after a video ends; the
+  speed control and its **[ ]** keys; light-mode inbox fixes; in-feed ads not drawn in the List
+  views.
 - **[v1.1.0 — The Switchboard](https://github.com/Jenish-Shobhit/learntube/releases/tag/v1.1.0)**
   (7 July 2026, live on the store) — the popup becomes a switchboard: a master switch plus a
   per-surface switch for each hide (Shorts, watch suggestions, comments, end screens & cards, the
