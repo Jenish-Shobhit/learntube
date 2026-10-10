@@ -38,6 +38,9 @@ function apply(enabled) {
   // on for a frame without its gate. (Declaration-hoisted — defined at §Session
   // S near the top.)
   syncRouteStamp();
+  // v1.2.26: the switches' opt-out attrs too — they are ours as well, so they
+  // go with master off and come back with master on (applyToggles gates them).
+  applyToggles();
   document.documentElement.classList.toggle("yt-rework", reworkEnabled);
 }
 
@@ -89,15 +92,19 @@ function readToggles(settings) {
 
 // Stamp the six data-ytr-show-* attrs on <html>: presence = the user opted OUT
 // of that hide (switch off). startOnSubscriptions has no CSS, so no attr here.
+// v1.2.26: only while the master switch is on. Master off is plain YouTube — no
+// data-ytr-* on <html> — and these used to stay behind for every switch the
+// user had turned off. apply() re-runs this on every master flip.
 function applyToggles() {
   const t = togglesCache;
   const h = document.documentElement;
-  h.toggleAttribute("data-ytr-show-shorts", t.hideShorts === false);
-  h.toggleAttribute("data-ytr-show-suggestions", t.hideWatchSuggestions === false);
-  h.toggleAttribute("data-ytr-show-comments", t.hideComments === false);
-  h.toggleAttribute("data-ytr-show-endcards", t.hideEndCards === false);
-  h.toggleAttribute("data-ytr-show-masthead", t.simplifyMasthead === false);
-  h.toggleAttribute("data-ytr-show-home", t.replaceHome === false);
+  const on = reworkEnabled;
+  h.toggleAttribute("data-ytr-show-shorts", on && t.hideShorts === false);
+  h.toggleAttribute("data-ytr-show-suggestions", on && t.hideWatchSuggestions === false);
+  h.toggleAttribute("data-ytr-show-comments", on && t.hideComments === false);
+  h.toggleAttribute("data-ytr-show-endcards", on && t.hideEndCards === false);
+  h.toggleAttribute("data-ytr-show-masthead", on && t.simplifyMasthead === false);
+  h.toggleAttribute("data-ytr-show-home", on && t.replaceHome === false);
 }
 
 // --- v1.2.24: the extension-update guard --------------------------------------
@@ -466,6 +473,13 @@ function isSameTabActivation(e, link) {
 // which YouTube's router lets supersede the first (each ask keeps its own
 // fallback, and the first was already started). SPA_HOP_STALE_MS only
 // bounds the bookkeeping for a hop YouTube starts but never finishes.
+//
+// INVARIANT: SPA_REPEAT_MS must stay LONGER than SPA_NAV_GRACE_MS (1000 >
+// 700). yt-navigate-start marks only the hop in spaHop, so a hop superseded
+// inside its grace, before YouTube started it, could no longer be marked
+// started, and its fallback would reload the page to the URL the user had
+// already moved on from. With the repeat window longer, every hop's fallback
+// has made its one check before the next hop can replace it.
 const SPA_REPEAT_MS = 1000;
 const SPA_HOP_STALE_MS = 10000;
 let spaHop = null;
@@ -1158,31 +1172,11 @@ function migrateLegacy(tries = 0) {
 // reached the console: a star or a block showed, then wasn't there on the next
 // load, and a new topic just never appeared. The tab that acted now shows one
 // calm line at the foot of the page for a few seconds (click to dismiss). It is
-// the one page-level notice LearnTube draws, so its look rides inline on the
-// same --lt-* tokens as everything else injected.
+// the one page-level notice LearnTube draws; its look is in the stylesheet
+// (§18, on the same --lt-* tokens as everything else injected — v1.2.26 moved
+// it there from inline styles).
 const SYNC_NOTICE_ID = "ytr-sync-notice";
 const SYNC_NOTICE_MS = 9000;
-const SYNC_NOTICE_STYLE = {
-  position: "fixed",
-  left: "50%",
-  bottom: "24px",
-  transform: "translateX(-50%)",
-  "z-index": "3000",
-  "box-sizing": "border-box",
-  width: "max-content",
-  "max-width": "min(560px, calc(100vw - 32px))",
-  padding: "10px 16px",
-  "border-radius": "var(--lt-radius-ctl)",
-  border: "1px solid var(--lt-track)",
-  background: "var(--lt-surface)",
-  color: "var(--lt-text)",
-  "box-shadow": "var(--lt-shadow)",
-  "font-family": "var(--lt-font)",
-  "font-size": "var(--lt-fs-sm)",
-  "line-height": "var(--lt-leading-body)",
-  "text-align": "center",
-  cursor: "pointer",
-};
 const SYNC_FULL_HINT = {
   [TOPICS_KEY]: "that Library change wasn't saved. Delete a topic you've finished to make room.",
   [STARS_KEY]: "that rating wasn't saved. Clear a few star ratings to make room.",
@@ -1210,9 +1204,6 @@ function showSyncNotice(text) {
     note = document.createElement("div");
     note.id = SYNC_NOTICE_ID;
     note.setAttribute("role", "status");
-    Object.keys(SYNC_NOTICE_STYLE).forEach((p) =>
-      note.style.setProperty(p, SYNC_NOTICE_STYLE[p], "important")
-    );
     note.addEventListener("click", removeSyncNotice);
     document.body.appendChild(note);
   }
@@ -1235,19 +1226,6 @@ function removeSyncNotice() {
 // Clicking the line still dismisses it. A control used after that says it
 // again; a navigation says it only if nothing has yet (below).
 const UPDATED_NOTICE_TEXT = "LearnTube was updated or turned off — reload this tab.";
-const RELOAD_BUTTON_STYLE = {
-  "margin-left": "12px",
-  padding: "3px 12px",
-  border: "0",
-  "border-radius": "var(--lt-radius-pill)",
-  background: "var(--lt-accent)",
-  color: "var(--lt-on-accent)",
-  "font-family": "inherit",
-  "font-size": "inherit",
-  "font-weight": "600",
-  "line-height": "inherit",
-  cursor: "pointer",
-};
 
 let updatedNoticeShown = false;
 
@@ -1261,10 +1239,7 @@ function showUpdatedNotice() {
   clearTimeout(syncNoticeTimer); // stays up
   const reload = document.createElement("button");
   reload.type = "button";
-  reload.textContent = "Reload";
-  Object.keys(RELOAD_BUTTON_STYLE).forEach((p) =>
-    reload.style.setProperty(p, RELOAD_BUTTON_STYLE[p], "important")
-  );
+  reload.textContent = "Reload"; // styled by §18
   reload.addEventListener("click", (e) => {
     e.stopPropagation(); // a reload, not also a dismiss
     location.reload();
@@ -6280,24 +6255,27 @@ function renderSpeedReadouts() {
 // back — the ad itself runs at YouTube's own rate.
 const SPEED_TITLES = { down: "Slower", reset: "Back to normal speed", up: "Faster" };
 
+// v1.2.26: every write is skipped when the value is already there. roomTick
+// repaints on each of its ticks (the course strip is no longer rebuilt to do
+// it), and a same-value write is still a DOM mutation.
 function paintSpeedGroup(g) {
   const label = speedLabel(speedTarget);
   const ad = speedAdShowing();
   g.classList.toggle("is-ad", ad);
   g.querySelectorAll("[data-speed-action]").forEach((b) => {
-    if (ad) b.setAttribute("aria-disabled", "true");
-    else b.removeAttribute("aria-disabled");
-    b.title = ad
+    if (!ad) b.removeAttribute("aria-disabled");
+    else if (b.getAttribute("aria-disabled") !== "true")
+      b.setAttribute("aria-disabled", "true");
+    const title = ad
       ? "Speed returns after the ad"
       : SPEED_TITLES[b.getAttribute("data-speed-action")];
+    if (b.title !== title) b.title = title;
   });
   const now = g.querySelector(".ytr-speed-now");
   if (!now) return;
-  now.textContent = label;
-  now.setAttribute(
-    "aria-label",
-    label + (ad ? ", returns after the ad" : ", click for normal speed")
-  );
+  if (now.textContent !== label) now.textContent = label;
+  const aria = label + (ad ? ", returns after the ad" : ", click for normal speed");
+  if (now.getAttribute("aria-label") !== aria) now.setAttribute("aria-label", aria);
 }
 
 // Open a put-back window: for the next SPEED_WINDOW_MS, a rate change to
@@ -6668,6 +6646,7 @@ function removeSpeedBar() {
 function removeFocusStrip() {
   const el = document.getElementById(FOCUS_STRIP_ID);
   if (el) el.remove();
+  focusStripDrawn = { el: null, sig: "" }; // v1.2.26: let the node go
   // Strip teardown resets the Up next fold (B1 — session-only, never persisted).
   upNextOpen = false;
   upNextVid = null;
@@ -6705,11 +6684,57 @@ function mountFocusStrip() {
 // the re-render ticks via the module let). Wipes + rebuilds children
 // (idempotent contents). Every dynamic string via textContent; every id only
 // ever a link href / dataset value — never innerHTML.
+//
+// v1.2.26: …but only when what it would draw has CHANGED. roomTick calls this
+// on every tick of its 4 s window (and on every progress write), and the old
+// unconditional rebuild replaced the strip's whole contents ~13-15 times per
+// lecture load: a click whose press and release straddled a rebuild landed on
+// a node that was gone and did nothing, and keyboard focus and the Up next
+// list's scroll were thrown away each time. The signature is every input the
+// strip draws from; the speed readout is not in it — roomTick repaints that in
+// place (paintSpeedGroup). Kept against the node it was drawn into, so a strip
+// YouTube threw away (and mountFocusStrip replaced) is drawn afresh.
+let focusStripDrawn = { el: null, sig: "" };
+
 function renderFocusStrip(ctx) {
   const strip = document.getElementById(FOCUS_STRIP_ID);
   if (!strip || !ctx) return;
+  const where = lecturePositionInCourse(ctx);
+  const upcoming = upcomingLectures(ctx);
+  const { prev, next } = courseAdjacentLectures(ctx);
+  const sig = JSON.stringify([
+    currentWatchVideoId(),
+    ctx.listId,
+    ctx.topic.id,
+    topicDisplayName(ctx.topic),
+    where,
+    prev,
+    next,
+    togglesCache.speedButtons !== false,
+    upNextOpen,
+    // the list's rows (title, duration, mark) only while it is unfolded
+    upNextOpen
+      ? upcoming.map((u) => [
+          u.listId,
+          u.video.id,
+          u.video.title,
+          u.video.duration,
+          isLectureComplete(u.video),
+          u.video.ratio > 0,
+        ])
+      : upcoming.length > 0,
+  ]);
+  if (focusStripDrawn.el === strip && focusStripDrawn.sig === sig) return;
+  focusStripDrawn = { el: strip, sig };
   strip.dataset.topicId = ctx.topic.id; // for the Back handler — dataset only
 
+  // A rebuild replaces every control, so focus goes back to the one that had
+  // it (the Up next toggle a keyboard user just pressed) — without scrolling:
+  // a rebuild can land from a write elsewhere (a scrape, a rename, a tick)
+  // while the strip is far off screen.
+  const focused = strip.contains(document.activeElement)
+    ? document.activeElement.getAttribute("data-room-action")
+    : null;
   while (strip.firstChild) strip.removeChild(strip.firstChild);
 
   const row = makeEl("div", { className: "ytr-fs-row" });
@@ -6723,7 +6748,6 @@ function renderFocusStrip(ctx) {
   });
   back.href = "/"; // home — the Course view opens via the armed hint
   left.append(back);
-  const where = lecturePositionInCourse(ctx);
   if (where) {
     left.append(
       makeEl("span", {
@@ -6743,7 +6767,6 @@ function renderFocusStrip(ctx) {
   // "−  1.00×  +" group the rest of the watch pages get (one widget, one look),
   // and it obeys the same switch.
   if (togglesCache.speedButtons !== false) right.append(makeSpeedGroup());
-  const upcoming = upcomingLectures(ctx);
   if (upcoming.length > 0) {
     right.append(
       makeEl("button", {
@@ -6768,7 +6791,6 @@ function renderFocusStrip(ctx) {
   // Next) is GONE by owner decree: both pills now just step one row, 7→8→9 and
   // back. The Library Continue row and the Course Resume button keep §4
   // (first non-watched, via topicProgress) — that is their whole point.
-  const { prev, next } = courseAdjacentLectures(ctx);
   if (prev) {
     const prevLink = makeEl("a", {
       className: "ytr-pill",
@@ -6799,6 +6821,10 @@ function renderFocusStrip(ctx) {
       list.append(renderLecture(u.video, u.listId, { static: true }))
     );
     strip.append(list);
+  }
+  if (focused) {
+    const again = strip.querySelector('[data-room-action="' + focused + '"]');
+    if (again) again.focus({ preventScroll: true });
   }
 }
 
@@ -6927,7 +6953,8 @@ function roomTick() {
     upNextOpen = false;
   }
   if (!mountFocusStrip()) return false; // #below not hydrated yet
-  renderFocusStrip(ctx);
+  renderFocusStrip(ctx); // v1.2.26: a no-op unless what it draws changed…
+  renderSpeedReadouts(); // …so the readout inside it is repainted in place
   return false; // keep ticking: progress / DOM may still settle
 }
 
@@ -7490,10 +7517,10 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
     chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
     if (legacy !== undefined) chrome.storage.sync.remove(LEGACY_KEY);
   }
-  apply(settings.masterEnabled);
-  // Phase 1: seed the switches + stamp the data-ytr-show-* opt-out attrs.
+  // Phase 1: seed the switches first — apply() stamps their data-ytr-show-*
+  // opt-out attrs (master on only) in the same block as the class.
   togglesCache = readToggles(settings);
-  applyToggles();
+  apply(settings.masterEnabled);
   // Phase 2: seed the remembered Peek view (grid default) onto <html> — the list
   // restyle keys on it, but only matters once data-ytr-peek is also set.
   peekView = settings.peekView === "list" ? "list" : "grid";
@@ -7601,6 +7628,9 @@ chrome.storage.local.get(
 );
 
 // Flip instantly when the popup (or another synced tab) changes settings.
+// v1.2.26: one event can carry several keys (a set() of two writes them in one
+// change), so each storage.local branch below runs on its own — none returns
+// early and swallows the next. (No writer sets two at once today.)
 chrome.storage.onChanged.addListener((changes, area) => {
   // Progress cache lives in storage.local: refresh + re-render the home panel so
   // finishing a video on a playlist tab updates a home tab live.
@@ -7617,7 +7647,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     // EVERY open tab; only a /watch tab has a room to update, so a home/search
     // tab no longer spins up a (no-op) room retry on every scrape tick.
     if (location.pathname === "/watch") roomTickWithRetry();
-    return;
   }
   // Read state lives in storage.local: refresh + re-apply so reading a video in
   // one tab dims its row in another tab live (dimming is the only signal — no
@@ -7625,14 +7654,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[READ_KEY]) {
     readCache = changes[READ_KEY].newValue || {};
     refreshSubsReadState();
-    return;
   }
   // Step 15: archived state lives in storage.local: refresh + re-apply so
   // archiving a row in one tab removes it from another tab's inbox live.
   if (area === "local" && changes[ARCHIVED_KEY]) {
     archivedCache = changes[ARCHIVED_KEY].newValue || {};
     refreshSubsArchived();
-    return;
   }
   // (Step 23: the `notes` onChanged branch is gone with the notes code path.)
   if (area === "sync" && SYNC_KEYS.some((k) => changes[k])) {

@@ -564,18 +564,35 @@ html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) ytd-re
 
 /* 8c. Shorts — left sidebar (full guide) + collapsed mini-guide entries.
    Subjects are the guide-entry tags themselves (only ~10-20 ever exist), so
-   :has() is cheap here. Anchored on BOTH the /shorts endpoint href and the
-   "Shorts" title, so a rename of one hook still leaves the other matching. */
+   :has() is cheap here. v1.2.26: every hook is locale-independent. The entry's
+   title is the UI language's own word (ショート, YouTube Shorts, Kortvideo's,
+   Шортси… — in 11 of YouTube's 83 languages it isn't exactly "Shorts", and
+   the old title="Shorts" hook left the entry up in all 11). The mini-guide entry
+   links to /shorts/; the full guide's entry has NO href (it opens the Shorts
+   player by command, not by link), so it is matched by its icon's path —
+   identical in every language, logged in and out (probed 2026-10-08). The
+   English title stays as a fallback for the moment before the icon paints,
+   held to the href-less anchor so a subscribed channel that happens to be
+   called "Shorts" (its entry links to /@…) is never caught. */
 html.yt-rework:not([data-ytr-show-shorts]) ytd-guide-entry-renderer:has(a[href^="/shorts"]),
-html.yt-rework:not([data-ytr-show-shorts]) ytd-guide-entry-renderer:has(a[title="Shorts"]),
+html.yt-rework:not([data-ytr-show-shorts]) ytd-guide-entry-renderer:has(path[d^="m13.467 1.19-8 4.7a5 5 0 00-.255 8.46"]),
+html.yt-rework:not([data-ytr-show-shorts]) ytd-guide-entry-renderer:has(> a[title="Shorts"]:not([href])),
 html.yt-rework:not([data-ytr-show-shorts]) ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
-html.yt-rework:not([data-ytr-show-shorts]) ytd-mini-guide-entry-renderer:has(a[title="Shorts"]),
-html.yt-rework:not([data-ytr-show-shorts]) ytd-mini-guide-entry-renderer[aria-label="Shorts"] {
+html.yt-rework:not([data-ytr-show-shorts]) ytd-mini-guide-entry-renderer:has(path[d^="m13.467 1.19-8 4.7a5 5 0 00-.255 8.46"]) {
   display: none !important;
 }
 
-/* 8d. Shorts — channel-page "Shorts" tab + any remaining shorts rich sections */
-html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) yt-tab-shape[tab-title="Shorts"],
+/* 8d. Shorts — channel-page "Shorts" tab + any remaining shorts rich sections.
+   v1.2.26: the channel tab has NO locale-independent hook — the Wiz
+   yt-tab-shape carries only its title (tab-title + text): no link, no icon,
+   no data attribute (probed in all 83 YouTube UI languages, 2026-10-08). So it
+   is matched by that title in every language: *="Short" covers the 71 whose
+   tab says Shorts / Short / YouTube Shorts / Shorts-videoer / Ama-Short, and
+   the other 12 are listed in their own words (af ca et sw sl sr-Latn ky sr hy
+   fa ka ja; the fa one carries a zero-width non-joiner, escaped as \200C).
+   None of them matches another tab in any language (same probe). A wording
+   YouTube changes later only brings that one language's tab back. */
+html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) yt-tab-shape:is([tab-title*="Short"], [tab-title="Kortvideo's"], [tab-title="Curts"], [tab-title="Lühivideod"], [tab-title="Video Fupi"], [tab-title="Kratki videoposnetki"], [tab-title="Šorts"], [tab-title="Кыска видеолор"], [tab-title="Шортс"], [tab-title="Կարճ հոլովակներ"], [tab-title="کوته\200C ویدیوها"], [tab-title="მოკლე ვიდეოები"], [tab-title="ショート"]),
 html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) ytd-rich-section-renderer:has([is-shorts]) {
   display: none !important;
 }
@@ -778,7 +795,13 @@ html.yt-rework {
   --lt-dur-fast: 0.18s; /* alias — the one 180ms duration */
   --lt-dur-med: 0.18s;
 }
-html.yt-rework[dark] {
+/* v1.2.26: the masthead too, wherever YouTube darkens it by itself — theater
+   mode does so in the LIGHT theme as well (ytd-masthead[dark], a #0f0f0f bar,
+   its own logo turned white), and the wordmark (12c, the one --lt-* surface in
+   the masthead) was left in light ink on it: #1d1d1f on #0f0f0f. Taking the
+   dark ramp there flips it with YouTube's logo (measured, CfT 155). */
+html.yt-rework[dark],
+html.yt-rework ytd-masthead[dark] {
   /* The doc's dark-first "Quiet" ramp — these are the specimen values. */
   --lt-text: #f5f5f7;
   --lt-text-2: rgba(235, 235, 245, 0.62);
@@ -1809,7 +1832,14 @@ html.yt-rework #yt-rework-learning .ytr-course-empty {
 /* 12a. Create button — a producer affordance, not a learner's. OR-ed across
    the forms YouTube has shipped (icon button, pill, menu-button wrapper);
    whichever the live build uses matches, the rest select nothing. The legacy
-   #create id is the design doc's own example selector. */
+   #create id is the design doc's own example selector.
+   v1.2.26: today's form (live, logged in, 2026-10-08) is a ytd-button-renderer
+   in the masthead's button tray — "+ Create" — that opens a menu (no link),
+   and its label is the UI language's word (Erstellen, 作成…), so the English
+   aria-label hooks missed it everywhere else. It is matched by its "+" icon's
+   path, the only one in the masthead; the aria-label forms stay as the English
+   fallback for the moment before the icon paints. */
+html.yt-rework:not([data-ytr-show-masthead]) ytd-masthead #buttons > ytd-button-renderer:has(path[d^="M12 3a1 1 0 00-1 1v7H4a1 1 0 000 2h7v7"]),
 html.yt-rework:not([data-ytr-show-masthead]) ytd-masthead ytd-button-renderer#create,
 html.yt-rework:not([data-ytr-show-masthead]) ytd-masthead #create-icon,
 html.yt-rework:not([data-ytr-show-masthead]) ytd-masthead button[aria-label="Create"],
@@ -3198,4 +3228,53 @@ html.yt-rework .ytr-pl-toast {
   font-weight: 600 !important;
   white-space: nowrap !important;
   pointer-events: none !important;
+}
+
+/* =====================================================================
+   18. The notice line (v1.2.22 / v1.2.24; moved here in v1.2.26)
+   ---------------------------------------------------------------------
+   The one page-level notice LearnTube draws: content.js puts
+   #ytr-sync-notice at the foot of the page when Chrome refuses a synced
+   write ("couldn't save…", a few seconds, click to dismiss) or when an
+   update cut the tab off ("…reload this tab", with a Reload button). It
+   used to carry this look inline; it lives here with every other injected
+   surface now, on the same --lt-* tokens, so it flips with
+   html.yt-rework[dark]. The stylesheet stays applied in a tab an update or
+   a disable cut off (measured, CfT 155), so the cut-off line looks the
+   same. !important as before: it sits on top of YouTube's own pages.
+   ===================================================================== */
+html.yt-rework #ytr-sync-notice {
+  position: fixed !important;
+  left: 50% !important;
+  bottom: 24px !important;
+  transform: translateX(-50%) !important;
+  z-index: 3000 !important;
+  box-sizing: border-box !important;
+  width: max-content !important;
+  max-width: min(560px, calc(100vw - 32px)) !important;
+  padding: 10px 16px !important;
+  border-radius: var(--lt-radius-ctl) !important;
+  border: 1px solid var(--lt-track) !important;
+  background: var(--lt-surface) !important;
+  color: var(--lt-text) !important;
+  box-shadow: var(--lt-shadow) !important;
+  font-family: var(--lt-font) !important;
+  font-size: var(--lt-fs-sm) !important;
+  line-height: var(--lt-leading-body) !important;
+  text-align: center !important;
+  cursor: pointer !important;
+}
+/* The cut-off line's Reload button: a small solid-accent pill. */
+html.yt-rework #ytr-sync-notice > button {
+  margin-left: 12px !important;
+  padding: 3px 12px !important;
+  border: 0 !important;
+  border-radius: var(--lt-radius-pill) !important;
+  background: var(--lt-accent) !important;
+  color: var(--lt-on-accent) !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: 600 !important;
+  line-height: inherit !important;
+  cursor: pointer !important;
 }
