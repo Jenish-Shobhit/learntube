@@ -156,9 +156,9 @@ function orphaned() {
 // YouTube hydrates pages late and lazy-loads rows, so several per-nav jobs
 // (mount the Learning shell, decorate Subscriptions, scrape a playlist) must
 // re-run for a short window after each navigation. But a SINGLE navigation
-// fires multiple channels (patched pushState/replaceState + popstate +
-// yt-navigate-finish), which would otherwise stack 2-3 overlapping retry loops
-// per nav — each doing full-page querySelectorAll sweeps. Wrapping a job here
+// can fire more than one channel (a Back/Forward fires popstate AND
+// yt-navigate-finish), which would otherwise stack overlapping retry loops per
+// nav — each doing full-page querySelectorAll sweeps. Wrapping a job here
 // gives it a generation token: every fresh trigger supersedes any loop still
 // running, so at most ONE loop per job is ever active. `job()` returns true when
 // satisfied (stop early); otherwise it keeps ticking until `duration` elapses.
@@ -171,11 +171,11 @@ function orphaned() {
 function makeBoundedRetry(job, interval, duration, settleTicks) {
   let generation = 0;
   let scheduled = false;
-  // #4 (coalesce): a single SPA navigation fires up to three channels (patched
-  // pushState/replaceState + popstate + yt-navigate-finish). Each used to run
-  // job()'s first tick SYNCHRONOUSLY before the generation guard (which only
-  // stops a loop's FUTURE ticks) could supersede it, so the full sweep ran 2-3×
-  // per nav. Defer the loop start to a microtask and collapse a same-task burst
+  // #4 (coalesce): a single SPA navigation can fire more than one channel
+  // (popstate + yt-navigate-finish on Back/Forward). Each used to run job()'s
+  // first tick SYNCHRONOUSLY before the generation guard (which only stops a
+  // loop's FUTURE ticks) could supersede it, so the full sweep ran once per
+  // channel. Defer the loop start to a microtask and collapse a same-task burst
   // of triggers into ONE start. queueMicrotask (not rAF) so background tabs,
   // where rAF is throttled, still run their cross-tab updates.
   const start = () => {
@@ -254,22 +254,15 @@ function redirectShorts() {
   location.replace(location.origin + to);
 }
 
-// SPA navigations: YouTube routes through the History API and fires
-// yt-navigate-finish. The push/replaceState patch below only ever sees calls
-// made in THIS isolated world — YouTube's own navigations (including the
-// in-app hops LearnTube's links ask for through spa-nav.js, v1.2.21) run in the
-// page's world and never pass through it (see Session S below). What actually
-// carries them here is popstate and YouTube's yt-navigate-finish. The pending
-// guard above makes overlapping channels harmless.
-["pushState", "replaceState"].forEach((fn) => {
-  const orig = history[fn];
-  history[fn] = function () {
-    const ret = orig.apply(this, arguments);
-    window.dispatchEvent(new Event("yt-rework:locationchange"));
-    return ret;
-  };
-});
-window.addEventListener("yt-rework:locationchange", redirectShorts);
+// SPA navigations: YouTube routes through the History API from the page's own
+// world, which this isolated script can't hook — every one of them, the in-app
+// hops LearnTube's links ask for through spa-nav.js (v1.2.21) included, reaches
+// us as YouTube's yt-navigate-finish, plus popstate on Back/Forward. Those two
+// are the nav channels the per-nav jobs below listen on. (Until v1.2.27 a
+// pushState/replaceState patch here dispatched a yt-rework:locationchange too;
+// it lived in this isolated world, so it only ever saw calls made from it —
+// none — and never fired. Gone, with its listeners.) The pending guard above
+// makes overlapping channels harmless.
 window.addEventListener("popstate", redirectShorts);
 window.addEventListener("yt-navigate-finish", redirectShorts);
 
@@ -281,17 +274,13 @@ window.addEventListener("yt-navigate-finish", redirectShorts);
 // doc-wide rule that could match a search row is written
 // `html…:not([data-ytr-route="search"])` (§8a, §8b, §17).
 //
-// WHAT MAKES AN SPA HOP INTO SEARCH NATIVE FROM ITS FIRST FRAME: NOT the
-// patched pushState/replaceState above — that patch lives in this content
-// script's ISOLATED world, so YouTube's own main-world History API calls
-// never run through it, and yt-rework:locationchange never fires for a real
-// YouTube SPA nav. (It still fires for any pushState/replaceState LearnTube
-// itself makes, which is why the listener stays wired.) The real carriers are
-// yt-navigate-finish and popstate: both fire after location.pathname has
-// already updated to "/results", and live probing (two trials) measured
-// YouTube inserting the first search result row 12-24ms AFTER
-// yt-navigate-finish — so the stamp, applied from that listener, is on
-// <html> well before any row exists. (yt-navigate-start is NOT usable here:
+// WHAT MAKES AN SPA HOP INTO SEARCH NATIVE FROM ITS FIRST FRAME: the two nav
+// channels above. YouTube's own History API calls run in the page's world, out
+// of this isolated script's reach; yt-navigate-finish and popstate both fire
+// after location.pathname has already updated to "/results", and live probing
+// (two trials) measured YouTube inserting the first search result row
+// 12-24ms AFTER yt-navigate-finish — so the stamp, applied from that listener,
+// is on <html> well before any row exists. (yt-navigate-start is NOT usable here:
 // it fires BEFORE the History API updates, so the pathname it sees is still
 // the old one. It is not listened for here.) Whichever of yt-navigate-finish
 // / popstate fires first does the stamping; and — just as important — the
@@ -322,7 +311,6 @@ function syncRouteStamp() {
     el.setAttribute("data-ytr-route", "search");
   else el.removeAttribute("data-ytr-route");
 }
-window.addEventListener("yt-rework:locationchange", syncRouteStamp);
 window.addEventListener("popstate", syncRouteStamp);
 window.addEventListener("yt-navigate-finish", syncRouteStamp);
 
@@ -1640,123 +1628,144 @@ function sameProgressVideos(a, b) {
   return true;
 }
 
-// Merge a fresh scrape into stored progress by video id, NEVER shrinking the
+// Merge a fresh scrape into a stored record by video id, NEVER shrinking the
 // known list: a virtualised watch-side panel may expose fewer rows than a
 // dedicated-page scrape already cached, and collapsing the count would inflate %.
 // The one exception is v1.2.14's `complete` self-heal (see below).
+// Pure (v1.2.27): `stored` (the list's record, or undefined) is never edited;
+// returns the record to store, or null when storing would change nothing.
+function mergeProgressRecord(stored, freshVideos, title, complete) {
+  const prevRec = stored || {};
+  const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
+  const freshById = new Map(freshVideos.map((v) => [v.id, v]));
+  let merged = [];
+  const used = new Set();
+  // Keep prior order; refresh each from the new scrape if re-seen.
+  // Field-preserving (Step 19): fresh watched/ratio always win, but a tick
+  // that missed a known title/duration (overlay or title not hydrated yet,
+  // virtualised panel) never blanks the stored value — the same rule the
+  // playlist title gets below.
+  prev.forEach((p) => {
+    const f = freshById.get(p.id);
+    if (f) {
+      const v = Object.assign({}, f);
+      if (!v.title && p.title) v.title = p.title;
+      if (!v.duration && p.duration) v.duration = p.duration;
+      // K1 — MONOTONIC auto-progress invariant: a scrape may only ADD
+      // completion, never remove it. YouTube's resume overlay reads 0 on the
+      // now-playing row and on the virtualised watch-side panel
+      // (ytd-playlist-panel-video-renderer), so re-opening an earlier lecture
+      // re-scrapes an already-watched video at ratio 0 and, taking f
+      // wholesale, would reset its stored watched:true — the count collapses
+      // ("1 of 85"). Keep watched sticky and let ratio only rise; only an
+      // explicit manual un-tick (K2, via mutateVideoDone) may clear
+      // watched-equivalent completion.
+      v.watched = !!f.watched || !!p.watched;
+      v.ratio = Math.max(f.ratio || 0, p.ratio || 0);
+      // K2 — the manual done-tick rides the same record. A scrape never
+      // produces a `done` field, so preserve the stored one exactly (true OR
+      // false — an explicit un-tick must be durable across re-scrapes), the
+      // same field-preserving rule as title/duration above.
+      if (!("done" in v) && "done" in p) v.done = p.done;
+      // Session S: same field-preserving rule for the playlist position — a
+      // tick that read none (any watch-panel tick) keeps the stored one.
+      if (!v.order && p.order) v.order = p.order;
+      merged.push(v);
+    } else {
+      merged.push(p);
+    }
+    used.add(p.id);
+  });
+  // Append newly-seen videos in scrape order.
+  freshVideos.forEach((f) => {
+    if (!used.has(f.id)) merged.push(f);
+  });
+  // v1.2.14 self-heal — the ONLY place a record may shrink. Records written
+  // by ≤1.2.13 can hold rows that were never this list's (another list's
+  // watch-panel rows, scraped out of a hidden page), and a video removed
+  // from a playlist lingers forever, because the merge above only adds.
+  // Why dropping is safe here: `complete` is passed ONLY by the /playlist
+  // DOM scrape, and only when that page provably shows EVERY member of the
+  // list (see scrapePlaylistPage), i.e. ALL of:
+  //   1. rows were read and none was unreadable (no link, no video id);
+  //   2. their absolute positions run exactly 1..N — the page starts at
+  //      row 1 and skips nothing (a duplicate or a gap = no heal);
+  //   3. YouTube's row continuation is gone — no more rows to lazy-load
+  //      (it is swapped for the next rows in the same DOM batch, measured);
+  //   4. the page carries no notice at all — YouTube HIDES unavailable
+  //      (private/deleted/blocked) members, renumbers the rest gaplessly
+  //      and says so only in its "N unavailable videos are hidden" banner;
+  //   5. the playlist's own count in the header (digits-only span) equals
+  //      N — a member hidden any other way leaves count > N.
+  // On such a page "not shown" means "not in this playlist". Partial pages,
+  // the watch panel (virtualised) and the SSR hydration (a ~15-row prefix)
+  // never pass it — they still only add.
+  if (complete) merged = merged.filter((v) => freshById.has(v.id));
+  // Session S: restore TRUE playlist order. Appending kept insertion order,
+  // which is only the course's order when every scrape started at row 1 — a
+  // virtualised watch-side panel or the Session-Q SSR prefix breaks that and
+  // Next/Previous/Up next then step through a scrambled list.
+  // PARTIAL-TOLERANT: a row whose video was deleted or made private can never
+  // be re-scraped, so "sort only when EVERY row has an order" would disable
+  // the heal on that record forever. Instead, rows that HAVE an order sort by
+  // it, and an order-less row rides along immediately behind the ordered row
+  // it currently follows (leading order-less rows stay at the front). Stable
+  // by construction — the original index is the tiebreak — so nothing is ever
+  // "wrongly moved": an order-less row only ever travels with its neighbour.
+  // Records with no order anywhere are untouched and self-heal the next time
+  // their /playlist page is opened.
+  if (merged.length > 1 && merged.some((v) => typeof v.order === "number")) {
+    let anchor = 0; // < any real 1-based order, so leading strays sort first
+    merged = merged
+      .map((v, i) => {
+        if (typeof v.order === "number") anchor = v.order;
+        return { v, key: anchor, i };
+      })
+      .sort((a, b) => a.key - b.key || a.i - b.i)
+      .map((x) => x.v);
+  }
+  // Keep a human-readable title once we scrape one, so the Learning home can
+  // show real playlist names instead of raw "PL…" ids. Never blank a known
+  // title (a tick that missed the header keeps the prior one).
+  const newTitle = (title && title.trim()) || prevRec.title || "";
+  // Dirty-check (Step 25 churn-reduction): an unchanged scrape — same title +
+  // same videos — writes NOTHING, so the idle re-scrape ticks of the bounded
+  // retry (the DOM is usually settled after the first couple) don't each fire
+  // the progress onChanged fan-out (renderLearningHome +
+  // adoptScrapedTopicNames + roomTick) in every open tab. updatedAt is
+  // excluded from the compare (it always differs) and is never read anywhere.
+  if (
+    (prevRec.title || "") === newTitle &&
+    sameProgressVideos(prev, merged)
+  )
+    return null;
+  return {
+    updatedAt: Date.now(),
+    title: newTitle,
+    videos: merged,
+  };
+}
+
+// The one progress writer for a scrape (DOM or hydration). v1.2.27: it first
+// merges against this tab's mirror (progressCache — the stored map, kept fresh
+// by storage.onChanged), and a scrape that would store nothing new costs no
+// storage call at all. Every scrape tick used to read the WHOLE progress map
+// back from storage.local just to find, nearly always, that nothing changed.
+// Only a merge that would change something reads the map fresh and merges
+// again against THAT — another tab may have written since our mirror last
+// heard — so every real write is still a read-modify-write of current data.
+// (The mirror lags storage only while another write's onChanged is in
+// flight.) Returns whether the scrape had anything new — the scrape retry
+// below settles on a run of passes that didn't.
 function writePlaylistProgress(listId, freshVideos, title, complete) {
-  if (!ctxAlive()) return; // v1.2.24: orphaned by an update -> can't store it
+  if (!ctxAlive()) return false; // v1.2.24: orphaned by an update -> can't store it
+  if (!mergeProgressRecord(progressCache[listId], freshVideos, title, complete))
+    return false;
   chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
     const progress = res[PROGRESS_KEY] || {};
-    const prevRec = progress[listId] || {};
-    const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
-    const freshById = new Map(freshVideos.map((v) => [v.id, v]));
-    let merged = [];
-    const used = new Set();
-    // Keep prior order; refresh each from the new scrape if re-seen.
-    // Field-preserving (Step 19): fresh watched/ratio always win, but a tick
-    // that missed a known title/duration (overlay or title not hydrated yet,
-    // virtualised panel) never blanks the stored value — the same rule the
-    // playlist title gets below.
-    prev.forEach((p) => {
-      const f = freshById.get(p.id);
-      if (f) {
-        const v = Object.assign({}, f);
-        if (!v.title && p.title) v.title = p.title;
-        if (!v.duration && p.duration) v.duration = p.duration;
-        // K1 — MONOTONIC auto-progress invariant: a scrape may only ADD
-        // completion, never remove it. YouTube's resume overlay reads 0 on the
-        // now-playing row and on the virtualised watch-side panel
-        // (ytd-playlist-panel-video-renderer), so re-opening an earlier lecture
-        // re-scrapes an already-watched video at ratio 0 and, taking f
-        // wholesale, would reset its stored watched:true — the count collapses
-        // ("1 of 85"). Keep watched sticky and let ratio only rise; only an
-        // explicit manual un-tick (K2, via mutateVideoDone) may clear
-        // watched-equivalent completion.
-        v.watched = !!f.watched || !!p.watched;
-        v.ratio = Math.max(f.ratio || 0, p.ratio || 0);
-        // K2 — the manual done-tick rides the same record. A scrape never
-        // produces a `done` field, so preserve the stored one exactly (true OR
-        // false — an explicit un-tick must be durable across re-scrapes), the
-        // same field-preserving rule as title/duration above.
-        if (!("done" in v) && "done" in p) v.done = p.done;
-        // Session S: same field-preserving rule for the playlist position — a
-        // tick that read none (any watch-panel tick) keeps the stored one.
-        if (!v.order && p.order) v.order = p.order;
-        merged.push(v);
-      } else {
-        merged.push(p);
-      }
-      used.add(p.id);
-    });
-    // Append newly-seen videos in scrape order.
-    freshVideos.forEach((f) => {
-      if (!used.has(f.id)) merged.push(f);
-    });
-    // v1.2.14 self-heal — the ONLY place a record may shrink. Records written
-    // by ≤1.2.13 can hold rows that were never this list's (another list's
-    // watch-panel rows, scraped out of a hidden page), and a video removed
-    // from a playlist lingers forever, because the merge above only adds.
-    // Why dropping is safe here: `complete` is passed ONLY by the /playlist
-    // DOM scrape, and only when that page provably shows EVERY member of the
-    // list (see scrapePlaylistPage), i.e. ALL of:
-    //   1. rows were read and none was unreadable (no link, no video id);
-    //   2. their absolute positions run exactly 1..N — the page starts at
-    //      row 1 and skips nothing (a duplicate or a gap = no heal);
-    //   3. YouTube's row continuation is gone — no more rows to lazy-load
-    //      (it is swapped for the next rows in the same DOM batch, measured);
-    //   4. the page carries no notice at all — YouTube HIDES unavailable
-    //      (private/deleted/blocked) members, renumbers the rest gaplessly
-    //      and says so only in its "N unavailable videos are hidden" banner;
-    //   5. the playlist's own count in the header (digits-only span) equals
-    //      N — a member hidden any other way leaves count > N.
-    // On such a page "not shown" means "not in this playlist". Partial pages,
-    // the watch panel (virtualised) and the SSR hydration (a ~15-row prefix)
-    // never pass it — they still only add.
-    if (complete) merged = merged.filter((v) => freshById.has(v.id));
-    // Session S: restore TRUE playlist order. Appending kept insertion order,
-    // which is only the course's order when every scrape started at row 1 — a
-    // virtualised watch-side panel or the Session-Q SSR prefix breaks that and
-    // Next/Previous/Up next then step through a scrambled list.
-    // PARTIAL-TOLERANT: a row whose video was deleted or made private can never
-    // be re-scraped, so "sort only when EVERY row has an order" would disable
-    // the heal on that record forever. Instead, rows that HAVE an order sort by
-    // it, and an order-less row rides along immediately behind the ordered row
-    // it currently follows (leading order-less rows stay at the front). Stable
-    // by construction — the original index is the tiebreak — so nothing is ever
-    // "wrongly moved": an order-less row only ever travels with its neighbour.
-    // Records with no order anywhere are untouched and self-heal the next time
-    // their /playlist page is opened.
-    if (merged.length > 1 && merged.some((v) => typeof v.order === "number")) {
-      let anchor = 0; // < any real 1-based order, so leading strays sort first
-      merged = merged
-        .map((v, i) => {
-          if (typeof v.order === "number") anchor = v.order;
-          return { v, key: anchor, i };
-        })
-        .sort((a, b) => a.key - b.key || a.i - b.i)
-        .map((x) => x.v);
-    }
-    // Keep a human-readable title once we scrape one, so the Learning home can
-    // show real playlist names instead of raw "PL…" ids. Never blank a known
-    // title (a tick that missed the header keeps the prior one).
-    const newTitle = (title && title.trim()) || prevRec.title || "";
-    // Dirty-check (Step 25 churn-reduction): an unchanged scrape — same title +
-    // same videos — writes NOTHING, so the idle re-scrape ticks across the 4s
-    // bounded-retry window (the DOM is usually settled after the first couple)
-    // don't each fire the progress onChanged fan-out (renderLearningHome +
-    // adoptScrapedTopicNames + roomTick) in every open tab. updatedAt is
-    // excluded from the compare (it always differs) and is never read anywhere.
-    if (
-      (prevRec.title || "") === newTitle &&
-      sameProgressVideos(prev, merged)
-    )
-      return;
-    progress[listId] = {
-      updatedAt: Date.now(),
-      title: newTitle,
-      videos: merged,
-    };
+    const rec = mergeProgressRecord(progress[listId], freshVideos, title, complete);
+    if (!rec) return; // already stored (another tab, or our previous tick)
+    progress[listId] = rec;
     chrome.storage.local.set({ [PROGRESS_KEY]: progress }, () => {
       if (chrome.runtime.lastError) {
         console.warn(
@@ -1766,6 +1775,7 @@ function writePlaylistProgress(listId, freshVideos, title, complete) {
       }
     });
   });
+  return true;
 }
 
 // --- K2: manual done-tick writer ---------------------------------------------
@@ -1890,6 +1900,9 @@ function isTrackedList(listId) {
   return !!listId && topicsWithPlaylist(listId).length > 0;
 }
 
+let playlistScrapeReadout = ""; // what the last scrape read (see its end)
+
+// Returns true when this pass found the page settled (see the end).
 function scrapePlaylistPage() {
   if (!reworkEnabled) return;
   if (!ctxAlive()) return; // v1.2.24: orphaned — a scrape could never be stored
@@ -1965,12 +1978,15 @@ function scrapePlaylistPage() {
     !surface.querySelector(PLAYLIST_ALERTS) &&
     playlistHeaderCount(surface) === videos.length;
 
-  writePlaylistProgress(
-    listId,
-    videos,
-    scrapePlaylistTitle(surface, listId),
-    complete
-  );
+  const title = scrapePlaylistTitle(surface, listId);
+  const fresh = writePlaylistProgress(listId, videos, title, complete);
+  // v1.2.27: settled = this pass had nothing new to store AND read exactly
+  // what the previous one did (a DOM still hydrating changes between passes,
+  // and may yet show something new), header title included.
+  const readout = JSON.stringify([listId, videos, title, complete]);
+  const settled = !fresh && !!title && readout === playlistScrapeReadout;
+  playlistScrapeReadout = readout;
+  return settled;
 }
 
 // v1.2.14: a long /playlist renders its first 100 rows and lazy-loads the rest
@@ -2002,6 +2018,21 @@ const playlistRowObserver = makeDecorateObserver(
 // page may shrink a record). Rows lazy-loaded after the window are the row
 // observer's job. Guarded so the multiple nav channels firing per navigation
 // share ONE loop (see makeBoundedRetry).
+// v1.2.27: the loop settles after three passes in a row that read an unchanged
+// page and had nothing new to store (~750 ms) — it used to run all ~17 passes
+// of its 4 s window on every visit, and again in every tab showing a tracked
+// list on every topics change anywhere. A page still filling in keeps it
+// ticking (each new read resets the count), the window stays the cap, and a
+// just-filed list still fills from the page: its first pass stores the rows.
+// The one arrival that keeps the whole window is Back/Forward: YouTube shows
+// the page it kept and may update the progress on those SAME rows later — a
+// style change the count-gated row observer doesn't see — so a page that
+// reads settled at first can still change after it. (A popstate starts this
+// retry too, and its listener runs in the same task, before the loop does.)
+let scrapeHoldUntil = 0;
+window.addEventListener("popstate", () => {
+  scrapeHoldUntil = Date.now() + 4000;
+});
 const scrapePlaylistPageWithRetry = makeBoundedRetry(
   () => {
     // The decree: no LearnTube work on search; off a playlist nothing to do.
@@ -2018,17 +2049,18 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       playlistRowObserver.disconnect();
       return true;
     }
-    scrapePlaylistPage();
+    const settled = scrapePlaylistPage();
     if (reworkEnabled && location.pathname === "/playlist")
       playlistRowObserver.connect();
     else playlistRowObserver.disconnect();
-    return false; // keep ticking to capture late-hydrating rows
+    // else keep ticking for late-hydrating rows (and through a Back/Forward)
+    return settled && Date.now() >= scrapeHoldUntil ? "idle" : false;
   },
   250,
-  4000
+  4000,
+  3
 );
 
-window.addEventListener("yt-rework:locationchange", scrapePlaylistPageWithRetry);
 window.addEventListener("popstate", scrapePlaylistPageWithRetry);
 window.addEventListener("yt-navigate-finish", scrapePlaylistPageWithRetry);
 
@@ -3898,7 +3930,6 @@ const mountLearningHomeWithRetry = makeBoundedRetry(
   3000
 );
 
-window.addEventListener("yt-rework:locationchange", mountLearningHome);
 window.addEventListener("popstate", mountLearningHome);
 window.addEventListener("yt-navigate-finish", mountLearningHome);
 
@@ -4080,10 +4111,6 @@ const decorateSubscriptionsWithRetry = makeBoundedRetry(
   3
 );
 
-window.addEventListener(
-  "yt-rework:locationchange",
-  decorateSubscriptionsWithRetry
-);
 window.addEventListener("popstate", decorateSubscriptionsWithRetry);
 window.addEventListener("yt-navigate-finish", decorateSubscriptionsWithRetry);
 
@@ -4148,13 +4175,18 @@ function makeDecorateObserver(getContainer, decorate, shouldObserve, options) {
 
 // Session O: search deliberately has no decorate observer — see the Step 16
 // note above.
+// v1.2.27: it also watches `href` attributes, for the reason the inbox's
+// observer does (v1.2.17): decorateHome now settles on a row whose byline has
+// text but no channel link (homeRowHasNoChannel), and a link whose href lands
+// after that text is an attribute-only change. The pass never writes an href.
 const homeDecorateObserver = makeDecorateObserver(
   homeBrowse,
   decorateHome,
   () =>
     reworkEnabled &&
     browseLive(homeBrowse(), "/") &&
-    (peekOn || togglesCache.replaceHome === false)
+    (peekOn || togglesCache.replaceHome === false),
+  { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] }
 );
 
 // Parse a duration label ("12:34", "1:02:03", "0:48") to integer seconds.
@@ -4245,8 +4277,11 @@ function decorateHome() {
 
   let changed = false;
   let pending = false;
+  // v1.2.27: an EMPTY feed counts as settled (it used to keep the pass pending
+  // for the retry's whole window — every visit to a logged-out Peek, which has
+  // no feed at all). Rows that arrive later are homeDecorateObserver's: the
+  // retry attaches it on the first tick.
   const rows = browse.querySelectorAll("ytd-rich-item-renderer");
-  if (rows.length === 0) pending = true; // feed not hydrated yet
   rows.forEach((row) => {
     // Channel key — needed for the block stamp; retried until the link hydrates.
     let ck = row.getAttribute("data-ytr-chan");
@@ -4255,7 +4290,7 @@ function decorateHome() {
       if (ck) {
         row.setAttribute("data-ytr-chan", ck);
         changed = true;
-      } else {
+      } else if (!homeRowHasNoChannel(row)) {
         pending = true;
       }
     }
@@ -4283,6 +4318,25 @@ function decorateHome() {
   });
 
   return !changed && !pending;
+}
+
+// v1.2.27: the Subscriptions rule (v1.2.17) for a Home row that will never
+// resolve a channel key — a collab ("A and 2 more"), a mix, an ad slot, a
+// Short (its lockup names no channel; live, a logged-out feed carries a shelf
+// of them). Each held the pass pending for the retry's whole window on every
+// visit. An ad slot or a Short is settled as it is; any other row once its
+// byline carries YouTube's text — a byline still empty is hydrating, and
+// keeps the retry going. A channel link whose href lands after the text is
+// still caught: homeDecorateObserver watches hrefs, as the inbox's does.
+function homeRowHasNoChannel(row) {
+  if (
+    row.querySelector(
+      'ytd-ad-slot-renderer, ad-slot-view-model, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href^="/shorts/"]'
+    )
+  )
+    return true;
+  const byline = subsRowByline(row);
+  return !!byline && subsBylineHydrated(byline);
 }
 
 const decorateHomeWithRetry = makeBoundedRetry(
@@ -4314,7 +4368,6 @@ const decorateHomeWithRetry = makeBoundedRetry(
   3
 );
 
-window.addEventListener("yt-rework:locationchange", decorateHomeWithRetry);
 window.addEventListener("popstate", decorateHomeWithRetry);
 window.addEventListener("yt-navigate-finish", decorateHomeWithRetry);
 
@@ -4453,6 +4506,15 @@ function restampBlocked() {
 // YouTube appends as a scroll CONTINUATION more than ~5s after the navigation
 // are not stamped until the next navigation. Accepted: the first screenful
 // (which is what anyone actually sees) is covered.
+//
+// v1.2.27: the cadence exists only to stamp rows that arrive late — so with
+// nothing to stamp (an empty blocklist, or master off) and no stamp left
+// anywhere, the first pass is the whole job and no interval starts. That was
+// 12 document-wide passes per navigation for everyone who never blocked a
+// channel. A stamp still on the page (one left on a home page the user has
+// since left — skipped while [hidden], v1.2.17) keeps the full cadence, as
+// before. Whatever later turns blocking on (a block, the blocklist arriving
+// from the seed or another tab, master back on) starts a sweep of its own.
 let blockedSweepTimer = null;
 function reapplyBlockedSweep() {
   // Session S: on /results the sweep does not even start its interval — a
@@ -4467,6 +4529,12 @@ function reapplyBlockedSweep() {
   }
   restampBlocked();
   if (blockedSweepTimer) clearInterval(blockedSweepTimer);
+  blockedSweepTimer = null;
+  if (
+    (!reworkEnabled || isEmptyKind(blockedCache)) &&
+    !document.querySelector("[data-ytr-blocked]")
+  )
+    return;
   let ticks = 0;
   blockedSweepTimer = setInterval(() => {
     restampBlocked();
@@ -4481,7 +4549,6 @@ function reapplyBlockedSweep() {
 // Session L: the watch sidebar / grid shelves have no decorate pass of their own
 // (they carry no LearnTube chrome — only the block stamp), so run the sweep on
 // every navigation. Its ~4.8s cadence also covers those rows hydrating late.
-window.addEventListener("yt-rework:locationchange", reapplyBlockedSweep);
 window.addEventListener("popstate", reapplyBlockedSweep);
 window.addEventListener("yt-navigate-finish", reapplyBlockedSweep);
 
@@ -5081,7 +5148,6 @@ const wireNativeBlockMenuWithRetry = makeBoundedRetry(
   400,
   15000
 );
-window.addEventListener("yt-rework:locationchange", wireNativeBlockMenuWithRetry);
 window.addEventListener("yt-navigate-finish", wireNativeBlockMenuWithRetry);
 
 // --- Session M: Add-to-LearnTube from the playlist page -----------------------
@@ -5521,12 +5587,14 @@ function refreshPlaylistAddButton() {
   const listId = currentPlaylistKey();
   if (!btn || !label || !listId) return;
   const saved = topicsWithPlaylist(listId).length > 0;
-  label.textContent = saved ? "✓ In your Library" : "＋ Add to LearnTube";
+  // v1.2.27: written only on a change. Re-setting the same label replaced its
+  // text node every tick — a DOM mutation inside the playlist page, which woke
+  // playlistRowObserver to recount the rows (measured: 34 wake-ups a visit).
+  const text = saved ? "✓ In your Library" : "＋ Add to LearnTube";
+  if (label.textContent !== text) label.textContent = text;
   btn.classList.toggle("is-saved", saved);
-  btn.setAttribute(
-    "aria-label",
-    saved ? "In your LearnTube Library" : "Add this playlist to LearnTube"
-  );
+  const aria = saved ? "In your LearnTube Library" : "Add this playlist to LearnTube";
+  if (btn.getAttribute("aria-label") !== aria) btn.setAttribute("aria-label", aria);
 }
 
 function mountPlaylistAdd() {
@@ -5565,6 +5633,8 @@ function mountPlaylistAdd() {
   if (row.matches(PLAYLIST_HEADER_ROOTS)) row.appendChild(wrap);
   else row.after(wrap);
   playlistAddWatch.observe(wrap);
+  playlistAddWatch.observe(row); // v1.2.27: see playlistAddWatch
+  playlistAddSiblings.observe(wrap.parentElement, { childList: true });
   syncPlaylistAddStamp();
   refreshPlaylistAddButton();
   return true;
@@ -5582,16 +5652,28 @@ function syncPlaylistAddStamp() {
 
 // Watches the mounted wrap for its whole life (one at a time; mount observes,
 // removePlaylistAdd disconnects). YouTube can tear the header down, hide its
-// copy or move its action row at any time — long after the 10s mount window —
+// copy or move its action row at any time — long after the mount job settles —
 // and the moment the wrap's box changes and it is no longer live, the stamp
 // goes, an open panel closes, and the same job runs again to put the button
 // back where it belongs.
-const playlistAddWatch = new ResizeObserver(() => {
+// v1.2.27: the mount job now settles once the button is up (playlistAddTick),
+// so this is what catches everything after — and the wrap's own box can't
+// report the ROW changing under it: re-rendered elsewhere, moved past the
+// wrap, or a real row hydrating inside the header root we fell back to. The
+// wrap keeps its size and stops being live without a word. So the row's box
+// is watched too (Chrome reports a removed node as 0×0, and hydration resizes
+// the root; measured), and so are the wrap's siblings (a node moved within the
+// same parent changes no box at all). Each costs a liveness check only when
+// the header's structure or size changes — a real header re-render restamps
+// its text and icons in place and leaves the wrap live (measured).
+function onPlaylistAddMoved() {
   syncPlaylistAddStamp();
   if (isPlaylistAddWrapLive(playlistAddWrap())) return;
   closePlaylistPanel(false);
   if (isPlaylistPage() && reworkEnabled) mountPlaylistAddWithRetry();
-});
+}
+const playlistAddWatch = new ResizeObserver(onPlaylistAddMoved);
+const playlistAddSiblings = new MutationObserver(onPlaylistAddMoved);
 
 // Full teardown: the panel's document listeners first (closePlaylistPanel), then
 // every wrap — including a stray one YouTube may have cloned into a re-rendered
@@ -5603,6 +5685,7 @@ function removePlaylistAdd() {
     playlistToastTimer = null;
   }
   playlistAddWatch.disconnect();
+  playlistAddSiblings.disconnect();
   document
     .querySelectorAll("." + PLAYLIST_ADD_WRAP_CLASS)
     .forEach((n) => n.remove());
@@ -5631,9 +5714,13 @@ function isPlaylistAddWrapLive(wrap) {
 }
 
 // One tick of the per-nav job. Off-route or master-off -> tear down and stop.
-// On-route it keeps ticking for the whole window (cheap: one getElementById)
-// so a header YouTube re-renders mid-hydration gets the button back — the same
-// disappearing-bar problem the Subscriptions header hit in Step 15.
+// On-route it keeps ticking while the header hydrates, so a header YouTube
+// re-renders mid-hydration gets the button back — the same disappearing-bar
+// problem the Subscriptions header hit in Step 15. v1.2.27: it settles once
+// the button has been up, live and unmoved for three ticks in a row (~0.9 s)
+// instead of ticking out the whole 10 s window on every visit; anything that
+// knocks it down after that is playlistAddWatch's to catch (and a window
+// resize's, below). A header that never shows keeps it trying for the window.
 function playlistAddTick() {
   if (!isPlaylistPage() || !reworkEnabled) {
     removePlaylistAdd();
@@ -5664,17 +5751,17 @@ function playlistAddTick() {
   // outlive it), the watch and the <html> stamp — so a list with no mountable
   // header is left with neither a button nor a stamp.
   removePlaylistAdd();
-  return mountPlaylistAdd() ? false : "idle";
+  mountPlaylistAdd(); // up or not, not settled yet: the next tick checks it
+  return false;
 }
 
-const mountPlaylistAddWithRetry = makeBoundedRetry(playlistAddTick, 300, 10000);
-window.addEventListener("yt-rework:locationchange", mountPlaylistAddWithRetry);
+const mountPlaylistAddWithRetry = makeBoundedRetry(playlistAddTick, 300, 10000, 3);
 window.addEventListener("popstate", mountPlaylistAddWithRetry);
 window.addEventListener("yt-navigate-finish", mountPlaylistAddWithRetry);
 
 // The newer header ships TWO copies (wide sidebar + narrow banner) and YouTube
 // flips which one shows when the window crosses ~1100px, and moves the action
-// row inside the banner at ~800px — often long after the 10s mount window,
+// row inside the banner at ~800px — often long after the mount job settled,
 // stranding the button in a hidden copy or away from its row. Once a resize
 // settles, re-run the same job, but only when the wrap is no longer live (the
 // watch usually beats this to it): a resize on any other page, or with a live
@@ -5791,7 +5878,6 @@ function markCurrentWatchRead() {
   // before the inbox is shown; other tabs ride storage.onChanged.)
 }
 
-window.addEventListener("yt-rework:locationchange", markCurrentWatchRead);
 window.addEventListener("popstate", markCurrentWatchRead);
 window.addEventListener("yt-navigate-finish", markCurrentWatchRead);
 
@@ -6644,6 +6730,7 @@ function removeSpeedBar() {
 }
 
 function removeFocusStrip() {
+  watchFocusStrip(null); // our own removal is not a page re-render
   const el = document.getElementById(FOCUS_STRIP_ID);
   if (el) el.remove();
   focusStripDrawn = { el: null, sig: "" }; // v1.2.26: let the node go
@@ -6665,7 +6752,11 @@ function focusStripMountTarget() {
 }
 
 function mountFocusStrip() {
-  if (document.getElementById(FOCUS_STRIP_ID)) return true; // idempotent
+  const have = document.getElementById(FOCUS_STRIP_ID);
+  if (have) {
+    watchFocusStrip(have);
+    return true; // idempotent
+  }
   const host = focusStripMountTarget();
   if (!host) return false;
   const strip = document.createElement("div");
@@ -6674,7 +6765,28 @@ function mountFocusStrip() {
   // rebuilt in place, never the node).
   strip.addEventListener("click", onRoomClick, true);
   host.insertBefore(strip, host.firstChild);
+  watchFocusStrip(strip);
   return true;
+}
+
+// v1.2.27: roomTick's retry now settles about a second into a lecture, so a
+// strip the page takes out after that — the strip itself, or #below or the
+// whole watch page around it re-rendered — would not be put back by a later
+// tick (never seen live: measured, the strip is inserted once per tab and
+// stays). The strip's own box reports it: a node taken out of the document
+// reads 0×0 (measured), and the next tick re-mounts it. A ResizeObserver costs
+// nothing between size changes, and a size change while it is still in the
+// page (Up next unfolding, a window resize) is one isConnected read.
+let focusStripWatched = null;
+const focusStripWatch = new ResizeObserver(() => {
+  if (focusStripWatched && !focusStripWatched.isConnected) roomTickWithRetry();
+});
+
+function watchFocusStrip(el) {
+  if (el === focusStripWatched) return;
+  focusStripWatch.disconnect();
+  focusStripWatched = el;
+  if (el) focusStripWatch.observe(el);
 }
 
 // (Re)build the strip from the current context. B1 (Session G): the strip is
@@ -6877,7 +6989,8 @@ function onRoomClick(e) {
 // ANY /watch page (centered player everywhere — the off-topic right column is
 // dead anyway, section 8 hides its suggestions); mount + render the strip only
 // when the video resolves to a topic. Returns true to STOP the bounded retry
-// (settled), false to keep ticking for late #below hydration.
+// (settled), false to keep ticking for late #below hydration, and — on a
+// course page (v1.2.27) — "idle" for a tick that found everything in place.
 function roomTick() {
   if (!reworkEnabled) {
     setRoomActive(false);
@@ -6953,13 +7066,30 @@ function roomTick() {
     upNextOpen = false;
   }
   if (!mountFocusStrip()) return false; // #below not hydrated yet
+  const drawn = focusStripDrawn;
   renderFocusStrip(ctx); // v1.2.26: a no-op unless what it draws changed…
   renderSpeedReadouts(); // …so the readout inside it is repainted in place
-  return false; // keep ticking: progress / DOM may still settle
+  // v1.2.27: settled ("idle") when this tick drew nothing new into the strip
+  // that is up, the room's column is tracked (v1.2.15), and no put-back is
+  // pending: the window is closed, or nothing was chosen through our control
+  // for it to defend (the window only ever acts on a chosen speed — v1.2.16).
+  // Three such ticks in a row end the loop (~0.9 s) instead of all ~13 of its
+  // 4 s window, which used to run on every lecture load. Nothing late is lost:
+  // a scrape, a done tick or a topic edit re-kicks this retry through
+  // storage.onChanged, a press of our control through setSpeed, an ad's start
+  // and end through the player observer, a strip the page takes out through
+  // focusStripWatch, and a navigation through the nav channels — in a tab an
+  // update orphaned too.
+  const settled =
+    focusStripDrawn === drawn &&
+    (!roomActive || !!roomColumnEl) &&
+    (!speedOn || !speedChosen || Date.now() >= speedLoadUntil);
+  return settled ? "idle" : false;
 }
 
 // v1.2.16: after every tick — whatever it decided about speedArmed — the ad
 // observer follows it (attached while armed, gone once a disarm settles).
+// v1.2.27: the course strip's ticks settle (see the end of roomTick).
 const roomTickWithRetry = makeBoundedRetry(
   () => {
     const settled = roomTick();
@@ -6967,10 +7097,10 @@ const roomTickWithRetry = makeBoundedRetry(
     return settled;
   },
   300,
-  4000
+  4000,
+  3
 );
 
-window.addEventListener("yt-rework:locationchange", roomTickWithRetry);
 window.addEventListener("popstate", roomTickWithRetry);
 window.addEventListener("yt-navigate-finish", roomTickWithRetry);
 
