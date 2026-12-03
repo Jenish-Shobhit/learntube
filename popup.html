@@ -141,6 +141,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    unicode-bidi: isolate;
   }
   .blocked-x {
     all: unset;
@@ -234,7 +235,7 @@
   <div class="panel">
     <div class="panel-title">Blocked</div>
     <div id="blocked-list"></div>
-    <p class="hint" id="blocked-empty">No channels blocked. Open a video’s ⋮ menu on YouTube and pick “🚫 Block this channel”.</p>
+    <p class="hint" id="blocked-empty" tabindex="-1">No channels blocked. Open a video’s ⋮ menu on YouTube and pick “🚫 Block this channel”.</p>
   </div>
   <script src="popup.js"></script>
 </body>

@@ -361,27 +361,62 @@ function stopCapture() {
   });
 }
 
+function displayChannelKey(key) {
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return key;
+  }
+}
+
+function renderedBlockedKeys() {
+  return Array.from(blockedList.querySelectorAll("[data-unblock]"), (btn) => btn.dataset.unblock);
+}
+
+function focusTargetAfterRender(previousKeys, nextKeys) {
+  const active = document.activeElement;
+  if (!blockedList.contains(active) || !active.dataset.unblock) return null;
+  const key = active.dataset.unblock;
+  if (nextKeys.includes(key)) return key;
+  const index = previousKeys.indexOf(key);
+  for (let i = index + 1; i < previousKeys.length; i++) {
+    if (nextKeys.includes(previousKeys[i])) return previousKeys[i];
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    if (nextKeys.includes(previousKeys[i])) return previousKeys[i];
+  }
+  return "";
+}
+
 function renderBlocked(blocked) {
-  blockedList.textContent = "";
   const keys = Object.keys(blocked || {});
   keys.sort((a, b) => (blocked[b] || 0) - (blocked[a] || 0));
+  const previousKeys = renderedBlockedKeys();
+  if (previousKeys.length === keys.length && previousKeys.every((k, i) => k === keys[i])) return;
+  const focusKey = focusTargetAfterRender(previousKeys, keys);
+  blockedList.textContent = "";
   blockedEmpty.style.display = keys.length ? "none" : "";
   keys.forEach((key) => {
     const row = document.createElement("div");
     row.className = "blocked-row";
     const label = document.createElement("span");
     label.className = "blocked-key";
-    label.textContent = key;
+    label.textContent = displayChannelKey(key);
     row.appendChild(label);
     const x = document.createElement("button");
     x.className = "blocked-x";
     x.type = "button";
     x.dataset.unblock = key;
     x.textContent = "✕";
-    x.setAttribute("aria-label", "Unblock " + key);
+    x.setAttribute("aria-label", "Unblock " + displayChannelKey(key));
     row.appendChild(x);
     blockedList.appendChild(row);
   });
+  if (focusKey === null) return;
+  const target = focusKey
+    ? Array.from(blockedList.querySelectorAll("[data-unblock]")).find((btn) => btn.dataset.unblock === focusKey)
+    : blockedEmpty;
+  if (target) target.focus();
 }
 
 render();
