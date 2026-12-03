@@ -195,14 +195,17 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-star {
   line-height: 1 !important;
   padding: 0 1px !important;
   color: var(--lt-text) !important;
-  opacity: 0 !important;
+  opacity: var(--ytr-kbd-star, 0) !important;
   transition: opacity 140ms ease, color 140ms ease, transform 110ms ease !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-star,
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-star {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) {
+  --ytr-kbd-star: 0.5;
+  --ytr-kbd-btn: 1;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-star {
   opacity: 0.5 !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-star:focus-visible {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .ytr-star:focus-visible {
   opacity: 1 !important;
   outline: 2px solid var(--lt-accent-strong) !important;
   outline-offset: 2px !important;
@@ -250,13 +253,12 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-btn {
   padding: var(--lt-space-1) var(--lt-space-2) !important;
   border-radius: var(--lt-radius-ctl) !important;
   color: var(--lt-text-3) !important;
-  opacity: 0 !important;
+  opacity: var(--ytr-kbd-btn, 0) !important;
   transition: opacity var(--lt-dur-fast) var(--lt-ease-std),
     background var(--lt-dur-fast) var(--lt-ease-std),
     color var(--lt-dur-fast) var(--lt-ease-std) !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-ovf-btn,
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-ovf-btn,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf.is-open .ytr-ovf-btn {
   opacity: 1 !important;
 }

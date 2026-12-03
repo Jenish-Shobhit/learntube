@@ -26,6 +26,15 @@ Comments are not allowed in the code. `npm run lint` fails on any comment in a `
 comment does not switch this off; it is a comment too. Use clear names, and put any explanation in
 the docs.
 
+Some helpers and constants (the layout of synced storage and the speed-key rules) are duplicated in
+`popup.js` and `content.js` on purpose, because the extension has no bundler and the two files cannot
+import from each other. The two copies must stay
+identical (compared token by token, so whitespace and quote style do not matter), or the popup and the
+pages will disagree about how synced data is stored. `npm run check` fails when a listed copy differs,
+is missing, or when a new helper is duplicated without being listed. The lists live in
+`scripts/lib/duplicated-helpers.mjs`: `SHARED_HELPERS` for copies that must match, and
+`ALLOWED_TO_DIFFER` for same-named declarations that are meant to differ.
+
 **Performance (optional, not part of `npm test` or CI).** For a change meant to make LearnTube faster,
 or one that might make it slower, measure it:
 
@@ -199,6 +208,17 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.40** (4 December 2026; merged, not uploaded or tagged) — Subscriptions no longer does about
+  five times the style work each time more rows load. v1.2.32's rules that show a row's stars and
+  ··· to keyboard users made the browser restyle far more than the new rows on every append (about
+  47 ms per 50 rows instead of 9 ms); they are rewritten so that cost is gone. Keyboard behaviour is
+  the same, and a rated creator's filled stars no longer dim while their row has keyboard focus.
+- **v1.2.39** (4 December 2026; merged, not uploaded or tagged) — Two writes to the same local list
+  no longer overwrite each other. A manual tick, a playlist's freshly loaded lectures, a read mark
+  or an archived row could be lost when two writes overlapped, in one tab or across tabs. The
+  progress, read and archived maps are now each changed under a lock shared by every YouTube tab,
+  starting from a fresh read; the pruning of deleted playlists' progress does the same instead of
+  writing the tab's cached copy.
 - **v1.2.38** (4 December 2026; merged, not uploaded or tagged) — A "‹ Back to topic" click that the
   page swallows no longer arms the open-course hint, so Home no longer opens a course the user never
   went back to; and a double-click or double Enter on Add creates one topic, in the playlist page's
