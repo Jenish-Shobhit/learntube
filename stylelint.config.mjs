@@ -1,8 +1,27 @@
-// Correctness rules only: no formatting or ordering opinions. Most of
-// LearnTube is CSS, and CSS fails silently: a misspelled property, an invalid
-// value or a stray brace just stops a rule from applying. These catch that.
+import stylelint from "stylelint";
+import { COMMENT_MESSAGE, cssComments } from "./scripts/lib/comments.mjs";
+
+const NO_COMMENTS = "learntube/no-comments";
+
+const noComments = stylelint.createPlugin(NO_COMMENTS, (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, NO_COMMENTS, { actual: enabled, possible: [true] })) return;
+  for (const comment of cssComments(root.source.input.css)) {
+    stylelint.utils.report({
+      ruleName: NO_COMMENTS,
+      result,
+      node: root,
+      index: comment.start,
+      endIndex: comment.end,
+      message: COMMENT_MESSAGE,
+    });
+  }
+});
+
 export default {
+  plugins: [noComments],
+  ignoreDisables: true,
   rules: {
+    [NO_COMMENTS]: true,
     "annotation-no-unknown": true,
     "at-rule-no-unknown": true,
     "block-no-empty": true,
@@ -10,7 +29,6 @@ export default {
     "comment-no-empty": true,
     "custom-property-no-missing-var-function": true,
     "declaration-block-no-duplicate-custom-properties": true,
-    // A repeated property with a different value is a deliberate fallback.
     "declaration-block-no-duplicate-properties": [
       true,
       { ignore: ["consecutive-duplicates-with-different-values"] },
@@ -31,13 +49,10 @@ export default {
     "selector-anb-no-unmatchable": true,
     "selector-pseudo-class-no-unknown": true,
     "selector-pseudo-element-no-unknown": true,
-    // YouTube's elements (ytd-*, yt-*) are custom elements.
     "selector-type-no-unknown": [true, { ignore: ["custom-elements"] }],
     "string-no-newline": true,
     "unit-no-unknown": true,
 
-    // PRIVACY.md: no remote code, no host but YouTube. A stylesheet can break
-    // that with @import or url(https://...), so only data: URLs are allowed.
     "at-rule-disallowed-list": ["import"],
     "function-url-no-scheme-relative": true,
     "function-url-scheme-allowed-list": ["data"],

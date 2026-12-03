@@ -118,6 +118,8 @@ That lints the scripts and the stylesheet, checks the manifest and permissions
 against [PRIVACY.md](PRIVACY.md), builds the package, and loads it into a real
 Chromium against a stub page (never the real YouTube). The dev tools are for
 checking only: the extension still has no build step and no dependencies.
+Comments are not allowed in the code, and lint fails on any it finds (the
+static check covers `popup.html`).
 [UPDATE.md](UPDATE.md) has the full release loop.
 
 ## License
