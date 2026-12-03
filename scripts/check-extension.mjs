@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { COMMENT_MESSAGE, htmlComments } from "./lib/comments.mjs";
+import { DUPLICATED_FILES, duplicatedHelperProblems } from "./lib/duplicated-helpers.mjs";
 import {
   ROOT,
   exists,
@@ -216,6 +217,11 @@ if (manifest) {
       warn(`couldn't compare the version with ${base}: ${String(e.message).split("\n")[0]}`);
     }
   }
+}
+
+if (DUPLICATED_FILES.every(exists)) {
+  const sources = Object.fromEntries(DUPLICATED_FILES.map((file) => [file, readText(file)]));
+  for (const problem of duplicatedHelperProblems(sources)) fail(problem.message, problem.file, problem.line);
 }
 
 const show = ({ message, file, line }) => `  ${file ? `${file}${line ? `:${line}` : ""}: ` : ""}${message}`;
