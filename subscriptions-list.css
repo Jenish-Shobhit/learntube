@@ -324,9 +324,13 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"]
   opacity: 0.55 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-read],
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-read]:not(:has(yt-lockup-view-model)),
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-read] {
   opacity: 0.55 !important;
+}
+
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(ytd-rich-item-renderer, yt-lockup-view-model):has(.ytr-ovf.is-open) {
+  opacity: 1 !important;
 }
 
 html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) ytd-reel-shelf-renderer,
