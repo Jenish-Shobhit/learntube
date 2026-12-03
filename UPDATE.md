@@ -208,6 +208,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.39** (4 December 2026; merged, not uploaded or tagged) — Two writes to the same local list
+  no longer overwrite each other. A manual tick, a playlist's freshly loaded lectures, a read mark
+  or an archived row could be lost when two writes overlapped, in one tab or across tabs. The
+  progress, read and archived maps are now each changed under a lock shared by every YouTube tab,
+  starting from a fresh read; the pruning of deleted playlists' progress does the same instead of
+  writing the tab's cached copy.
 - **v1.2.38** (4 December 2026; merged, not uploaded or tagged) — A "‹ Back to topic" click that the
   page swallows no longer arms the open-course hint, so Home no longer opens a course the user never
   went back to; and a double-click or double Enter on Add creates one topic, in the playlist page's
