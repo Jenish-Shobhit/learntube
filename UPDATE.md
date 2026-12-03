@@ -26,8 +26,9 @@ Comments are not allowed in the code. `npm run lint` fails on any comment in a `
 comment does not switch this off; it is a comment too. Use clear names, and put any explanation in
 the docs.
 
-A set of storage helpers is duplicated in `popup.js` and `content.js` on purpose, because the
-extension has no bundler and the two files cannot import from each other. The two copies must stay
+Some helpers and constants (the layout of synced storage and the speed-key rules) are duplicated in
+`popup.js` and `content.js` on purpose, because the extension has no bundler and the two files cannot
+import from each other. The two copies must stay
 identical (compared token by token, so whitespace and quote style do not matter), or the popup and the
 pages will disagree about how synced data is stored. `npm run check` fails when a listed copy differs,
 is missing, or when a new helper is duplicated without being listed. The lists live in
