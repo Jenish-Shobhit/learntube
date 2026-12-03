@@ -22,6 +22,6 @@
     "espree": "11.2.0",
     "globals": "17.14.0",
     "playwright": "1.65.1",
-    "stylelint": "17.16.0"
+    "stylelint": "18.1.0"
   }
 }
