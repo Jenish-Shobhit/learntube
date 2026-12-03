@@ -2118,7 +2118,7 @@ html.yt-rework :is(
   direction: ltr !important;
 }
 html.yt-rework :is(
-  #yt-rework-learning :is(.ytr-card-name, .ytr-cont-title, .ytr-user-text, .ytr-course-name, .ytr-module-name, .ytr-lec-title, .ytr-input),
+  #yt-rework-learning :is(.ytr-card-name, .ytr-cont-title, .ytr-user-text, .ytr-course-name, .ytr-resume-hint, .ytr-module-name, .ytr-lec-title, .ytr-input),
   #yt-rework-focus-strip :is(.ytr-fs-back-name, .ytr-lec-title),
   .ytr-ovf-item:not(.ytr-ovf-archive)
 ) {
