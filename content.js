@@ -1821,6 +1821,8 @@ function closeCardMenus() {
     w.classList.remove("is-open");
     const m = w.querySelector(".ytr-card-menu");
     if (m) m.remove();
+    const btn = w.querySelector(".ytr-card-ovf-btn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
   });
   return open.length;
 }
@@ -1837,15 +1839,22 @@ function renderTopicCard(topic) {
 
   const top = makeEl("div", { className: "ytr-card-top" });
   top.append(makeGrip("topic"));
-  top.append(makeEl("div", { className: "ytr-card-name", text: name }));
+  top.append(
+    makeEl("button", {
+      className: "ytr-card-name",
+      text: name,
+      attrs: { type: "button", "data-action": "open-course" },
+    })
+  );
   const ovf = makeEl("span", { className: "ytr-card-ovf" });
   const ovfBtn = makeEl("button", {
     className: "ytr-card-ovf-btn",
     text: "···",
     attrs: {
       type: "button",
-      "aria-label": "Topic actions",
+      "aria-label": "Topic actions for " + name,
       "aria-haspopup": "menu",
+      "aria-expanded": "false",
     },
   });
   ovfBtn.dataset.action = "card-menu";
@@ -1899,6 +1908,7 @@ function renderAddTile() {
   } else {
     tile.dataset.action = "add-tile";
     tile.setAttribute("role", "button");
+    tile.tabIndex = 0;
     tile.append(makeEl("span", { className: "ytr-add-tile-plus", text: "+" }));
     tile.append(makeEl("span", { text: "New topic" }));
   }
@@ -2279,6 +2289,57 @@ function libraryStateSlots(root, openOnly) {
   return slots;
 }
 
+function shownCourseId(root) {
+  const course = root.querySelector(".ytr-course");
+  return course ? course.getAttribute("data-topic-id") : null;
+}
+
+function libraryControlKey(el) {
+  return [
+    el.dataset.action || el.classList[0],
+    topicIdOf(el),
+    el.dataset.listId,
+    el.dataset.videoId,
+    el.dataset.view,
+    el.dataset.action ? "" : el.getAttribute("href"),
+  ].join("|");
+}
+
+function findLibraryControl(root, key) {
+  const controls = root.querySelectorAll("[data-action], a[href]");
+  return (
+    [...controls].find(
+      (el) => el.tabIndex >= 0 && libraryControlKey(el) === key
+    ) || null
+  );
+}
+
+function libraryFocusSnapshot(root, el) {
+  return {
+    key: libraryControlKey(el),
+    courseId: shownCourseId(root),
+    inAddTile: !!el.closest(".ytr-add-tile"),
+    keyboard: el.matches(":focus-visible"),
+  };
+}
+
+function libraryFocusTarget(root, before) {
+  if (!before.keyboard) return null;
+  const courseId = shownCourseId(root);
+  if (courseId === before.courseId) {
+    const same = findLibraryControl(root, before.key);
+    if (same) return same;
+    return before.inAddTile
+      ? root.querySelector('[data-action="add-tile"]')
+      : null;
+  }
+  if (courseId) return root.querySelector(".ytr-back");
+  const cardButtons = root.querySelectorAll("button.ytr-card-name");
+  return (
+    [...cardButtons].find((b) => topicIdOf(b) === before.courseId) || null
+  );
+}
+
 let libraryRenderPending = false;
 let libraryComposing = null;
 function renderLearningHome() {
@@ -2301,6 +2362,9 @@ function renderLearningHome() {
     refocus && refocus.matches("input")
       ? [refocus.selectionStart, refocus.selectionEnd, refocus.selectionDirection]
       : null;
+  const focusBefore = root.contains(active)
+    ? libraryFocusSnapshot(root, active)
+    : null;
   renderLearningInto(root);
   libraryStateSlots(root, false).forEach((slot, key) => {
     const node = kept.get(key);
@@ -2309,6 +2373,9 @@ function renderLearningHome() {
   if (refocus && root.contains(refocus)) {
     refocus.focus({ preventScroll: true });
     if (sel) refocus.setSelectionRange(sel[0], sel[1], sel[2]);
+  } else if (focusBefore) {
+    const target = libraryFocusTarget(root, focusBefore);
+    if (target) target.focus({ preventScroll: true });
   }
 }
 
@@ -2382,6 +2449,7 @@ function handleAction(action, el) {
     if (!wasOpen) {
       wrap.appendChild(buildCardMenu());
       wrap.classList.add("is-open");
+      el.setAttribute("aria-expanded", "true");
     }
     return;
   }
@@ -2489,9 +2557,25 @@ function onLearningClick(e) {
 }
 
 function onLearningKeydown(e) {
+  if (e.isComposing || e.keyCode === 229) return;
+  const openMenu = e.target.closest(".ytr-card-ovf.is-open");
+  if (e.key === "Escape" && openMenu) {
+    closeCardMenus();
+    const menuBtn = openMenu.querySelector(".ytr-card-ovf-btn");
+    if (menuBtn) menuBtn.focus({ preventScroll: true });
+    return;
+  }
   if (e.key === "Escape" && addTileOpen && e.target.closest(".ytr-add-tile")) {
     addTileOpen = false;
     renderLearningHome();
+    return;
+  }
+  if (
+    (e.key === "Enter" || e.key === " ") &&
+    e.target.matches('[data-action="add-tile"]')
+  ) {
+    e.preventDefault();
+    handleAction("add-tile", e.target);
     return;
   }
   if (e.key !== "Enter") return;
@@ -3554,6 +3638,7 @@ function onPlaylistPanelOutside(e) {
 
 function onPlaylistPanelKeydown(e) {
   if (playlistPanelGone()) return closePlaylistPanel(false);
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key !== "Escape") return;
   e.stopPropagation();
   closePlaylistPanel(true);
@@ -3676,6 +3761,7 @@ function buildPlaylistPanel(listId) {
   ok.addEventListener("click", confirmNew);
   input.addEventListener("keydown", (ev) => {
     ev.stopPropagation();
+    if (ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Enter") confirmNew(ev);
   });
 
