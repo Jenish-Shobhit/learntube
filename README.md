@@ -26,13 +26,15 @@ switch, with a per-surface switch for any piece you want handed back.
   checklist, in place of the recommendation-stuffed home page.
 - **Show feed (Peek).** One button reveals what the algorithm would have shown,
   on request, as a List or a Grid. Peeking never feeds the algorithm.
-- **Block a channel.** Use a video's own **⋮** menu. Blocks sync across your
+- **Block a channel.** Pick it from a video's own **⋮** menu and that creator's
+  videos leave everywhere recommendations render. Blocks sync across your
   devices and are undone from the popup.
 - **A calmer watch page.** Suggestions, comments and end screens are removed,
   the top bar is reduced to logo, search and account, and chapters, transcript
   and description still open on request.
-- **Speed control.** A **− speed +** pill (0.25× to 4×) and keyboard keys,
-  both rebindable or switched off in the popup. Never applied to ads.
+- **Speed control.** A **− speed +** pill (0.25× to 4×) plus two keys, **[**
+  and **]** by default, that you can rebind in the popup. One switch turns it
+  all off, and it never speeds up an ad.
 - **Search left alone, failures reported.** The results page is untouched
   (apart from the Shorts switch). If Chrome refuses to save a change, a calm
   line tells you what wasn't saved.
@@ -64,8 +66,8 @@ Click the toolbar icon any time to flip the master switch.
 - **No data is collected, sold, or shared.** No servers, analytics or accounts.
 - **All state lives on your device**, in the browser's own storage. Settings
   (switches, topics, stars, blocked channels) sync via your own browser account
-  if sync is on; progress, lecture ticks and read state stay local. **Nothing is
-  ever sent off-device by the extension.**
+  if sync is on; watched progress, lecture ticks and read/archived state stay
+  local. **Nothing is ever sent off-device by the extension.**
 - **No remote code.** Only the JavaScript and CSS in this folder runs. The one
   network call it makes is a same-origin fetch of the page of a playlist you
   added as a topic, to read its public title and lecture data.
