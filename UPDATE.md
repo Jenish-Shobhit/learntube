@@ -9,6 +9,17 @@ every open YouTube tab**. A tab that was already open keeps the old copy (MV3 do
 it); the first time you navigate or use a LearnTube control there it shows "LearnTube was updated or
 turned off — reload this tab." with a **Reload** button — that line is your cue, not a bug.
 
+Then run the checks CI runs (Node 22 or newer; `npm ci` and the Chromium download are one-time):
+
+```sh
+npm ci
+npx playwright install chromium
+npm test    # lint, manifest/permission/package checks, then a smoke test in a real Chromium
+```
+
+`npm test` never opens the real YouTube (the smoke test answers every request with an empty stub
+page), so it does not replace the walk-through in step 4.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
@@ -26,7 +37,8 @@ for f in $(grep -oE '"[^"]+\.(js|css|html|png)"' manifest.json | tr -d '"' | sor
 
 Chrome refuses to load a package whose manifest names a missing file — `spa-nav.js` (the in-page
 navigation script added in 1.2.21) is the easy one to forget. If a release adds a file to
-`manifest.json` or `popup.html`, add it to the `zip` line too.
+`manifest.json` or `popup.html`, add it to the `zip` line too — CI reads that line and fails when a
+shipped file is missing from it.
 
 ## 4. Test the ZIP unpacked
 Unzip to a temp folder → **Load unpacked** → **hard-reload every open YouTube tab** (a reloaded
@@ -132,22 +144,30 @@ the store version installed and in use:
   still on an older store version (before 1.2.22) keeps seeing its topics/stars/blocks after this one
   changes them.
 
-## 6. Tag the release on GitHub
-Commit the version bump, then:
+## 6. Merge, then tag the release on GitHub
+`main` is protected: it takes changes only through a pull request whose **CI passed** check is green,
+and a direct `git push origin main` is refused. Commit the version bump on a branch, then:
 
 ```sh
-git push origin main
+git push -u origin <branch>
+gh pr create --fill                    # CI runs; Claude leaves a review if its secret is set
+gh pr merge --squash --delete-branch   # once CI passed is green
+git switch main && git pull
 git tag v<version>
 git push origin v<version>
 gh release create v<version> --title "v<version>" --notes "What changed in this version."
 ```
+
+The squashed commit takes the pull request's title, so title it the way commits here read
+(`v<version> — what changed`).
 
 Keep `README.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
 surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the release adds one.
 
 ## Shipped so far
 
-- **v1.2.13 – v1.2.28** (7–10 October 2026; committed locally, not yet tagged or uploaded):
+- **v1.2.13 – v1.2.28** (7–10 October 2026; pushed and tagged `v1.2.28` on 11 October 2026, not yet
+  uploaded):
   - **1.2.13** — the popup drops its intro line and the long speed-keys explainer.
   - **1.2.14** — course progress reads YouTube's current playlist page again (it had silently stopped),
     every row of a very long list included, and never mixes in another playlist's videos; records

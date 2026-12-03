@@ -1,0 +1,25 @@
+{
+  "name": "learntube",
+  "private": true,
+  "description": "Development checks for LearnTube. Nothing here ships: the extension is manifest.json and the files it names.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "npm run lint:js && npm run lint:css",
+    "lint:js": "eslint . --max-warnings=0",
+    "lint:css": "stylelint \"*.css\" --max-warnings=0",
+    "check": "node scripts/check-extension.mjs",
+    "package": "node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "npm run lint && npm run check && npm run package && npm run smoke"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "playwright": "1.65.1",
+    "stylelint": "17.16.0"
+  }
+}
