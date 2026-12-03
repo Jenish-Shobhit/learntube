@@ -26,6 +26,42 @@ Comments are not allowed in the code. `npm run lint` fails on any comment in a `
 comment does not switch this off; it is a comment too. Use clear names, and put any explanation in
 the docs.
 
+Some helpers and constants (the layout of synced storage and the speed-key rules) are duplicated in
+`popup.js` and `content.js` on purpose, because the extension has no bundler and the two files cannot
+import from each other. The two copies must stay
+identical (compared token by token, so whitespace and quote style do not matter), or the popup and the
+pages will disagree about how synced data is stored. `npm run check` fails when a listed copy differs,
+is missing, or when a new helper is duplicated without being listed. The lists live in
+`scripts/lib/duplicated-helpers.mjs`: `SHARED_HELPERS` for copies that must match, and
+`ALLOWED_TO_DIFFER` for same-named declarations that are meant to differ.
+
+**Performance (optional, not part of `npm test` or CI).** For a change meant to make LearnTube faster,
+or one that might make it slower, measure it:
+
+```sh
+npm run bench                     # the working tree, next to the same pages with no extension
+npm run bench -- --compare main   # main (baseline) vs your working tree, A/B interleaved
+npm run bench -- --help           # runs, CPU throttle, scenarios, …
+```
+
+It loads the packaged extension into the test Chromium on generated pages shaped like YouTube's
+Subscriptions feed (300 rows), Home (where the Library mounts), a watch page in a tracked course, and a
+100-row playlist, with a seeded user (topics, stars, blocked creators, read rows), then appends rows the
+way infinite scroll does. Per page it reports: how long until LearnTube **settles** (from navigation to
+its last script or the last style/layout pass it caused), the **extension's script time** (CPU-profile
+samples from its own files), **style + layout** time, the same per appended batch, and chrome.storage
+calls. Every number is a median with its interquartile range over many fresh-tab runs; `--compare` says
+for each whether the difference is beyond the run-to-run noise. A full run takes about 15–20 minutes;
+close heavy apps first. The table prints to the terminal and the raw data lands in `dist/bench/`.
+
+Never compare numbers from two separate runs: the same code measured twice can differ by several
+percent when the machine is busier. Only a `--compare` run, which alternates the two versions, tells
+you whether a change made a difference.
+
+The pages only imitate YouTube's structure (no YouTube script runs; requests never leave the machine).
+Use the numbers to see relative cost and regressions between versions, not as what users see on the
+real site.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
@@ -172,6 +208,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.38** (4 December 2026; merged, not uploaded or tagged) — A "‹ Back to topic" click that the
+  page swallows no longer arms the open-course hint, so Home no longer opens a course the user never
+  went back to; and a double-click or double Enter on Add creates one topic, in the playlist page's
+  panel and in the Library's + New topic box.
+- **v1.2.37** (4 December 2026; merged, not uploaded or tagged) — The focus ring shared by the
+  Library, the course view and the focus strip is now clearly visible: a solid green ring with a
+  gap, instead of a pale halo.
 - **v1.2.36** (4 December 2026; merged, not uploaded or tagged) — Un-ticking a lecture you have not
   watched hands it back to automatic tracking instead of marking it "not done" for good, and a
   temporary server error while loading a playlist's lectures is retried on the next page load
