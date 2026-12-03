@@ -26,6 +26,33 @@ Comments are not allowed in the code. `npm run lint` fails on any comment in a `
 comment does not switch this off; it is a comment too. Use clear names, and put any explanation in
 the docs.
 
+**Performance (optional, not part of `npm test` or CI).** For a change meant to make LearnTube faster,
+or one that might make it slower, measure it:
+
+```sh
+npm run bench                     # the working tree, next to the same pages with no extension
+npm run bench -- --compare main   # main (baseline) vs your working tree, A/B interleaved
+npm run bench -- --help           # runs, CPU throttle, scenarios, …
+```
+
+It loads the packaged extension into the test Chromium on generated pages shaped like YouTube's
+Subscriptions feed (300 rows), Home (where the Library mounts), a watch page in a tracked course, and a
+100-row playlist, with a seeded user (topics, stars, blocked creators, read rows), then appends rows the
+way infinite scroll does. Per page it reports: how long until LearnTube **settles** (from navigation to
+its last script or the last style/layout pass it caused), the **extension's script time** (CPU-profile
+samples from its own files), **style + layout** time, the same per appended batch, and chrome.storage
+calls. Every number is a median with its interquartile range over many fresh-tab runs; `--compare` says
+for each whether the difference is beyond the run-to-run noise. A full run takes about 15–20 minutes;
+close heavy apps first. The table prints to the terminal and the raw data lands in `dist/bench/`.
+
+Never compare numbers from two separate runs: the same code measured twice can differ by several
+percent when the machine is busier. Only a `--compare` run, which alternates the two versions, tells
+you whether a change made a difference.
+
+The pages only imitate YouTube's structure (no YouTube script runs; requests never leave the machine).
+Use the numbers to see relative cost and regressions between versions, not as what users see on the
+real site.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
@@ -172,6 +199,22 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.36** (4 December 2026; merged, not uploaded or tagged) — Un-ticking a lecture you have not
+  watched hands it back to automatic tracking instead of marking it "not done" for good, and a
+  temporary server error while loading a playlist's lectures is retried on the next page load
+  instead of being skipped for 7 days.
+- **v1.2.35** (4 December 2026; merged, not uploaded or tagged) — Popup: the Blocked list keeps
+  keyboard focus when a synced change arrives and moves it to the next row after an unblock, and
+  channels with non-Latin handles are listed by their readable name instead of a percent-encoded
+  key.
+- **v1.2.34** (4 December 2026; merged, not uploaded or tagged) — Switching the speed feature (or
+  LearnTube) off on a page that is not a video now also forgets the chosen speed, so it no longer
+  comes back on the next video or when the feature is switched on again.
+- **v1.2.33** (4 December 2026; merged, not uploaded or tagged) — The Library works from the
+  keyboard: each topic card and the + New topic tile is a tab stop that opens with Enter or Space,
+  Escape closes a card's ··· menu, and keyboard focus stays on the same control when the Library
+  re-renders. Enter or Escape pressed to finish an input-method conversion no longer submits or
+  closes the New topic box.
 - **v1.2.32** (4 December 2026; merged, not uploaded or tagged) — Keyboard focus is visible on
   the inbox stars, the row ··· button and its menu items, ★ VIP, Peek's List/Grid switch and the
   speed control. A row's stars and ··· appear while keyboard focus is in the row, and an opened
