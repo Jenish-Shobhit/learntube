@@ -3672,8 +3672,8 @@ function showPlaylistAddToast(text) {
   }, 2000);
 }
 
-function afterPlaylistAdded() {
-  closePlaylistPanel(false);
+function afterPlaylistAdded(fromKeyboard) {
+  closePlaylistPanel(!!fromKeyboard);
   showPlaylistAddToast("Added ✓");
   scrapePlaylistPageWithRetry();
 }
@@ -3730,8 +3730,9 @@ function buildPlaylistPanel(listId) {
       ev.preventDefault();
       ev.stopPropagation();
       if (orphaned()) return;
+      const fromKeyboard = ev.detail === 0;
       addPlaylistToTopic(t.id, listId, (ok) => {
-        if (ok) afterPlaylistAdded();
+        if (ok) afterPlaylistAdded(fromKeyboard);
         else rebuildPlaylistPanel();
       });
     });
@@ -3764,12 +3765,13 @@ function buildPlaylistPanel(listId) {
       ev.stopPropagation();
     }
     if (orphaned() || creating) return;
+    const fromKeyboard = !!ev && (ev.type === "keydown" || ev.detail === 0);
     creating = true;
     ok.disabled = true;
     createTopicWithPlaylist(input.value, listId, (wrote) => {
       creating = false;
       ok.disabled = false;
-      if (wrote) afterPlaylistAdded();
+      if (wrote) afterPlaylistAdded(fromKeyboard);
       else rebuildPlaylistPanel();
     });
   };
@@ -4874,13 +4876,29 @@ function normalizeChannelKey(href) {
   return null;
 }
 
-function subsRowChannelKey(row) {
-  const a =
+function subsRowChannelLink(row) {
+  return (
     row.querySelector('a[href^="/@"]') ||
     row.querySelector('a[href*="/channel/"]') ||
     row.querySelector('a[href^="/c/"]') ||
-    row.querySelector('a[href^="/user/"]');
+    row.querySelector('a[href^="/user/"]')
+  );
+}
+
+function subsRowChannelKey(row) {
+  const a = subsRowChannelLink(row);
   return normalizeChannelKey(a && a.getAttribute("href"));
+}
+
+function subsRowChannelName(row) {
+  const links = row.querySelectorAll(
+    'a[href^="/@"], a[href*="/channel/"], a[href^="/c/"], a[href^="/user/"]'
+  );
+  for (const link of links) {
+    const name = link.textContent.trim();
+    if (name) return name;
+  }
+  return "";
 }
 
 function subsRowByline(row) {
@@ -4902,6 +4920,7 @@ function buildStarControl() {
     b.dataset.star = String(i);
     b.textContent = "★";
     b.setAttribute("aria-label", i + (i > 1 ? " stars" : " star"));
+    b.setAttribute("aria-pressed", "false");
     wrap.appendChild(b);
   }
   return wrap;
@@ -4917,6 +4936,7 @@ function buildOverflowControl() {
   btn.textContent = "···";
   btn.setAttribute("aria-label", "Row actions");
   btn.setAttribute("aria-haspopup", "menu");
+  btn.setAttribute("aria-expanded", "false");
   wrap.appendChild(btn);
   return wrap;
 }
@@ -4925,15 +4945,18 @@ function buildOverflowMenu() {
   const menu = document.createElement("div");
   menu.className = "ytr-ovf-menu";
   menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Row actions");
 
   const saveLabel = document.createElement("div");
   saveLabel.className = "ytr-ovf-section";
+  saveLabel.setAttribute("role", "presentation");
   saveLabel.textContent = "Save to topic";
   menu.appendChild(saveLabel);
 
   if (!topicsCache.length) {
     const empty = document.createElement("div");
     empty.className = "ytr-ovf-empty";
+    empty.setAttribute("role", "presentation");
     empty.textContent = "No topics yet";
     menu.appendChild(empty);
   } else {
@@ -4950,6 +4973,7 @@ function buildOverflowMenu() {
 
   const sep = document.createElement("div");
   sep.className = "ytr-ovf-sep";
+  sep.setAttribute("role", "separator");
   menu.appendChild(sep);
   const arch = document.createElement("button");
   arch.type = "button";
@@ -4962,12 +4986,87 @@ function buildOverflowMenu() {
   return menu;
 }
 
+function openOverflowWrap() {
+  return document.querySelector(".ytr-ovf.is-open");
+}
+
 function closeOverflowMenus() {
+  document.removeEventListener("click", onOverflowOutside, true);
+  document.removeEventListener("focusin", onOverflowFocusIn, true);
+  document.removeEventListener("keydown", onOverflowKeydown, true);
   document.querySelectorAll(".ytr-ovf.is-open").forEach((w) => {
     w.classList.remove("is-open");
     const m = w.querySelector(".ytr-ovf-menu");
     if (m) m.remove();
+    const btn = w.querySelector(".ytr-ovf-btn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
   });
+}
+
+function openOverflowMenu(wrap, focusFirstItem) {
+  const menu = buildOverflowMenu();
+  wrap.appendChild(menu);
+  wrap.classList.add("is-open");
+  const btn = wrap.querySelector(".ytr-ovf-btn");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+  document.addEventListener("click", onOverflowOutside, true);
+  document.addEventListener("focusin", onOverflowFocusIn, true);
+  document.addEventListener("keydown", onOverflowKeydown, true);
+  const first = menu.querySelector('[role="menuitem"]');
+  if (focusFirstItem && first) first.focus({ preventScroll: true });
+}
+
+function onOverflowOutside(e) {
+  const wrap = openOverflowWrap();
+  if (!wrap || !wrap.contains(e.target)) closeOverflowMenus();
+}
+
+function onOverflowFocusIn(e) {
+  const wrap = openOverflowWrap();
+  if (!wrap || !wrap.contains(e.target)) closeOverflowMenus();
+}
+
+function onOverflowKeydown(e) {
+  if (e.isComposing || e.keyCode === 229) return;
+  const wrap = openOverflowWrap();
+  if (!wrap) return closeOverflowMenus();
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeOverflowMenus();
+    const btn = wrap.querySelector(".ytr-ovf-btn");
+    if (btn) btn.focus({ preventScroll: true });
+    return;
+  }
+  if (!wrap.contains(e.target)) return;
+  const items = Array.from(wrap.querySelectorAll('[role="menuitem"]'));
+  if (!items.length) return;
+  const at = items.indexOf(e.target);
+  let next;
+  if (e.key === "ArrowDown") next = items[(at + 1) % items.length];
+  else if (e.key === "ArrowUp") next = items[at <= 0 ? items.length - 1 : at - 1];
+  else if (e.key === "Home") next = items[0];
+  else if (e.key === "End") next = items[items.length - 1];
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+  next.focus({ preventScroll: true });
+}
+
+function focusAfterArchive(archivedBtn) {
+  const browse = subsBrowse();
+  if (!browse) return;
+  const shown = Array.from(browse.querySelectorAll(".ytr-ovf-btn")).filter(
+    (b) => b !== archivedBtn && b.getClientRects().length > 0
+  );
+  const after = shown.find(
+    (b) => archivedBtn.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  );
+  const target = after || shown[shown.length - 1];
+  if (!target) return;
+  const controls = target.closest(".ytr-ovf").parentElement;
+  const first = controls && controls.querySelector(".ytr-star, .ytr-ovf-btn");
+  (first || target).focus({ preventScroll: true });
 }
 
 let vipFilterOn = false;
@@ -5093,10 +5192,7 @@ function onSubsClick(e) {
     const wrap = ovfBtn.closest(".ytr-ovf");
     const wasOpen = wrap.classList.contains("is-open");
     closeOverflowMenus();
-    if (!wasOpen) {
-      wrap.appendChild(buildOverflowMenu());
-      wrap.classList.add("is-open");
-    }
+    if (!wasOpen) openOverflowMenu(wrap, e.detail === 0);
     return;
   }
 
@@ -5106,8 +5202,10 @@ function onSubsClick(e) {
     e.stopPropagation();
     const row = saveItem.closest("[data-ytr-vid]");
     const vid = row && row.getAttribute("data-ytr-vid");
+    const btn = saveItem.closest(".ytr-ovf").querySelector(".ytr-ovf-btn");
     addVideoToTopic(saveItem.dataset.ovfSave, vid);
     closeOverflowMenus();
+    if (e.detail === 0 && btn) btn.focus({ preventScroll: true });
     return;
   }
 
@@ -5117,8 +5215,10 @@ function onSubsClick(e) {
     e.stopPropagation();
     const row = archItem.closest("[data-ytr-vid]");
     const vid = row && row.getAttribute("data-ytr-vid");
+    const btn = archItem.closest(".ytr-ovf").querySelector(".ytr-ovf-btn");
     archiveVideo(vid);
     closeOverflowMenus();
+    if (e.detail === 0 && btn) focusAfterArchive(btn);
     return;
   }
 
@@ -5129,14 +5229,27 @@ function refreshSubsStars(browse) {
   browse = browse || subsBrowse();
   if (!browseLive(browse, SUBS_PATH)) return;
   browse.querySelectorAll("[data-ytr-chan]").forEach((row) => {
-    const rating = starsCache[row.getAttribute("data-ytr-chan")] || 0;
+    const chan = row.getAttribute("data-ytr-chan");
+    const rating = starsCache[chan] || 0;
     if (row.getAttribute("data-ytr-star") !== String(rating))
       row.setAttribute("data-ytr-star", String(rating));
     const ctrl = row.querySelector(".ytr-stars");
-    if (ctrl)
-      ctrl.querySelectorAll(".ytr-star").forEach((b) => {
-        b.classList.toggle("is-filled", parseInt(b.dataset.star, 10) <= rating);
-      });
+    if (!ctrl) return;
+    const drawn = chan + " " + rating;
+    if (ctrl.getAttribute("data-ytr-drawn") === drawn) return;
+    const name = subsRowChannelName(row);
+    const who = name ? "Rate " + name : "Rate this creator";
+    const label = who + (rating ? ": " + rating + " of 5 stars" : ": not rated");
+    if (ctrl.getAttribute("aria-label") !== label)
+      ctrl.setAttribute("aria-label", label);
+    ctrl.querySelectorAll(".ytr-star").forEach((b) => {
+      const filled = parseInt(b.dataset.star, 10) <= rating;
+      b.classList.toggle("is-filled", filled);
+      const pressed = filled ? "true" : "false";
+      if (b.getAttribute("aria-pressed") !== pressed)
+        b.setAttribute("aria-pressed", pressed);
+    });
+    if (name) ctrl.setAttribute("data-ytr-drawn", drawn);
   });
 }
 

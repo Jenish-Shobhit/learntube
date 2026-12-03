@@ -208,6 +208,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.41** (4 December 2026; merged, not uploaded or tagged) — The inbox row's ··· menu works
+  from the keyboard: opening it with Enter or Space moves focus to its first item, the arrow keys,
+  Home and End move between items, Escape closes it and returns focus to ···, and it also closes
+  when focus leaves it or on a click anywhere outside it. Screen readers now hear each creator's
+  rating and whether the menu is open. On a playlist page, adding to a topic with the keyboard
+  returns focus to the Add button. The Subscriptions page also does about a fifth less LearnTube
+  script work on load, because the star refresh now skips rows whose rating has not changed.
 - **v1.2.40** (4 December 2026; merged, not uploaded or tagged) — Subscriptions no longer does about
   five times the style work each time more rows load. v1.2.32's rules that show a row's stars and
   ··· to keyboard users made the browser restyle far more than the new rows on every append (about
