@@ -2324,15 +2324,15 @@ function libraryFocusSnapshot(root, el) {
 }
 
 function libraryFocusTarget(root, before) {
+  if (!before.keyboard) return null;
   const courseId = shownCourseId(root);
   if (courseId === before.courseId) {
     const same = findLibraryControl(root, before.key);
     if (same) return same;
-    if (before.keyboard && before.inAddTile)
-      return root.querySelector('[data-action="add-tile"]');
-    return null;
+    return before.inAddTile
+      ? root.querySelector('[data-action="add-tile"]')
+      : null;
   }
-  if (!before.keyboard) return null;
   if (courseId) return root.querySelector(".ytr-back");
   const cardButtons = root.querySelectorAll("button.ytr-card-name");
   return (
