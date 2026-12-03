@@ -172,6 +172,9 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.30** (4 December 2026; merged, not uploaded or tagged) — popup accessibility: a visible
+  keyboard focus ring on the ten switches and the ✕ unblock buttons, an accessible name on every
+  switch and on the Speed step menu, and a lighter empty-Blocked hint that passes contrast.
 - **v1.2.29** (4 December 2026; merged, not uploaded or tagged) — removes every comment from the
   code (the scripts, the stylesheet, the popup, the lint configs and the dev scripts), with no
   behaviour change; lint now fails on any new comment.
