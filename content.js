@@ -4610,6 +4610,10 @@ function roomTick() {
     removeFocusStrip();
     removeSpeedBar();
     if (speedArmed && disarmSpeed(true)) speedArmed = false;
+    if (!speedArmed) {
+      speedTarget = 1;
+      speedChosen = false;
+    }
     return !speedArmed;
   }
   const onWatch = location.pathname === "/watch";
@@ -4620,6 +4624,10 @@ function roomTick() {
     if (!onWatch) removeFocusStrip();
     removeSpeedBar();
     if (speedArmed && disarmSpeed(!speedOn)) speedArmed = false;
+    if (!speedOn && !speedArmed) {
+      speedTarget = 1;
+      speedChosen = false;
+    }
     if (!onWatch) return !speedArmed;
   }
 
