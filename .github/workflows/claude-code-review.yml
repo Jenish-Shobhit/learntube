@@ -1,0 +1,101 @@
+name: Claude code review
+
+# An automated first review on every pull request. It comments; it never
+# approves, blocks or pushes, and it is not a required check.
+#
+# It needs one of these repository secrets, and does nothing (and says so in
+# the run) until one is set:
+#   CLAUDE_CODE_OAUTH_TOKEN   from `claude setup-token` (Claude Pro/Max), or
+#   ANTHROPIC_API_KEY         from the Claude Console
+# plus the Claude GitHub app on this repository (https://github.com/apps/claude).
+# Running /install-github-app in Claude Code sets up both.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+permissions: {}
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude review
+    # Forks and Dependabot get no secrets, and a draft isn't ready for review.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write # the Claude GitHub app's token exchange
+    steps:
+      - name: Look for a Claude credential
+        id: credential
+        env:
+          PRESENT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          echo "present=$PRESENT" >> "$GITHUB_OUTPUT"
+          if [ "$PRESENT" != "true" ]; then
+            echo "::notice title=Claude review skipped::No CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret is set. Run /install-github-app in Claude Code, or add one under Settings > Secrets and variables > Actions."
+          fi
+
+      - name: Check out the pull request
+        if: steps.credential.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Review
+        if: steps.credential.outputs.present == 'true'
+        uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request. LearnTube is a Manifest V3 Chrome extension with
+            no build step: content.js and subscriptions-list.css restyle YouTube from an
+            isolated world, spa-nav.js runs in the page's own world, popup.html/popup.js
+            are the settings panel, and everything is stored with chrome.storage.
+            Read the diff with `gh pr diff`, and read the surrounding code in the
+            checkout before judging a change. README.md, PRIVACY.md and UPDATE.md
+            describe what the extension promises and how it is released.
+
+            Look for, in this order:
+
+            1. Bugs the change adds: wrong behaviour, a thrown error, a broken flow.
+               This code lives inside YouTube's single-page app, so check listeners,
+               observers and timers that outlive a navigation, work that keeps running
+               with the master switch off (off must leave plain YouTube: nothing of
+               LearnTube's on the page), read-modify-write races on chrome.storage, and
+               the 8,192-byte limit on each chrome.storage.sync item.
+            2. Broken promises from PRIVACY.md: a new network request, host,
+               permission or remotely loaded code; page or user text (titles, channel
+               names, topic names) reaching the DOM as HTML rather than textContent.
+            3. Release slips from UPDATE.md: shipped files changed without a
+               manifest.json version bump; a new shipped file missing from manifest.json
+               or from the zip command in UPDATE.md; behaviour, permissions or stored
+               data changed without README.md / PRIVACY.md following; values that
+               content.js and popup.js both define (storage keys, defaults, mirror
+               rules) drifting apart.
+            4. Syntax or APIs that Chrome 111, the manifest's minimum_chrome_version,
+               does not have.
+
+            Report only problems you can point to in the code, each with the file and
+            line and a concrete way it fails. Leave out style, naming and formatting:
+            the linters in CI cover those. Do not restate what the pull request does.
+
+            Post each finding as an inline comment on the line it concerns, then one
+            summary comment with `gh pr comment`: the findings most serious first, or
+            a single line saying you found nothing if that is the case.
+          claude_args: |
+            --permission-mode default
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"

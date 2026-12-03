@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+// Load the packaged file set into a real Chromium and check the things no
+// linter can: Chrome accepts the manifest, the content scripts start on every
+// kind of YouTube page without throwing, and the popup's master switch reaches
+// an open tab through chrome.storage.
+//
+//   npx playwright install chromium   (once)
+//   npm run smoke
+//
+// It never touches the real YouTube: every request to www.youtube.com is
+// answered with an empty stub page, and a request to any other host fails the
+// run (PRIVACY.md: "No new host is contacted").
+import { createHash } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright";
+import { readManifest, stage } from "./lib/extension.mjs";
+
+const ORIGIN = "https://www.youtube.com";
+const STUB =
+  '<!doctype html><html><head><meta charset="utf-8"><title>stub</title></head>' +
+  "<body><ytd-app></ytd-app></body></html>";
+// One of each route the content script treats differently.
+const ROUTES = [
+  "/",
+  "/feed/subscriptions",
+  "/watch?v=aaaaaaaaaaa",
+  "/watch?v=aaaaaaaaaaa&list=PLaaaaaaaaaaaaaaaa",
+  "/playlist?list=PLaaaaaaaaaaaaaaaa",
+  "/results?search_query=lecture",
+  "/shorts/aaaaaaaaaaa",
+  "/@channel/videos",
+];
+// Set by apply() in content.js while the master switch is on.
+const MASTER_CLASS = "yt-rework";
+const MASTER_TOGGLE = "#master-toggle";
+const TIMEOUT = 15_000;
+
+const manifest = readManifest();
+const problems = [];
+const ok = (msg) => console.log(`  ok  ${msg}`);
+const problem = (msg) => {
+  if (problems.includes(msg)) return; // the same error on every page is one problem
+  problems.push(msg);
+  console.log(`  FAIL ${msg}`);
+};
+
+const tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), "learntube-smoke-")));
+const extensionDir = path.join(tmp, "extension");
+const profileDir = path.join(tmp, "profile");
+let context;
+
+// Chrome derives an unpacked extension's id from its path: the first 32 hex
+// digits of the path's SHA-256, written with a-p instead of 0-f.
+function idFromPath(dir) {
+  const hex = createHash("sha256").update(dir).digest("hex").slice(0, 32);
+  return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+}
+
+// What Chrome itself recorded about the extension, read from chrome://extensions
+// (the page behind the "Errors" button). Returns null if this Chromium doesn't
+// expose that API to the page.
+async function extensionInfo(page) {
+  if (!page.url().startsWith("chrome://extensions")) await page.goto("chrome://extensions/");
+  return page.evaluate(async (name) => {
+    const dev = chrome.developerPrivate;
+    if (!dev) return null;
+    const all = await dev.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
+    const info = all.find((e) => e.name === name);
+    if (!info) return { missing: true, loaded: all.map((e) => e.name) };
+    const text = (list) => (list || []).map((e) => e.message || String(e));
+    return {
+      id: info.id,
+      version: info.version,
+      state: info.state,
+      collecting: !!(info.errorCollection && info.errorCollection.isActive),
+      installWarnings: info.installWarnings || [],
+      manifestErrors: text(info.manifestErrors),
+      runtimeErrors: text(info.runtimeErrors),
+    };
+  }, manifest.name);
+}
+
+// Chrome records manifest warnings and extension errors only in developer mode
+// with error collection on, and only from the next load. Turn both on, reload
+// the extension, and wait for it to come back.
+async function collectErrors(page, id) {
+  await page.evaluate(async (extensionId) => {
+    const dev = chrome.developerPrivate;
+    await dev.updateProfileConfiguration({ inDeveloperMode: true });
+    await dev.updateExtensionConfiguration({ extensionId, errorCollection: true });
+    await dev.reload(extensionId, { failQuietly: true });
+  }, id);
+  for (let i = 0; i < 50; i++) {
+    const info = await extensionInfo(page);
+    if (info && !info.missing && info.state === "ENABLED") return info;
+    await page.waitForTimeout(100);
+  }
+  return extensionInfo(page);
+}
+
+function watch(page, label) {
+  page.on("pageerror", (err) => problem(`uncaught error on ${label}: ${err.message}`));
+}
+
+async function run() {
+  stage(extensionDir, manifest);
+
+  context = await chromium.launchPersistentContext(profileDir, {
+    channel: "chromium", // the new headless mode, which can load extensions
+    headless: true,
+    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+  });
+  context.setDefaultTimeout(TIMEOUT);
+
+  const offOrigin = [];
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const url = request.url();
+    if (url.startsWith(`${ORIGIN}/`)) {
+      return request.resourceType() === "document"
+        ? route.fulfill({ status: 200, contentType: "text/html", body: STUB })
+        : route.fulfill({ status: 204, body: "" });
+    }
+    if (/^(chrome|chrome-extension|devtools|about|data|blob):/.test(url)) return route.continue();
+    offOrigin.push(url);
+    return route.abort();
+  });
+
+  // 1. Chrome loaded it, and has no complaints about the manifest.
+  const admin = context.pages()[0] || (await context.newPage());
+  const notLoaded = (loaded) =>
+    new Error(
+      `Chrome did not load the extension (loaded: ${loaded.join(", ") || "nothing"}). ` +
+        "That is what a manifest Chrome rejects looks like."
+    );
+  let info = await extensionInfo(admin);
+  let id;
+  if (!info) {
+    // Without the API the id still follows from the path, and the checks
+    // below still run; only Chrome's own error list goes unread.
+    id = idFromPath(extensionDir);
+    console.log("  note chrome://extensions is not readable in this Chromium; skipping Chrome's own error list");
+  } else if (info.missing) {
+    throw notLoaded(info.loaded);
+  } else {
+    id = info.id;
+    info = await collectErrors(admin, id);
+    if (!info || info.missing) throw notLoaded(info ? info.loaded : []);
+    if (info.version !== manifest.version) problem(`Chrome loaded version ${info.version}, manifest says ${manifest.version}`);
+    if (info.state !== "ENABLED") problem(`extension state is ${info.state}, expected ENABLED`);
+    if (!info.collecting) problem("could not turn on Chrome's error collection, so its error list would prove nothing");
+    for (const w of info.installWarnings) problem(`Chrome's manifest warning: ${w}`);
+    for (const e of info.manifestErrors) problem(`Chrome's manifest warning: ${e}`);
+    if (!problems.length) ok(`Chrome loaded ${manifest.name} ${info.version} with no manifest warnings`);
+  }
+
+  // 2. The content scripts start on a YouTube page: master switch on by default.
+  const tab = await context.newPage();
+  watch(tab, "a YouTube tab");
+  const isOn = () => document.documentElement.classList.contains("yt-rework");
+  await tab.goto(`${ORIGIN}/`);
+  await tab
+    .waitForFunction(isOn)
+    .then(() => ok(`content script ran: <html> has .${MASTER_CLASS}`))
+    .catch(() => problem(`content script did not set .${MASTER_CLASS} on <html> within ${TIMEOUT / 1000}s`));
+
+  // 3. The popup opens cleanly, and its master switch reaches the open tab.
+  const popup = await context.newPage();
+  watch(popup, "the popup");
+  await popup.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+  const master = popup.locator(MASTER_TOGGLE);
+  const flip = () => popup.locator(`label:has(${MASTER_TOGGLE})`).click();
+  try {
+    await popup.waitForFunction((sel) => document.querySelector(sel)?.checked === true, MASTER_TOGGLE);
+    ok("popup opened and shows the master switch on");
+
+    await flip();
+    await tab.waitForFunction(() => !document.documentElement.classList.contains("yt-rework"));
+    if (await master.isChecked()) problem("master switch still reads on after switching it off");
+    const leftovers = await tab.evaluate(() =>
+      [...document.documentElement.attributes].map((a) => a.name).filter((n) => n.startsWith("data-ytr-"))
+    );
+    if (leftovers.length) problem(`master off left attributes on <html>: ${leftovers.join(", ")}`);
+    else ok("master off: the open tab dropped the class and every data-ytr-* attribute");
+
+    await flip();
+    await tab.waitForFunction(isOn);
+    ok("master on again: the open tab picked it back up");
+  } catch (e) {
+    problem(`popup master switch round trip: ${e.message.split("\n")[0]}`);
+  }
+  await popup.close();
+
+  // 4. Every kind of page starts without an uncaught error.
+  for (const route of ROUTES) {
+    const before = problems.length;
+    await tab.goto(ORIGIN + route);
+    await tab.waitForFunction(isOn).catch(() => problem(`${route}: .${MASTER_CLASS} never appeared`));
+    await tab.waitForTimeout(400); // let idle callbacks and first retries run
+    if (problems.length === before) ok(`${route} -> ${new URL(tab.url()).pathname}`);
+  }
+
+  // 5. Nothing reached out past YouTube, and Chrome logged no extension errors.
+  if (offOrigin.length) {
+    for (const url of new Set(offOrigin)) problem(`request to another host: ${url}`);
+  } else ok("no request left www.youtube.com");
+
+  if (info) {
+    const after = await extensionInfo(admin);
+    if (!after || after.missing) problem("the extension is no longer loaded at the end of the run");
+    else {
+      for (const e of new Set(after.runtimeErrors)) problem(`Chrome recorded an extension error: ${e}`);
+      if (!after.runtimeErrors.length) ok("Chrome's error list for the extension is empty");
+    }
+  }
+}
+
+const deadline = setTimeout(() => {
+  console.error("smoke test timed out after 120s");
+  process.exit(1);
+}, 120_000);
+
+try {
+  console.log(`Smoke test: ${manifest.name} ${manifest.version}`);
+  await run();
+} catch (e) {
+  problem(e.message);
+} finally {
+  clearTimeout(deadline);
+  if (context) await context.close().catch(() => {});
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+if (problems.length) {
+  console.error(`\n${problems.length} problem${problems.length === 1 ? "" : "s"}.`);
+  process.exit(1);
+}
+console.log("\nSmoke test passed.");

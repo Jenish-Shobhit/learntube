@@ -1,0 +1,113 @@
+name: CI
+
+# The same checks `npm test` runs locally. `main` only accepts a pull request
+# whose "CI passed" check is green, so that job is the one the branch rule
+# names: add or rename jobs freely, as long as "CI passed" still needs them.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: Lint and static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dev tools
+        run: npm ci --ignore-scripts
+
+      - name: Lint JavaScript
+        run: npm run lint:js
+
+      - name: Lint CSS
+        run: npm run lint:css
+
+      # The version check compares against the commit the pull request targets.
+      - name: Fetch the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
+      - name: Check manifest, popup, permissions and package list
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: npm run check
+
+  smoke:
+    name: Package and browser smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dev tools
+        run: npm ci --ignore-scripts
+
+      - name: Build the package
+        id: package
+        run: npm run package
+
+      # The unpacked folder is uploaded, so the download is itself a zip with
+      # manifest.json at its root: unzip it and "Load unpacked" to try the
+      # exact build this run tested.
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: learntube-${{ steps.package.outputs.version }}-${{ github.sha }}
+          path: dist/unpacked/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps --no-shell chromium
+
+      - name: Load it in Chromium and exercise it
+        run: npm run smoke
+
+  # The one required check. It fails unless every job above succeeded; a
+  # skipped or cancelled job does not count as a pass.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [static, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A CI job did not succeed ($result)."
+              exit 1
+            fi
+          done

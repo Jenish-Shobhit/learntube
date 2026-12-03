@@ -212,6 +212,23 @@ Update what changed, then click **reload** (↻) on the extension and hard-reloa
 every open YouTube tab (a tab that was already open keeps the old copy until
 you do — LearnTube will say so). Issues and pull requests are welcome.
 
+## Contributing
+
+Changes reach `main` through a pull request, and CI has to pass first. To run
+the same checks locally (Node 22 or newer):
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+```
+
+That lints the scripts and the stylesheet, checks the manifest and the
+permissions against [PRIVACY.md](PRIVACY.md), builds the package, and loads it
+into a real Chromium against a stub page (it never opens the real YouTube). The
+dev tools are for checking only: the extension still has no build step and no
+dependencies. [UPDATE.md](UPDATE.md) has the full release loop.
+
 ## License
 
 [MIT](LICENSE) © 2026 Jenish Shobhit
