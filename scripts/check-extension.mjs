@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { COMMENT_MESSAGE, htmlComments } from "./lib/comments.mjs";
 import {
   ROOT,
   exists,
@@ -129,6 +130,9 @@ if (manifest) {
     if (!exists(page)) continue;
     const html = readText(page);
     const lineOf = (index) => html.slice(0, index).split("\n").length;
+    const found = htmlComments(html);
+    for (const c of found.comments) fail(`HTML comment. ${COMMENT_MESSAGE}`, page, lineOf(c.start));
+    for (const c of found.styleComments) fail(`CSS comment inside <style>. ${COMMENT_MESSAGE}`, page, lineOf(c.start));
     const noComments = html.replace(/<!--[\s\S]*?-->/g, (s) => s.replace(/[^\n]/g, " "));
 
     const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;

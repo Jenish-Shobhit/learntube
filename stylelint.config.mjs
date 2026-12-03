@@ -1,5 +1,27 @@
+import stylelint from "stylelint";
+import { COMMENT_MESSAGE, cssComments } from "./scripts/lib/comments.mjs";
+
+const NO_COMMENTS = "learntube/no-comments";
+
+const noComments = stylelint.createPlugin(NO_COMMENTS, (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, NO_COMMENTS, { actual: enabled, possible: [true] })) return;
+  for (const comment of cssComments(root.source.input.css)) {
+    stylelint.utils.report({
+      ruleName: NO_COMMENTS,
+      result,
+      node: root,
+      index: comment.start,
+      endIndex: comment.end,
+      message: COMMENT_MESSAGE,
+    });
+  }
+});
+
 export default {
+  plugins: [noComments],
+  ignoreDisables: true,
   rules: {
+    [NO_COMMENTS]: true,
     "annotation-no-unknown": true,
     "at-rule-no-unknown": true,
     "block-no-empty": true,

@@ -1,9 +1,29 @@
 import js from "@eslint/js";
 import globals from "globals";
+import { COMMENT_MESSAGE } from "./scripts/lib/comments.mjs";
 
 const POLICY = "See PRIVACY.md. If this is intended, update PRIVACY.md and this rule in the same pull request.";
 
 const OTHER_HOST = String.raw`https?:\/\/(?!www\.youtube\.com(?:[\/?#]|$)|www\.w3\.org\/)`;
+
+const noComments = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow comments, except a shebang on the first line" },
+    schema: [],
+    messages: { comment: COMMENT_MESSAGE },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (comment.type === "Shebang" || comment.type === "Hashbang") continue;
+          context.report({ loc: comment.loc, messageId: "comment" });
+        }
+      },
+    };
+  },
+};
 
 export default [
   { ignores: ["dist/", "build/", "tmp/", "personal_artifacts/", ".claude/"] },
@@ -11,7 +31,10 @@ export default [
   js.configs.recommended,
 
   {
+    linterOptions: { noInlineConfig: true },
+    plugins: { learntube: { rules: { "no-comments": noComments } } },
     rules: {
+      "learntube/no-comments": "error",
       "no-unused-vars": ["error", { argsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
       "no-empty": ["error", { allowEmptyCatch: true }],
     },
