@@ -199,6 +199,10 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.38** (4 December 2026; merged, not uploaded or tagged) — A "‹ Back to topic" click that the
+  page swallows no longer arms the open-course hint, so Home no longer opens a course the user never
+  went back to; and a double-click or double Enter on Add creates one topic, in the playlist page's
+  panel and in the Library's + New topic box.
 - **v1.2.37** (4 December 2026; merged, not uploaded or tagged) — The focus ring shared by the
   Library, the course view and the focus strip is now clearly visible: a solid green ring with a
   gap, instead of a pale halo.

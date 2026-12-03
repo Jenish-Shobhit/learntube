@@ -2240,6 +2240,10 @@ html.yt-rework .ytr-pl-ok {
 html.yt-rework .ytr-pl-ok:hover {
   opacity: 0.86 !important;
 }
+html.yt-rework .ytr-pl-ok:disabled {
+  opacity: 0.5 !important;
+  cursor: default !important;
+}
 
 html.yt-rework .ytr-pl-toast {
   flex: 0 0 auto !important;
