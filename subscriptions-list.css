@@ -2124,6 +2124,12 @@ html.yt-rework :is(
 ) {
   unicode-bidi: plaintext !important;
 }
+html.yt-rework :is(
+  #yt-rework-learning :is(.ytr-card-name, .ytr-cont-title, .ytr-course-name, .ytr-module-name, .ytr-lec-title),
+  #yt-rework-focus-strip .ytr-lec-title
+) {
+  text-align: left !important;
+}
 
 html.yt-rework .ytr-pl-panel {
   position: fixed !important;
