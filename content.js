@@ -1127,8 +1127,10 @@ function mutateVideoDone(listId, videoId, done) {
     if (!rec || !Array.isArray(rec.videos)) return;
     const v = rec.videos.find((x) => x.id === videoId);
     if (!v) return;
-    if (!!v.done === !!done && "done" in v) return;
-    v.done = !!done;
+    const nextDone = done ? true : v.watched ? false : undefined;
+    if (v.done === nextDone) return;
+    if (nextDone === undefined) delete v.done;
+    else v.done = nextDone;
     rec.updatedAt = Date.now();
     progress[listId] = rec;
     chrome.storage.local.set({ [PROGRESS_KEY]: progress }, () => {
@@ -1501,7 +1503,11 @@ function hydratePlaylistInBackground(listId) {
       credentials: "same-origin",
       headers: { Accept: "text/html" },
     })
-      .then((res) => (res && res.ok ? res.text() : null))
+      .then((res) => {
+        if (res && res.ok) return res.text();
+        if (res && (res.status === 404 || res.status === 410)) return null;
+        throw new Error("temporary playlist fetch failure");
+      })
       .then((html) => absorbPlaylistHtml(listId, html))
       .catch(() => {
       });
