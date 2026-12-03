@@ -20,6 +20,12 @@ npm test    # lint, manifest/permission/package checks, then a smoke test in a r
 `npm test` never opens the real YouTube (the smoke test answers every request with an empty stub
 page), so it does not replace the walk-through in step 4.
 
+Comments are not allowed in the code. `npm run lint` fails on any comment in a `.js`, `.mjs` or
+`.css` file (a shebang on line 1 is fine), and `npm run check` fails on an HTML comment in
+`popup.html` or a CSS comment in its `<style>` block. An `eslint-disable` or `stylelint-disable`
+comment does not switch this off; it is a comment too. Use clear names, and put any explanation in
+the docs.
+
 **Performance (optional, not part of `npm test` or CI).** For a change meant to make LearnTube faster,
 or one that might make it slower, measure it:
 
@@ -185,11 +191,24 @@ gh release create v<version> --title "v<version>" --notes "What changed in this 
 The squashed commit takes the pull request's title, so title it the way commits here read
 (`v<version> — what changed`).
 
-Keep `README.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
+Keep `README.md`, `docs/FEATURES.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
 surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the release adds one.
 
 ## Shipped so far
 
+- **v1.2.32** (4 December 2026; merged, not uploaded or tagged) — Keyboard focus is visible on
+  the inbox stars, the row ··· button and its menu items, ★ VIP, Peek's List/Grid switch and the
+  speed control. A row's stars and ··· appear while keyboard focus is in the row, and an opened
+  row is shown at full strength while it has keyboard focus.
+- **v1.2.31** (4 December 2026; merged, not uploaded or tagged) — Subscriptions inbox: an opened
+  row is dimmed once (55%) instead of twice (30%), and a row's ··· menu is opaque and clickable
+  when the rows around it are dimmed.
+- **v1.2.30** (4 December 2026; merged, not uploaded or tagged) — popup accessibility: a visible
+  keyboard focus ring on the ten switches and the ✕ unblock buttons, an accessible name on every
+  switch and on the Speed step menu, and a lighter empty-Blocked hint that passes contrast.
+- **v1.2.29** (4 December 2026; merged, not uploaded or tagged) — removes every comment from the
+  code (the scripts, the stylesheet, the popup, the lint configs and the dev scripts), with no
+  behaviour change; lint now fails on any new comment.
 - **v1.2.13 – v1.2.28** (7–10 October 2026; pushed and tagged `v1.2.28` on 11 October 2026, not yet
   uploaded):
   - **1.2.13** — the popup drops its intro line and the long speed-keys explainer.

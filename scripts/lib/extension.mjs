@@ -1,7 +1,3 @@
-// What the extension is made of, worked out from manifest.json rather than
-// kept as a second list: the manifest, every file it names, and every local
-// file those HTML pages load. check-extension, package and smoke all use this,
-// so "the package" means the same thing in all three.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,12 +17,9 @@ export function readManifest() {
 }
 
 const asList = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
-// An icon entry is either one path or a { "16": path, ... } map.
 const iconPaths = (v) => (v && typeof v === "object" ? Object.values(v) : asList(v));
 const clean = (p) => String(p).replace(/^\//, "").split(/[?#]/)[0];
 
-// Every file path manifest.json names, as { file, from } so a missing one can
-// be reported against the key that asked for it.
 export function manifestRefs(manifest) {
   const refs = [];
   const add = (from, value) => {
@@ -54,8 +47,6 @@ export function manifestRefs(manifest) {
   add("devtools_page", manifest.devtools_page);
   for (const [k, v] of Object.entries(manifest.chrome_url_overrides || {})) add(`chrome_url_overrides.${k}`, v);
   asList(manifest.web_accessible_resources).forEach((war, i) => {
-    // Glob entries name no single file; the files they match must be listed
-    // somewhere else in the manifest to ship.
     add(
       `web_accessible_resources[${i}]`,
       asList(war && war.resources).filter((r) => !/[*?]/.test(r))
@@ -67,16 +58,12 @@ export function manifestRefs(manifest) {
   return refs;
 }
 
-// The HTML pages the manifest opens (the popup today).
 export function htmlPages(manifest) {
   return [...new Set(manifestRefs(manifest).map((r) => r.file).filter((f) => /\.html?$/i.test(f)))];
 }
 
 const isRemote = (url) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(url);
 
-// What an HTML page loads: [{ tag, attr, url, line, remote }]. A small scanner,
-// enough for hand-written extension pages; <style> blocks and comments are
-// blanked first so CSS and commented-out markup can't be read as tags.
 export function htmlRefs(html) {
   const blank = (s) => s.replace(/[^\n]/g, " ");
   const text = html
@@ -103,7 +90,6 @@ export function htmlRefs(html) {
   return refs;
 }
 
-// The shipped set: sorted, unique, repo-relative POSIX paths.
 export function shippedFiles(manifest = readManifest()) {
   const files = new Set(["manifest.json"]);
   for (const { file } of manifestRefs(manifest)) files.add(file);
@@ -125,8 +111,6 @@ function walk(rel) {
   );
 }
 
-// Copy the shipped set into `dir`, keeping relative paths. Throws on a file
-// that isn't there, which is exactly the package Chrome would refuse to load.
 export function stage(dir, manifest = readManifest()) {
   const files = shippedFiles(manifest);
   for (const rel of files) {
