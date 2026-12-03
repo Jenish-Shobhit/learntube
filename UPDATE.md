@@ -208,6 +208,11 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.40** (4 December 2026; merged, not uploaded or tagged) — Subscriptions no longer does about
+  five times the style work each time more rows load. v1.2.32's rules that show a row's stars and
+  ··· to keyboard users made the browser restyle far more than the new rows on every append (about
+  47 ms per 50 rows instead of 9 ms); they are rewritten so that cost is gone. Keyboard behaviour is
+  the same, and a rated creator's filled stars no longer dim while their row has keyboard focus.
 - **v1.2.39** (4 December 2026; merged, not uploaded or tagged) — Two writes to the same local list
   no longer overwrite each other. A manual tick, a playlist's freshly loaded lectures, a read mark
   or an archived row could be lost when two writes overlapped, in one tab or across tabs. The
