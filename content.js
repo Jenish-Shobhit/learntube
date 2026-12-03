@@ -1948,14 +1948,13 @@ function renderContinue() {
       makeEl("span", { className: "ytr-cont-title", text: lecture.title })
     );
   }
-  main.append(
-    makeEl("span", {
-      className: "ytr-cont-sub",
-      text:
-        lecture.topicName +
-        (lecture.listTitle ? " · " + lecture.listTitle : ""),
-    })
-  );
+  const sub = makeEl("span", { className: "ytr-cont-sub" });
+  sub.append(makeEl("span", { className: "ytr-user-text", text: lecture.topicName }));
+  if (lecture.listTitle) {
+    sub.append(" · ");
+    sub.append(makeEl("span", { className: "ytr-user-text", text: lecture.listTitle }));
+  }
+  main.append(sub);
   row.append(main);
 
   row.append(makeEl("span", { className: "ytr-cont-go", text: "Resume ›" }));
@@ -4607,9 +4606,15 @@ function renderFocusStrip(ctx) {
   const left = makeEl("div", { className: "ytr-fs-left" });
   const back = makeEl("a", {
     className: "ytr-fs-back",
-    text: "‹ Back to " + topicDisplayName(ctx.topic),
+    text: "‹ Back to ",
     attrs: { "data-room-back": "1" },
   });
+  back.append(
+    makeEl("span", {
+      className: "ytr-fs-back-name",
+      text: topicDisplayName(ctx.topic),
+    })
+  );
   back.href = "/";
   left.append(back);
   if (where) {

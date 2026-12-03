@@ -2107,6 +2107,24 @@ html.yt-rework :is(.ytr-pl-row-label, .ytr-pl-input) {
   unicode-bidi: plaintext !important;
 }
 
+html.yt-rework :is(
+  #yt-rework-learning,
+  #yt-rework-focus-strip,
+  #yt-rework-speed-bar,
+  #ytr-subs-header .ytr-subs-title,
+  #ytr-subs-header .ytr-vip-toggle,
+  .ytr-ovf-menu
+) {
+  direction: ltr !important;
+}
+html.yt-rework :is(
+  #yt-rework-learning :is(.ytr-card-name, .ytr-cont-title, .ytr-user-text, .ytr-course-name, .ytr-module-name, .ytr-lec-title, .ytr-input),
+  #yt-rework-focus-strip :is(.ytr-fs-back-name, .ytr-lec-title),
+  .ytr-ovf-item:not(.ytr-ovf-archive)
+) {
+  unicode-bidi: plaintext !important;
+}
+
 html.yt-rework .ytr-pl-panel {
   position: fixed !important;
   z-index: 2900 !important;
