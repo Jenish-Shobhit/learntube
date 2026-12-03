@@ -161,7 +161,7 @@ gh release create v<version> --title "v<version>" --notes "What changed in this 
 The squashed commit takes the pull request's title, so title it the way commits here read
 (`v<version> — what changed`).
 
-Keep `README.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
+Keep `README.md`, `docs/FEATURES.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
 surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the release adds one.
 
 ## Shipped so far
