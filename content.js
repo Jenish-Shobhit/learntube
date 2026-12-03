@@ -5252,19 +5252,26 @@ function refreshSubsStars(browse) {
   browse = browse || subsBrowse();
   if (!browseLive(browse, SUBS_PATH)) return;
   browse.querySelectorAll("[data-ytr-chan]").forEach((row) => {
-    const rating = starsCache[row.getAttribute("data-ytr-chan")] || 0;
+    const chan = row.getAttribute("data-ytr-chan");
+    const rating = starsCache[chan] || 0;
     if (row.getAttribute("data-ytr-star") !== String(rating))
       row.setAttribute("data-ytr-star", String(rating));
     const ctrl = row.querySelector(".ytr-stars");
     if (ctrl) {
-      const name = subsRowChannelName(row);
-      const who = name ? "Rate " + name : "Rate this creator";
-      const label = who + (rating ? ": " + rating + " of 5 stars" : ": not rated");
-      if (ctrl.getAttribute("aria-label") !== label)
-        ctrl.setAttribute("aria-label", label);
+      const described = chan + " " + rating;
+      const describe = ctrl.dataset.ytrDescribed !== described;
+      if (describe) {
+        const name = subsRowChannelName(row);
+        const who = name ? "Rate " + name : "Rate this creator";
+        const label = who + (rating ? ": " + rating + " of 5 stars" : ": not rated");
+        if (ctrl.getAttribute("aria-label") !== label)
+          ctrl.setAttribute("aria-label", label);
+        if (name) ctrl.dataset.ytrDescribed = described;
+      }
       ctrl.querySelectorAll(".ytr-star").forEach((b) => {
         const filled = parseInt(b.dataset.star, 10) <= rating;
         b.classList.toggle("is-filled", filled);
+        if (!describe) return;
         const pressed = filled ? "true" : "false";
         if (b.getAttribute("aria-pressed") !== pressed)
           b.setAttribute("aria-pressed", pressed);
