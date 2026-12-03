@@ -734,6 +734,7 @@ html.yt-rework #yt-rework-learning .ytr-card-top {
   gap: var(--lt-space-2);
 }
 html.yt-rework #yt-rework-learning .ytr-card-name {
+  all: unset;
   flex: 1;
   min-width: 0;
   font-size: var(--lt-fs-xl);
@@ -742,6 +743,11 @@ html.yt-rework #yt-rework-learning .ytr-card-name {
   color: var(--lt-text);
   line-height: 1.15;
   overflow-wrap: anywhere;
+  border-radius: var(--lt-radius-ctl);
+}
+html.yt-rework #yt-rework-learning .ytr-card-name:focus-visible {
+  outline: none;
+  box-shadow: var(--lt-focus-ring);
 }
 
 html.yt-rework #yt-rework-learning .ytr-card-ovf {
@@ -855,6 +861,10 @@ html.yt-rework #yt-rework-learning .ytr-add-tile:hover {
   background: var(--lt-surface);
   border-color: var(--lt-track);
   color: var(--lt-text-2);
+}
+html.yt-rework #yt-rework-learning .ytr-add-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--lt-focus-ring);
 }
 html.yt-rework #yt-rework-learning .ytr-add-tile-plus {
   font-size: 22px;
