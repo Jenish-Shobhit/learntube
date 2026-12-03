@@ -199,6 +199,9 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.37** (4 December 2026; merged, not uploaded or tagged) — The focus ring shared by the
+  Library, the course view and the focus strip is now clearly visible: a solid green ring with a
+  gap, instead of a pale halo.
 - **v1.2.36** (4 December 2026; merged, not uploaded or tagged) — Un-ticking a lecture you have not
   watched hands it back to automatic tracking instead of marking it "not done" for good, and a
   temporary server error while loading a playlist's lectures is retried on the next page load
