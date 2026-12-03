@@ -172,6 +172,9 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.34** (4 December 2026; merged, not uploaded or tagged) — Switching the speed feature (or
+  LearnTube) off on a page that is not a video now also forgets the chosen speed, so it no longer
+  comes back on the next video or when the feature is switched on again.
 - **v1.2.33** (4 December 2026; merged, not uploaded or tagged) — The Library works from the
   keyboard: each topic card and the + New topic tile is a tab stop that opens with Enter or Space,
   Escape closes a card's ··· menu, and keyboard focus stays on the same control when the Library
