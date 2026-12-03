@@ -564,12 +564,13 @@ function fitsItem(next, res, kinds) {
 }
 
 const SYNC_LOCK = "learntube-sync";
-const SYNC_LOCK_MAX_MS = 5000;
+const LOCAL_LOCK_PREFIX = "learntube-local-";
+const LOCK_MAX_MS = 5000;
 
-let syncQueue = Promise.resolve();
+const lockQueues = new Map();
 
-function withSyncLock(job, lost) {
-  syncQueue = syncQueue.then(
+function withLock(name, job, lost) {
+  const queue = (lockQueues.get(name) || Promise.resolve()).then(
     () =>
       new Promise((next) => {
         let started = false;
@@ -584,12 +585,12 @@ function withSyncLock(job, lost) {
             const timer = setTimeout(() => {
               release();
               if (lost && !ctxAlive()) lost();
-            }, SYNC_LOCK_MAX_MS);
+            }, LOCK_MAX_MS);
             try {
               job(release);
             } catch (e) {
               release();
-              console.warn("[yt-rework] synced write failed:", e && e.message);
+              console.warn("[yt-rework] " + name + " write failed:", e && e.message);
             }
           });
         };
@@ -598,13 +599,14 @@ function withSyncLock(job, lost) {
         };
         try {
           navigator.locks
-            .request(SYNC_LOCK, { signal: AbortSignal.timeout(SYNC_LOCK_MAX_MS) }, run)
+            .request(name, { signal: AbortSignal.timeout(LOCK_MAX_MS) }, run)
             .catch(fallback);
         } catch (_) {
           fallback();
         }
       })
   );
+  lockQueues.set(name, queue);
 }
 
 const SYNC_FRESH_MS = 100;
@@ -616,7 +618,7 @@ function writeSync(key, fn, done, quiet) {
     if (done) done(false);
   };
   if (!ctxAlive()) return orphanedWrite();
-  withSyncLock((release) => {
+  withLock(SYNC_LOCK, (release) => {
     let tries = 0;
     const attempt = () => {
       if (!ctxAlive()) {
@@ -651,6 +653,34 @@ function writeSync(key, fn, done, quiet) {
     };
     attempt();
   }, orphanedWrite);
+}
+
+function writeLocal(key, change) {
+  if (!ctxAlive()) return;
+  withLock(LOCAL_LOCK_PREFIX + key, (release) => {
+    if (!ctxAlive()) return release();
+    const failed = (why) => {
+      release();
+      console.warn("[yt-rework] " + key + " write failed:", why);
+    };
+    chrome.storage.local.get({ [key]: {} }, (res) => {
+      const readError = chrome.runtime.lastError;
+      if (readError || !res) return failed(readError && readError.message);
+      const map = res[key] || {};
+      let changed;
+      try {
+        changed = change(map);
+      } catch (e) {
+        return failed(e && e.message);
+      }
+      if (!changed) return release();
+      chrome.storage.local.set({ [key]: map }, () => {
+        const writeError = chrome.runtime.lastError;
+        if (writeError) failed(writeError.message);
+        else release();
+      });
+    });
+  });
 }
 
 const MIGRATE_RETRY_MS = 300;
@@ -695,7 +725,7 @@ function migrateLegacy(tries = 0) {
     migrateAgain = false;
     migrateLegacy();
   };
-  withSyncLock((release) => {
+  withLock(SYNC_LOCK, (release) => {
     if (!ctxAlive()) {
       release();
       return finish();
@@ -1104,72 +1134,50 @@ function writePlaylistProgress(listId, freshVideos, title, complete) {
   if (!ctxAlive()) return false;
   if (!mergeProgressRecord(progressCache[listId], freshVideos, title, complete))
     return false;
-  chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
-    const progress = res[PROGRESS_KEY] || {};
+  writeLocal(PROGRESS_KEY, (progress) => {
     const rec = mergeProgressRecord(progress[listId], freshVideos, title, complete);
-    if (!rec) return;
+    if (!rec) return false;
     progress[listId] = rec;
-    chrome.storage.local.set({ [PROGRESS_KEY]: progress }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn(
-          "[yt-rework] progress write failed:",
-          chrome.runtime.lastError
-        );
-      }
-    });
+    return true;
   });
   return true;
 }
 
 function mutateVideoDone(listId, videoId, done) {
-  if (!ctxAlive()) return;
-  chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
-    const progress = res[PROGRESS_KEY] || {};
+  writeLocal(PROGRESS_KEY, (progress) => {
     const rec = progress[listId];
-    if (!rec || !Array.isArray(rec.videos)) return;
+    if (!rec || !Array.isArray(rec.videos)) return false;
     const v = rec.videos.find((x) => x.id === videoId);
-    if (!v) return;
+    if (!v) return false;
     const nextDone = done ? true : v.watched ? false : undefined;
-    if (v.done === nextDone) return;
+    if (v.done === nextDone) return false;
     if (nextDone === undefined) delete v.done;
     else v.done = nextDone;
     rec.updatedAt = Date.now();
-    progress[listId] = rec;
-    chrome.storage.local.set({ [PROGRESS_KEY]: progress }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn(
-          "[yt-rework] done write failed:",
-          chrome.runtime.lastError
-        );
-      }
-    });
+    return true;
   });
 }
 
-function pruneOrphanProgress() {
-  if (!topicsSeeded) return;
-  if (!ctxAlive()) return;
-  if (topicsCache.length === 0) return;
+function orphanListIds(progress) {
   const live = new Set();
   topicsCache.forEach((t) => {
     (Array.isArray(t.playlists) ? t.playlists : []).forEach((pl) => {
       if (pl && pl.id) live.add(pl.id);
     });
   });
-  const orphans = Object.keys(progressCache).filter((id) => !live.has(id));
-  if (orphans.length === 0) return;
-  const pruned = {};
-  Object.keys(progressCache).forEach((id) => {
-    if (live.has(id)) pruned[id] = progressCache[id];
-  });
-  progressCache = pruned;
-  chrome.storage.local.set({ [PROGRESS_KEY]: pruned }, () => {
-    if (chrome.runtime.lastError) {
-      console.warn(
-        "[yt-rework] progress prune failed:",
-        chrome.runtime.lastError
-      );
-    }
+  return Object.keys(progress).filter((id) => !live.has(id));
+}
+
+function pruneOrphanProgress() {
+  if (!topicsSeeded) return;
+  if (!ctxAlive()) return;
+  if (topicsCache.length === 0) return;
+  if (orphanListIds(progressCache).length === 0) return;
+  writeLocal(PROGRESS_KEY, (progress) => {
+    if (topicsCache.length === 0) return false;
+    const orphans = orphanListIds(progress);
+    orphans.forEach((id) => delete progress[id]);
+    return orphans.length > 0;
   });
 }
 
@@ -1541,25 +1549,16 @@ function absorbPlaylistHtml(listId, html, deferrals) {
 }
 
 function markHydrateFailed(listId) {
-  if (!ctxAlive()) return;
-  chrome.storage.local.get({ [PROGRESS_KEY]: {} }, (res) => {
-    const progress = res[PROGRESS_KEY] || {};
+  writeLocal(PROGRESS_KEY, (progress) => {
     const prev = progress[listId] || {};
-    if (Array.isArray(prev.videos) && prev.videos.length > 0) return;
+    if (Array.isArray(prev.videos) && prev.videos.length > 0) return false;
     progress[listId] = {
       updatedAt: Date.now(),
       title: prev.title || "",
       videos: [],
       hydrateFailed: Date.now(),
     };
-    chrome.storage.local.set({ [PROGRESS_KEY]: progress }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn(
-          "[yt-rework] hydrate marker write failed:",
-          chrome.runtime.lastError
-        );
-      }
-    });
+    return true;
   });
 }
 
@@ -4009,23 +4008,15 @@ function markCurrentWatchRead() {
   const vid = currentWatchVideoId();
   if (!vid || readCache[vid]) return;
   readCache[vid] = Date.now();
-  chrome.storage.local.get({ [READ_KEY]: {} }, (res) => {
-    const read = res[READ_KEY] || {};
-    if (read[vid]) return;
+  writeLocal(READ_KEY, (read) => {
+    if (read[vid]) return false;
     read[vid] = Date.now();
     const ids = Object.keys(read);
     if (ids.length > READ_CAP) {
       ids.sort((a, b) => read[a] - read[b]);
       for (let i = 0; i < ids.length - READ_CAP; i++) delete read[ids[i]];
     }
-    chrome.storage.local.set({ [READ_KEY]: read }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn(
-          "[yt-rework] read write failed:",
-          chrome.runtime.lastError
-        );
-      }
-    });
+    return true;
   });
 }
 
@@ -4853,27 +4844,13 @@ const ARCHIVED_KEY = "archived";
 
 let archivedCache = {};
 
-function mutateArchived(fn) {
-  if (!ctxAlive()) return;
-  chrome.storage.local.get({ [ARCHIVED_KEY]: {} }, (res) => {
-    const archived = res[ARCHIVED_KEY] || {};
-    fn(archived);
-    chrome.storage.local.set({ [ARCHIVED_KEY]: archived }, () => {
-      if (chrome.runtime.lastError) {
-        console.warn(
-          "[yt-rework] archived write failed:",
-          chrome.runtime.lastError
-        );
-      }
-    });
-  });
-}
-
 function archiveVideo(videoId) {
   if (!videoId || archivedCache[videoId]) return;
   archivedCache[videoId] = Date.now();
-  mutateArchived((archived) => {
-    if (!archived[videoId]) archived[videoId] = Date.now();
+  writeLocal(ARCHIVED_KEY, (archived) => {
+    if (archived[videoId]) return false;
+    archived[videoId] = Date.now();
+    return true;
   });
   refreshSubsArchived();
 }
