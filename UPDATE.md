@@ -172,6 +172,10 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.36** (4 December 2026; merged, not uploaded or tagged) — Un-ticking a lecture you have not
+  watched hands it back to automatic tracking instead of marking it "not done" for good, and a
+  temporary server error while loading a playlist's lectures is retried on the next page load
+  instead of being skipped for 7 days.
 - **v1.2.35** (4 December 2026; merged, not uploaded or tagged) — Popup: the Blocked list keeps
   keyboard focus when a synced change arrives and moves it to the next row after an unblock, and
   channels with non-Latin handles are listed by their readable name instead of a percent-encoded
