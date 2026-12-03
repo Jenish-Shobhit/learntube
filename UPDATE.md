@@ -20,6 +20,30 @@ npm test    # lint, manifest/permission/package checks, then a smoke test in a r
 `npm test` never opens the real YouTube (the smoke test answers every request with an empty stub
 page), so it does not replace the walk-through in step 4.
 
+**Performance (optional, not part of `npm test` or CI).** For a change meant to make LearnTube faster,
+or one that might make it slower, measure it:
+
+```sh
+npm run bench                     # the working tree, next to the same pages with no extension
+npm run bench -- --compare main   # main (baseline) vs your working tree, A/B interleaved
+npm run bench -- --help           # runs, CPU throttle, scenarios, …
+```
+
+It loads the packaged extension into the test Chromium on generated pages shaped like YouTube's
+Subscriptions feed (300 rows), Home (where the Library mounts), a watch page in a tracked course, and a
+100-row playlist, with a seeded user (topics, stars, blocked creators, read rows), then appends rows the
+way infinite scroll does. Per page it reports: how long until LearnTube **settles** (from navigation to
+its last script or the last style/layout pass it caused), the **extension's script time** (CPU-profile
+samples from its own files), **style + layout** time, the same per appended batch, and chrome.storage
+calls. Every number is a median with its interquartile range over many fresh-tab runs; `--compare` says
+for each whether the difference is beyond the run-to-run noise. A full run takes about 15–20 minutes;
+close heavy apps first and compare like with like (same machine, same `--throttle`). The table prints to
+the terminal and the raw data lands in `dist/bench/`.
+
+The pages only imitate YouTube's structure (no YouTube script runs; requests never leave the machine).
+Use the numbers to see relative cost and regressions between versions, not as what users see on the
+real site.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
