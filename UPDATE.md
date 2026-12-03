@@ -172,6 +172,10 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.35** (4 December 2026; merged, not uploaded or tagged) — Popup: the Blocked list keeps
+  keyboard focus when a synced change arrives and moves it to the next row after an unblock, and
+  channels with non-Latin handles are listed by their readable name instead of a percent-encoded
+  key.
 - **v1.2.34** (4 December 2026; merged, not uploaded or tagged) — Switching the speed feature (or
   LearnTube) off on a page that is not a video now also forgets the chosen speed, so it no longer
   comes back on the next video or when the feature is switched on again.
