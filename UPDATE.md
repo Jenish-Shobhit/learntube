@@ -43,8 +43,11 @@ its last script or the last style/layout pass it caused), the **extension's scri
 samples from its own files), **style + layout** time, the same per appended batch, and chrome.storage
 calls. Every number is a median with its interquartile range over many fresh-tab runs; `--compare` says
 for each whether the difference is beyond the run-to-run noise. A full run takes about 15–20 minutes;
-close heavy apps first and compare like with like (same machine, same `--throttle`). The table prints to
-the terminal and the raw data lands in `dist/bench/`.
+close heavy apps first. The table prints to the terminal and the raw data lands in `dist/bench/`.
+
+Never compare numbers from two separate runs: the same code measured twice can differ by several
+percent when the machine is busier. Only a `--compare` run, which alternates the two versions, tells
+you whether a change made a difference.
 
 The pages only imitate YouTube's structure (no YouTube script runs; requests never leave the machine).
 Use the numbers to see relative cost and regressions between versions, not as what users see on the
