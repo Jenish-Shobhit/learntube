@@ -147,6 +147,7 @@ let dragState = null;
 let justDragged = false;
 
 let addTileOpen = false;
+let creatingTopic = false;
 
 let currentTopicId = null;
 
@@ -225,7 +226,7 @@ function followInApp(e, link) {
     (age < SPA_HOP_STALE_MS && spaHop.href === url.href)
   ) {
     e.preventDefault();
-    return;
+    return false;
   }
   const previous = spaHop;
   const hop = { href: url.href, at: Date.now(), started: false };
@@ -238,12 +239,13 @@ function followInApp(e, link) {
   );
   if (!acked) {
     spaHop = previous;
-    return;
+    return true;
   }
   e.preventDefault();
   setTimeout(() => {
     if (!hop.started) location.assign(url.href);
   }, SPA_NAV_GRACE_MS);
+  return true;
 }
 
 const LEGACY_FIELD = {
@@ -2410,12 +2412,15 @@ function handleAction(action, el) {
       showErr(el, "Enter a name");
       return;
     }
+    if (creatingTopic) return;
+    creatingTopic = true;
     addTileOpen = false;
     mutateTopics(
       (s) => {
         s.topics.push({ id: newTopicId(), name, playlists: [] });
       },
       (ok) => {
+        creatingTopic = false;
         if (!ok) addTileOpen = true;
         else if (input) input.value = "";
       }
@@ -3754,15 +3759,20 @@ function buildPlaylistPanel(listId) {
   form.appendChild(input);
   form.appendChild(ok);
 
+  let creating = false;
   const confirmNew = (ev) => {
     if (ev) {
       ev.preventDefault();
       ev.stopPropagation();
     }
-    if (orphaned()) return;
+    if (orphaned() || creating) return;
     const fromKeyboard = !!ev && (ev.type === "keydown" || ev.detail === 0);
-    createTopicWithPlaylist(input.value, listId, (ok) => {
-      if (ok) afterPlaylistAdded(fromKeyboard);
+    creating = true;
+    ok.disabled = true;
+    createTopicWithPlaylist(input.value, listId, (wrote) => {
+      creating = false;
+      ok.disabled = false;
+      if (wrote) afterPlaylistAdded(fromKeyboard);
       else rebuildPlaylistPanel();
     });
   };
@@ -4672,7 +4682,9 @@ function onRoomClick(e) {
 
   const link = t.closest("a[href]");
   if (link) {
+    const navigates = followInApp(e, link) !== false;
     if (
+      navigates &&
       link.hasAttribute("data-room-back") &&
       isSameTabActivation(e, link) &&
       togglesCache.replaceHome !== false
@@ -4680,7 +4692,6 @@ function onRoomClick(e) {
       const strip = document.getElementById(FOCUS_STRIP_ID);
       armOpenCourseHint(strip && strip.dataset.topicId);
     }
-    followInApp(e, link);
     return;
   }
 

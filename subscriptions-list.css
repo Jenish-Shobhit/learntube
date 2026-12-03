@@ -442,7 +442,7 @@ html.yt-rework {
   --lt-danger: #e0352b;
   --lt-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.07);
   --lt-lift: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --lt-focus-ring: 0 0 0 4px var(--lt-accent-soft);
+  --lt-focus-ring: 0 0 0 2px var(--lt-surface), 0 0 0 4px var(--lt-accent-strong);
 
   --lt-font: -apple-system, "SF Pro Display", "SF Pro Text",
     BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
@@ -2239,6 +2239,10 @@ html.yt-rework .ytr-pl-ok {
 }
 html.yt-rework .ytr-pl-ok:hover {
   opacity: 0.86 !important;
+}
+html.yt-rework .ytr-pl-ok:disabled {
+  opacity: 0.5 !important;
+  cursor: default !important;
 }
 
 html.yt-rework .ytr-pl-toast {
