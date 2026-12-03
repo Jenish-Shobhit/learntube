@@ -172,6 +172,10 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.32** (4 December 2026; merged, not uploaded or tagged) — Keyboard focus is visible on
+  the inbox stars, the row ··· button and its menu items, ★ VIP, Peek's List/Grid switch and the
+  speed control. A row's stars and ··· appear while keyboard focus is in the row, and an opened
+  row is shown at full strength while it has keyboard focus.
 - **v1.2.31** (4 December 2026; merged, not uploaded or tagged) — Subscriptions inbox: an opened
   row is dimmed once (55%) instead of twice (30%), and a row's ··· menu is opaque and clickable
   when the rows around it are dimmed.
