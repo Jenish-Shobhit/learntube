@@ -1,10 +1,3 @@
-// Settings panel. It only reads/writes chrome.storage.sync; content.js reacts.
-// v1.2.22: one sync item per kind — `settings` (the switches, master, speed),
-// `topics`, `stars`, `blocked` — each read-modify-written on its own, so no write
-// clobbers another kind and a full one can't block the rest. `settings` also
-// keeps a MIRROR of the other three for builds older than v1.2.22 (content.js
-// §v1.2.22 has the whole story). The keys, the mirror rules and the failure
-// wording below are duplicated in content.js — keep them in sync.
 const SETTINGS_KEY = "settings";
 const BLOCKED_KEY = "blocked";
 const SYNC_KEYS = [SETTINGS_KEY, "topics", "stars", BLOCKED_KEY];
@@ -13,9 +6,6 @@ const LEGACY_FIELD = { topics: "topics", stars: "stars", blocked: "blockedCreato
 const MIRROR_TAG = "mirrorTag";
 const MIRROR_FROM = "mirrorFrom";
 const MIRROR_BUDGET = 7000;
-// The nine switches. The six hides + showFeed ON, startOnSubscriptions OFF,
-// speedButtons ON — an absent field reads as its default, so this equals
-// LearnTube 1.0 exactly (plus the feed button and speed control).
 const DEFAULT_TOGGLES = {
   hideShorts: true,
   hideWatchSuggestions: true,
@@ -23,13 +13,10 @@ const DEFAULT_TOGGLES = {
   hideEndCards: true,
   simplifyMasthead: true,
   replaceHome: true,
-  showFeed: true, // the Library's "Show feed" (Peek) button — off = no button at all
+  showFeed: true,
   startOnSubscriptions: false,
-  speedButtons: true, // Patch 2: the "−  1.00×  +" control on every watch page
+  speedButtons: true,
 };
-// Patch 2: how much one press of − / + moves the speed. A NUMBER, so it rides
-// settings.speedStep directly (like peekView), not settings.toggles. Anything
-// off this list reads as the default. Kept in sync with content.js.
 const SPEED_STEPS = [0.25, 0.5, 1];
 const DEFAULT_SPEED_STEP = 0.25;
 
@@ -38,17 +25,9 @@ function readSpeedStep(settings) {
   return SPEED_STEPS.indexOf(n) >= 0 ? n : DEFAULT_SPEED_STEP;
 }
 
-// Patch 3: the two speed hotkeys. Plain settings fields holding one e.key each
-// (the key FACE, so the box below can show back exactly what was pressed).
-// Kept in sync with content.js.
 const DEFAULT_SPEED_KEY_DOWN = "[";
 const DEFAULT_SPEED_KEY_UP = "]";
 
-// May this key face be a shortcut at all? Asked before a binding is WRITTEN and
-// again when one is READ, so a value the UI would refuse can't slip in by hand-
-// editing storage. Tab and Enter would cost the watch page something with no way
-// back from inside it (focus navigation; every keyboard activation of a link or
-// button), and F1-F24 belong to the browser. Kept in sync with content.js.
 function isBindableKey(key) {
   if (typeof key !== "string" || key.length < 1 || key.length > 20) return false;
   if (key === "Tab" || key === "Enter") return false;
@@ -60,16 +39,10 @@ function readSpeedKey(settings, field, fallback) {
   return isBindableKey(k) ? k : fallback;
 }
 
-// What to print on the cap. A space would be an invisible label, so it gets a
-// name; everything else is shown as the layout produced it.
 function keyFace(key) {
   return key === " " ? "Space" : key;
 }
 
-// Which modifier states let a press count as a key the user meant. Meta never
-// does; ctrl / alt never do EXCEPT as AltGr, which is not a modifier but part of
-// the character (AltGr sets altKey everywhere, and ctrlKey too on Windows).
-// Duplicated in content.js — keep the two in sync.
 function speedKeyModifiersOk(e) {
   if (e.metaKey) return false;
   const altGraph =
@@ -83,12 +56,10 @@ const toggleInputs = Array.prototype.slice.call(
   document.querySelectorAll("input[data-toggle]")
 );
 const speedStepSelect = document.getElementById("speed-step");
-// [element, settings field, default] for each capture box.
 const speedKeyCaps = [
   [document.getElementById("speed-key-down"), "speedKeyDown", DEFAULT_SPEED_KEY_DOWN],
   [document.getElementById("speed-key-up"), "speedKeyUp", DEFAULT_SPEED_KEY_UP],
 ];
-// The box currently listening for a key, if any (only ever one).
 let capturingCap = null;
 const blockedList = document.getElementById("blocked-list");
 const blockedEmpty = document.getElementById("blocked-empty");
@@ -99,8 +70,6 @@ function hasOwn(obj, key) {
   return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-// A kind's stored value: its own key once that exists, else its v1.2.21 field
-// inside `settings`, else empty.
 function syncValue(res, key) {
   const s = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : {};
   const v = res[key] !== undefined ? res[key] : s[LEGACY_FIELD[key]];
@@ -121,7 +90,6 @@ function canonJSON(value) {
   );
 }
 
-// Chrome's exact byte count for an item (content.js has the reasons).
 function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
@@ -172,7 +140,7 @@ function jsonBytes(v) {
 
 function fingerprint(value) {
   const str = canonJSON(value);
-  let h = 0x811c9dc5; // FNV-1a
+  let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
@@ -197,9 +165,6 @@ function isEmptyKind(v) {
   return Array.isArray(v) ? v.length === 0 : !v || Object.keys(v).length === 0;
 }
 
-// The mirror rebuilt from the three kinds — content.js withMirror, verbatim in
-// effect: topics without their saved `videos`, every non-empty kind that fits
-// MIRROR_BUDGET (stars and blocks dropped first), and the fingerprint.
 function withMirror(settings, kinds) {
   const base = Object.assign({}, settings);
   Object.keys(LEGACY_FIELD).forEach((k) => delete base[LEGACY_FIELD[k]]);
@@ -225,12 +190,6 @@ function withMirror(settings, kinds) {
   }
 }
 
-// The items one write sets — content.js restItems, cut down to what the popup
-// writes: `settings`, or the blocklist (its key + the mirror). With our own
-// mirror, the mirror is rebuilt from the keys (withMirror); a foreign one (a
-// v1.2.21 device's edit, the pre-update data) holds content only content.js
-// folds, so it is kept as read with just the blocklist's field following the
-// write. Either way the write records which `settings` it read (MIRROR_FROM).
 function writeItems(res, key, mutate) {
   const s0 = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : null;
   const foreign = mirrorIsForeign(s0);
@@ -246,12 +205,10 @@ function writeItems(res, key, mutate) {
     let value = Object.assign({}, plain);
     if (res[key] !== undefined && foreign && leg && typeof leg === "object")
       Object.keys(leg).forEach((k) => {
-        if (!hasOwn(value, k) || leg[k] > value[k]) value[k] = leg[k]; // newest block wins
+        if (!hasOwn(value, k) || leg[k] > value[k]) value[k] = leg[k];
       });
     mutate(value);
     if (syncBytes(key, value) > ITEM_CAP) {
-      // the fold doesn't fit yet: the change goes to the key as stored (content.js
-      // folds the rest once there is room)
       value = plain;
       mutate(value);
       stuck = true;
@@ -267,7 +224,7 @@ function writeItems(res, key, mutate) {
       let f = items[key];
       if (stuck) {
         f = Object.assign({}, next[field] && typeof next[field] === "object" ? next[field] : {});
-        mutate(f); // the unblock follows into the foreign field, so a later fold can't undo it
+        mutate(f);
       }
       if (isEmptyKind(f)) delete next[field];
       else next[field] = f;
@@ -280,13 +237,6 @@ function writeItems(res, key, mutate) {
     });
   }
   next[MIRROR_FROM] = fingerprint(s0);
-  // A foreign `settings` can sit right at the cap (a v1.2.21 device filled it).
-  // A write that fits must not be refused for the mirror's sake: drop mirror
-  // fields the keys already hold — blocks, stars, then MIRROR_FROM, the topics
-  // LAST (a v1.2.21 device without settings.topics prunes its progress) — and
-  // if that's still not enough, an unblock leaves `settings` alone. A switch's
-  // write IS `settings`, so it goes out regardless and a refusal is shown, never
-  // swallowed. (Same as content.js.)
   const kinds = {
     topics: syncValue(res, "topics"),
     stars: syncValue(res, "stars"),
@@ -304,8 +254,6 @@ function writeItems(res, key, mutate) {
 
 const ITEM_CAP = 8192;
 
-// Does a kind's key already hold everything its mirror field has? (content.js:
-// foldLegacy(...) === null.)
 function holds(key, own, field) {
   const has = (list, x) => Array.isArray(list) && list.some((y) => y && y.id === x.id);
   if (key === "topics")
@@ -326,13 +274,6 @@ function holds(key, own, field) {
   );
 }
 
-// Chrome's own words, measured: "Resource::kQuotaBytesPerItem quota exceeded"
-// (the 8 KB item cap) and "This request exceeds the
-// MAX_WRITE_OPERATIONS_PER_MINUTE quota." (the rate limit; also per hour).
-// The popup only writes `settings` and the blocklist. An unblock only shrinks
-// its item, and LearnTube keeps `settings` well under the cap — unless a device
-// still on v1.2.21 filled the mirror, which an open YouTube tab folds and trims
-// on its own. Hence the advice.
 function syncFailureText(err) {
   const m = String((err && err.message) || "");
   if (/WRITE_OPERATIONS/i.test(m))
@@ -347,19 +288,12 @@ function showSyncError(text) {
   syncError.hidden = !text;
 }
 
-// Read-modify-write ONE kind (never clobbers another). `mutate` edits its
-// current value in place (settings: the whole object). Before v1.2.22 a refused
-// write vanished without a word and the switch just stayed flipped; now the
-// line at the top says why and every control is repainted from what storage
-// actually holds. (The YouTube tabs queue their writes on a Web Lock; this page
-// has another origin and can't join it — its writes are single, quick ones.)
 function writeSync(key, mutate) {
   chrome.storage.sync.get(SYNC_KEYS, (res) => {
     let items;
     try {
       items = writeItems(res, key, mutate);
     } catch (e) {
-      // nothing written: say so and repaint from storage
       console.warn("[LearnTube] " + key + " write not attempted:", e && e.message);
       showSyncError("LearnTube couldn't save that change. Please try again.");
       render();
@@ -377,7 +311,6 @@ function writeSettings(mutate) {
   writeSync(SETTINGS_KEY, mutate);
 }
 
-// Paint every control from storage.
 function render() {
   chrome.storage.sync.get(SYNC_KEYS, (res) => {
     const s = res[SETTINGS_KEY];
@@ -396,15 +329,12 @@ function renderFrom(settings, blocked) {
   renderBlocked(blocked);
 }
 
-// Paint both caps from settings. A box mid-capture keeps its "press a key…"
-// prompt — a storage write from another surface must not steal the prompt away
-// from a user who is standing on the key.
 function renderSpeedKeys(settings) {
   speedKeyCaps.forEach(([el, field, fallback]) => {
     if (!el || el === capturingCap) return;
     const face = el.querySelector(".keycap-face");
     const key = readSpeedKey(settings, field, fallback);
-    face.textContent = keyFace(key); // key face -> textContent, never innerHTML
+    face.textContent = keyFace(key);
     el.setAttribute(
       "aria-label",
       (field === "speedKeyUp" ? "Speed up" : "Speed down") +
@@ -422,8 +352,6 @@ function startCapture(el) {
   el.querySelector(".keycap-face").textContent = "press a key…";
 }
 
-// Leave capture mode and repaint from storage (so a cancel restores the real
-// key, and a save shows the one just written).
 function stopCapture() {
   const el = capturingCap;
   capturingCap = null;
@@ -433,23 +361,22 @@ function stopCapture() {
   });
 }
 
-// The Blocked list (Phase 3): each key as plain text + a ✕ that unblocks it.
 function renderBlocked(blocked) {
   blockedList.textContent = "";
   const keys = Object.keys(blocked || {});
-  keys.sort((a, b) => (blocked[b] || 0) - (blocked[a] || 0)); // newest first
+  keys.sort((a, b) => (blocked[b] || 0) - (blocked[a] || 0));
   blockedEmpty.style.display = keys.length ? "none" : "";
   keys.forEach((key) => {
     const row = document.createElement("div");
     row.className = "blocked-row";
     const label = document.createElement("span");
     label.className = "blocked-key";
-    label.textContent = key; // channel key -> textContent, never innerHTML
+    label.textContent = key;
     row.appendChild(label);
     const x = document.createElement("button");
     x.className = "blocked-x";
     x.type = "button";
-    x.dataset.unblock = key; // key in dataset only
+    x.dataset.unblock = key;
     x.textContent = "✕";
     x.setAttribute("aria-label", "Unblock " + key);
     row.appendChild(x);
@@ -474,7 +401,6 @@ toggleInputs.forEach((input) => {
   });
 });
 
-// Patch 2: the speed step — a number on the settings object, not a switch.
 speedStepSelect.addEventListener("change", () => {
   const step = Number(speedStepSelect.value);
   writeSettings((s) => {
@@ -482,8 +408,6 @@ speedStepSelect.addEventListener("change", () => {
   });
 });
 
-// Patch 3: the speed hotkeys. Click a box to arm it, then the next real key is
-// the shortcut. Escape cancels, Backspace/Delete puts the default back.
 speedKeyCaps.forEach(([el]) => {
   if (!el) return;
   el.addEventListener("click", () => {
@@ -492,21 +416,14 @@ speedKeyCaps.forEach(([el]) => {
   });
 });
 
-// One document listener, because the armed box owns the whole keyboard while it
-// is armed (including Tab and Enter — otherwise arming a box and pressing Tab
-// would bind nothing and move focus instead).
 document.addEventListener(
   "keydown",
   (e) => {
     if (!capturingCap) return;
     e.preventDefault();
     e.stopPropagation();
-    // Mid-IME composition: the key is "Process", not a face anybody could press
-    // again. Wait it out (parity with content.js, which ignores the same thing).
     if (e.isComposing || e.keyCode === 229) return;
     const key = e.key;
-    // A bare modifier press is the user reaching for a combination — wait for
-    // the key it modifies rather than binding "Shift".
     if (
       key === "Shift" ||
       key === "Control" ||
@@ -515,14 +432,7 @@ document.addEventListener(
       key === "AltGraph"
     )
       return;
-    // Same modifier rule as content.js, AltGr included: on QWERTZ/AZERTY the
-    // bracket keys ARE AltGr presses, and a box that refused them could never
-    // bind the very defaults those keyboards ship with. (Kept in sync there.)
     if (!speedKeyModifiersOk(e)) return;
-    // A key we refuse to bind leaves the box ARMED, exactly like the modifier
-    // refusal — the user just presses another one. Space and YouTube's own
-    // player keys stay bindable: taking one of those over is a deliberate
-    // choice, and suppress-on-fire is the designed behaviour.
     if (key !== "Escape" && key !== "Backspace" && key !== "Delete" && !isBindableKey(key))
       return;
     if (key === "Escape") {
@@ -536,14 +446,8 @@ document.addEventListener(
       field === "speedKeyUp" ? DEFAULT_SPEED_KEY_UP : DEFAULT_SPEED_KEY_DOWN;
     const otherFallback =
       field === "speedKeyUp" ? DEFAULT_SPEED_KEY_DOWN : DEFAULT_SPEED_KEY_UP;
-    // Backspace / Delete put this box's default back; anything else binds the
-    // key that was pressed. Both go through the SAME collision rule below — a
-    // reset that landed on the other box's key would otherwise leave two boxes
-    // holding one key, and content.js would silently let "up" win.
     const next = key === "Backspace" || key === "Delete" ? fallback : key;
     writeSettings((s) => {
-      // Taking the key the OTHER shortcut holds SWAPS them. A swap is the only
-      // outcome that leaves both boxes bound and needs no error message.
       if (readSpeedKey(s, other, otherFallback) === next)
         s[other] = readSpeedKey(s, field, fallback);
       s[field] = next;
@@ -553,14 +457,12 @@ document.addEventListener(
   true
 );
 
-// Clicking anywhere else disarms (the click that armed it is the one exception).
 document.addEventListener("click", (e) => {
   if (!capturingCap) return;
   if (capturingCap.contains(e.target)) return;
   stopCapture();
 });
 
-// Unblock: read-modify-write the blocklist (delete the key).
 blockedList.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-unblock]");
   if (!btn) return;
@@ -570,9 +472,6 @@ blockedList.addEventListener("click", (e) => {
   });
 });
 
-// Keep the popup honest if settings change elsewhere (another tab, content.js).
-// Re-read rather than paint from newValue: the blocklist can live in its own key
-// or (until content.js has moved it) inside `settings`.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && SYNC_KEYS.some((k) => changes[k])) render();
 });

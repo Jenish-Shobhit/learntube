@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Static checks for what Chrome or the Web Store would reject, and for the
-// promises PRIVACY.md and UPDATE.md make. No dependencies:
-//
-//   node scripts/check-extension.mjs
-//
-// Set BASE_SHA to a commit to also compare the version against it (CI does
-// this on pull requests).
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -19,10 +12,6 @@ import {
   shippedFiles,
 } from "./lib/extension.mjs";
 
-// The permission surface PRIVACY.md describes. A wider one can switch the
-// extension off for existing users until they accept a new permission prompt,
-// so widening it has to be deliberate: change this list and the "Permissions"
-// section of PRIVACY.md in the same pull request.
 const ALLOWED_PERMISSIONS = ["storage"];
 const ALLOWED_HOSTS = ["https://www.youtube.com/*"];
 
@@ -39,7 +28,6 @@ function report(list, level, message, file, line) {
 const fail = (message, file, line) => report(errors, "error", message, file, line);
 const warn = (message, file, line) => report(warnings, "warning", message, file, line);
 
-// ---- manifest.json ---------------------------------------------------------
 let manifest = null;
 try {
   manifest = JSON.parse(readText("manifest.json"));
@@ -48,8 +36,6 @@ try {
 }
 
 function parseVersion(v) {
-  // Chrome: one to four dot-separated integers, each 0-65535, no leading
-  // zeros, not all zero.
   if (typeof v !== "string" || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){0,3}$/.test(v)) return null;
   const parts = v.split(".").map(Number);
   if (parts.some((n) => n > 65535) || parts.every((n) => n === 0)) return null;
@@ -87,7 +73,6 @@ if (manifest) {
     );
   }
 
-  // Permission surface.
   const privacy = exists("PRIVACY.md") ? readText("PRIVACY.md") : "";
   const how =
     "If this is intended, add it to the allow-list at the top of scripts/check-extension.mjs and explain it under \"Permissions\" in PRIVACY.md in the same pull request.";
@@ -111,13 +96,10 @@ if (manifest) {
     }
   }
 
-  // Every file the manifest names has to exist; Chrome refuses the whole
-  // package otherwise.
   for (const { file, from } of manifestRefs(manifest)) {
     if (!exists(file)) fail(`manifest ${from} names "${file}", which does not exist`, "manifest.json");
   }
 
-  // Icons: real PNGs of the size their key claims.
   const iconMaps = [
     ["icons", manifest.icons],
     ["action.default_icon", manifest.action && manifest.action.default_icon],
@@ -125,7 +107,7 @@ if (manifest) {
   for (const [from, map] of iconMaps) {
     if (!map || typeof map !== "object") continue;
     for (const [size, file] of Object.entries(map)) {
-      if (!exists(file)) continue; // already reported above
+      if (!exists(file)) continue;
       const buf = readFileSync(path.join(ROOT, file));
       const isPng =
         buf.length >= 24 &&
@@ -143,10 +125,6 @@ if (manifest) {
     }
   }
 
-  // ---- extension pages -----------------------------------------------------
-  // Manifest V3's content security policy blocks inline scripts, inline event
-  // handlers and remote code. Chrome doesn't refuse the package for them; the
-  // page just silently does nothing, so catch them here.
   for (const page of htmlPages(manifest)) {
     if (!exists(page)) continue;
     const html = readText(page);
@@ -190,9 +168,6 @@ if (manifest) {
     }
   }
 
-  // ---- UPDATE.md's zip command still builds a complete package -------------
-  // A release is zipped by hand from the command in UPDATE.md step 3. A file
-  // the manifest gained but that command didn't is a package Chrome refuses.
   if (exists("UPDATE.md")) {
     const zipLine = /^zip\s+-\S+\s+\S*<version>\S*\.zip\s+(.+)$/m.exec(readText("UPDATE.md"));
     if (!zipLine) {
@@ -212,7 +187,6 @@ if (manifest) {
     }
   }
 
-  // ---- version against the base branch (pull requests) ---------------------
   const base = process.env.BASE_SHA;
   if (base && parseVersion(manifest.version)) {
     const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -240,7 +214,6 @@ if (manifest) {
   }
 }
 
-// ---- report ----------------------------------------------------------------
 const show = ({ message, file, line }) => `  ${file ? `${file}${line ? `:${line}` : ""}: ` : ""}${message}`;
 if (!inActions) {
   for (const w of warnings) console.log(`warning${show(w)}`);
