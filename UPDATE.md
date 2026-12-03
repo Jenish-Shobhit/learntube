@@ -172,6 +172,11 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.33** (4 December 2026; merged, not uploaded or tagged) — The Library works from the
+  keyboard: each topic card and the + New topic tile is a tab stop that opens with Enter or Space,
+  Escape closes a card's ··· menu, and keyboard focus stays on the same control when the Library
+  re-renders. Enter or Escape pressed to finish an input-method conversion no longer submits or
+  closes the New topic box.
 - **v1.2.32** (4 December 2026; merged, not uploaded or tagged) — Keyboard focus is visible on
   the inbox stars, the row ··· button and its menu items, ★ VIP, Peek's List/Grid switch and the
   speed control. A row's stars and ··· appear while keyboard focus is in the row, and an opened
