@@ -191,6 +191,37 @@ async function run() {
   } catch (e) {
     problem(`popup master switch round trip: ${e.message.split("\n")[0]}`);
   }
+  try {
+    await popup.reload();
+    await popup.waitForFunction((sel) => document.querySelector(sel)?.checked === true, MASTER_TOGGLE);
+    const cdp = await context.newCDPSession(popup);
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    const controlRoles = ["checkbox", "combobox", "button"];
+    const controls = nodes.filter((n) => !n.ignored && controlRoles.includes(n.role?.value));
+    const unnamed = controls.filter((n) => !(n.name?.value || "").trim());
+    for (const role of controlRoles) {
+      const count = unnamed.filter((n) => n.role.value === role).length;
+      if (count) problem(`popup: ${count} ${role}(s) have no accessible name`);
+    }
+    if (!unnamed.length) ok(`popup: all ${controls.length} checkboxes, menus and buttons have an accessible name`);
+
+    await popup.keyboard.press("Tab");
+    const ring = await popup.evaluate(() => {
+      const track = document.activeElement?.nextElementSibling;
+      const style = track && document.defaultView.getComputedStyle(track);
+      return {
+        onFirstSwitch: document.activeElement?.matches("input[type=checkbox]") ?? false,
+        outlineStyle: style?.outlineStyle,
+        outlineWidth: parseFloat(style?.outlineWidth),
+      };
+    });
+    if (!ring.onFirstSwitch) problem("popup: Tab did not land on the first switch");
+    else if (ring.outlineStyle === "none" || !(ring.outlineWidth > 0))
+      problem(`popup: keyboard focus on the first switch draws no ring (outline ${ring.outlineStyle} ${ring.outlineWidth}px)`);
+    else ok("popup: keyboard focus on a switch draws a visible ring on its track");
+  } catch (e) {
+    problem(`popup accessibility check: ${e.message.split("\n")[0]}`);
+  }
   await popup.close();
 
   // 4. Every kind of page starts without an uncaught error.

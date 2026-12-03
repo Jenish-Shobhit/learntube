@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -53,7 +53,7 @@
   .hint {
     font-size: 10.5px;
     line-height: 1.4;
-    color: #777;
+    color: #888;
     margin: 10px 0 0;
   }
   .label { font-size: 12.5px; font-weight: 500; }
@@ -71,6 +71,7 @@
     background: #fff; border-radius: 50%;
     transition: transform 0.18s ease;
   }
+  .switch input:focus-visible + .track { outline: 2px solid #30d158; outline-offset: 2px; }
   input:checked + .track { background: #30d158; }
   input:checked + .track::before { transform: translateX(18px); }
   /* Patch 2: the one non-switch setting — the speed step. Sized to sit on the
@@ -161,6 +162,7 @@
     border-radius: 4px;
     flex: 0 0 auto;
   }
+  .blocked-x:focus-visible { outline: 2px solid #30d158; outline-offset: 1px; }
   .blocked-x:hover { color: #ff6961; background: #241819; }
   /* v1.2.22: why a change didn't save (sync storage full / rate-limited). One
      calm line above the panels; hidden until a write is refused. */
@@ -182,52 +184,52 @@
   <p class="sync-error" id="sync-error" role="status" hidden></p>
   <div class="panel">
     <div class="row master">
-      <span class="label">Master switch</span>
+      <span class="label" id="name-master">Master switch</span>
       <label class="switch">
-        <input type="checkbox" id="master-toggle" />
+        <input type="checkbox" id="master-toggle" aria-labelledby="name-master" />
         <span class="track"></span>
       </label>
     </div>
     <div class="section-title">While LearnTube is on</div>
     <div class="row">
-      <span class="label">Hide Shorts</span>
-      <label class="switch"><input type="checkbox" data-toggle="hideShorts" /><span class="track"></span></label>
+      <span class="label" id="name-hideShorts">Hide Shorts</span>
+      <label class="switch"><input type="checkbox" data-toggle="hideShorts" aria-labelledby="name-hideShorts" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Hide watch suggestions</span>
-      <label class="switch"><input type="checkbox" data-toggle="hideWatchSuggestions" /><span class="track"></span></label>
+      <span class="label" id="name-hideWatchSuggestions">Hide watch suggestions</span>
+      <label class="switch"><input type="checkbox" data-toggle="hideWatchSuggestions" aria-labelledby="name-hideWatchSuggestions" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Hide comments</span>
-      <label class="switch"><input type="checkbox" data-toggle="hideComments" /><span class="track"></span></label>
+      <span class="label" id="name-hideComments">Hide comments</span>
+      <label class="switch"><input type="checkbox" data-toggle="hideComments" aria-labelledby="name-hideComments" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Hide end screens &amp; cards</span>
-      <label class="switch"><input type="checkbox" data-toggle="hideEndCards" /><span class="track"></span></label>
+      <span class="label" id="name-hideEndCards">Hide end screens &amp; cards</span>
+      <label class="switch"><input type="checkbox" data-toggle="hideEndCards" aria-labelledby="name-hideEndCards" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Simplify the top bar</span>
-      <label class="switch"><input type="checkbox" data-toggle="simplifyMasthead" /><span class="track"></span></label>
+      <span class="label" id="name-simplifyMasthead">Simplify the top bar</span>
+      <label class="switch"><input type="checkbox" data-toggle="simplifyMasthead" aria-labelledby="name-simplifyMasthead" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Replace Home with your Library</span>
-      <label class="switch"><input type="checkbox" data-toggle="replaceHome" /><span class="track"></span></label>
+      <span class="label" id="name-replaceHome">Replace Home with your Library</span>
+      <label class="switch"><input type="checkbox" data-toggle="replaceHome" aria-labelledby="name-replaceHome" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Show feed button</span>
-      <label class="switch"><input type="checkbox" data-toggle="showFeed" /><span class="track"></span></label>
+      <span class="label" id="name-showFeed">Show feed button</span>
+      <label class="switch"><input type="checkbox" data-toggle="showFeed" aria-labelledby="name-showFeed" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Start on Subscriptions</span>
-      <label class="switch"><input type="checkbox" data-toggle="startOnSubscriptions" /><span class="track"></span></label>
+      <span class="label" id="name-startOnSubscriptions">Start on Subscriptions</span>
+      <label class="switch"><input type="checkbox" data-toggle="startOnSubscriptions" aria-labelledby="name-startOnSubscriptions" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Speed buttons on videos</span>
-      <label class="switch"><input type="checkbox" data-toggle="speedButtons" /><span class="track"></span></label>
+      <span class="label" id="name-speedButtons">Speed buttons on videos</span>
+      <label class="switch"><input type="checkbox" data-toggle="speedButtons" aria-labelledby="name-speedButtons" /><span class="track"></span></label>
     </div>
     <div class="row">
-      <span class="label">Speed step</span>
-      <select class="select" id="speed-step">
+      <span class="label" id="name-speed-step">Speed step</span>
+      <select class="select" id="speed-step" aria-labelledby="name-speed-step">
         <option value="0.25">0.25×</option>
         <option value="0.5">0.5×</option>
         <option value="1">1×</option>
