@@ -196,6 +196,40 @@ async function run() {
   } catch (e) {
     problem(`popup accessibility check: ${e.message.split("\n")[0]}`);
   }
+  try {
+    const devanagari = "@%e0%a4%a8%e0%a4%ae%e0%a4%b8%e0%a5%8d%e0%a4%a4%e0%a5%87";
+    const seeded = { "@first": 3, [devanagari]: 2, "@last": 1 };
+    const unblockButton = (key) => popup.locator(`button[data-unblock="${key}"]`);
+    const activeKey = () => popup.evaluate(() => document.activeElement?.dataset?.unblock ?? null);
+    await popup.evaluate((blocked) => chrome.storage.sync.set({ blocked }), seeded);
+    await popup.reload();
+    await unblockButton(devanagari).waitFor();
+    const shown = await popup.locator(".blocked-key").nth(1).textContent();
+    const named = await unblockButton(devanagari).getAttribute("aria-label");
+    if (shown === "@नमस्ते" && named === "Unblock @नमस्ते") ok("popup: a non-Latin blocked handle is listed decoded, in the row and the button name");
+    else problem(`popup: non-Latin blocked handle shown as "${shown}" / "${named}", expected the decoded @नमस्ते`);
+
+    await unblockButton(devanagari).focus();
+    await popup.evaluate(() => {
+      globalThis.focusedBeforeWrite = document.activeElement;
+    });
+    await popup.evaluate(() => chrome.storage.sync.set({ stars: { "@someone": 1 } }));
+    await popup.waitForTimeout(300);
+    const kept = await popup.evaluate(() => document.activeElement === globalThis.focusedBeforeWrite);
+    if (kept) ok("popup: a synced write that leaves the blocklist alone keeps focus on the same unblock button");
+    else problem("popup: a synced write that leaves the blocklist alone moved focus off the unblock button");
+
+    await popup.keyboard.press("Enter");
+    await popup.waitForFunction(() => !document.querySelector("button[data-unblock^='@%e0']"));
+    const stored = await popup.evaluate(() => chrome.storage.sync.get("blocked").then((r) => Object.keys(r.blocked)));
+    const landed = await activeKey();
+    if (stored.length === 2 && !stored.includes(devanagari) && landed === "@last")
+      ok("popup: Enter on a middle unblock button removes that channel and focus moves to the next row's button");
+    else problem(`popup: after Enter on the middle row, storage holds [${stored}] and focus is on ${landed}, expected the next row's button`);
+    await popup.evaluate(() => chrome.storage.sync.remove(["blocked", "stars"]));
+  } catch (e) {
+    problem(`popup blocked list check: ${e.message.split("\n")[0]}`);
+  }
   await popup.close();
 
   for (const route of ROUTES) {
