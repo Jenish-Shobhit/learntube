@@ -345,7 +345,7 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[dat
   opacity: 0.55 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(ytd-rich-item-renderer, yt-lockup-view-model):has(.ytr-ovf.is-open) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(ytd-rich-item-renderer, yt-lockup-view-model):has(.ytr-ovf.is-open, :focus-visible) {
   opacity: 1 !important;
 }
 
