@@ -198,8 +198,15 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-star {
   opacity: 0 !important;
   transition: opacity 140ms ease, color 140ms ease, transform 110ms ease !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-star {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-star,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-star {
   opacity: 0.5 !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-star:focus-visible {
+  opacity: 1 !important;
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: 2px !important;
+  border-radius: 3px !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-star.is-filled {
   color: #a86b00 !important;
@@ -249,8 +256,13 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-btn {
     color var(--lt-dur-fast) var(--lt-ease-std) !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover .ytr-ovf-btn,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(:focus-visible) .ytr-ovf-btn,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf.is-open .ytr-ovf-btn {
   opacity: 1 !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-btn:focus-visible {
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: 2px !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-btn:hover {
   background: var(--lt-surface-2) !important;
@@ -300,6 +312,10 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-item {
   text-overflow: ellipsis !important;
   transition: background var(--lt-dur-fast) var(--lt-ease-std) !important;
 }
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-item:focus-visible {
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: -2px !important;
+}
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-item:hover {
   background: var(--lt-accent-soft) !important;
   color: var(--lt-accent) !important;
@@ -324,9 +340,13 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"]
   opacity: 0.55 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-read],
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-read]:not(:has(yt-lockup-view-model)),
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-read] {
   opacity: 0.55 !important;
+}
+
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(ytd-rich-item-renderer, yt-lockup-view-model):has(.ytr-ovf.is-open, :focus-visible) {
+  opacity: 1 !important;
 }
 
 html.yt-rework:not([data-ytr-route="search"]):not([data-ytr-show-shorts]) ytd-reel-shelf-renderer,
@@ -578,6 +598,10 @@ html.yt-rework #yt-rework-learning .ytr-peek-seg-btn {
   color: var(--lt-text-2);
   transition: background var(--lt-dur-fast) var(--lt-ease-std),
     color var(--lt-dur-fast) var(--lt-ease-std);
+}
+html.yt-rework #yt-rework-learning .ytr-peek-seg-btn:focus-visible {
+  outline: 2px solid var(--lt-accent-strong);
+  outline-offset: 1px;
 }
 html.yt-rework #yt-rework-learning .ytr-peek-seg-btn:hover {
   color: var(--lt-text);
@@ -1405,6 +1429,10 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-subs-header .ytr-vi
     color var(--lt-dur-fast) var(--lt-ease-std),
     border-color var(--lt-dur-fast) var(--lt-ease-std) !important;
 }
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-subs-header .ytr-vip-toggle:focus-visible {
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: 2px !important;
+}
 html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-subs-header .ytr-vip-toggle:hover {
   background: var(--lt-surface-2) !important;
   color: var(--lt-text) !important;
@@ -1725,8 +1753,8 @@ html.yt-rework ytd-watch-flexy .ytr-speed-now:hover {
 }
 html.yt-rework ytd-watch-flexy .ytr-speed-btn:focus-visible,
 html.yt-rework ytd-watch-flexy .ytr-speed-now:focus-visible {
-  outline: none !important;
-  box-shadow: var(--lt-focus-ring) !important;
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: -2px !important;
 }
 html.yt-rework ytd-watch-flexy .ytr-speed.is-ad {
   opacity: 0.5 !important;
