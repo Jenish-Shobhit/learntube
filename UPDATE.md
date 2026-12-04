@@ -218,6 +218,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.47** (4 December 2026; merged, not uploaded or tagged) — Performance: a tracked playlist
+  page costs less as it grows. LearnTube reads every row again each time YouTube adds a batch of
+  100, and each row took up to 14 searches and two or three parses of its link, so every batch cost
+  more than the one before. A row's link is now parsed once, and on a playlist page LearnTube
+  remembers where each row's link, progress bar, title, duration and number are, searching a row
+  again only when something inside it changed. The values are still read on every pass, and the
+  stored progress is identical. In the benchmark the extension's script time per batch on a
+  500-video playlist is 40.9% lower and grows by 1.00 ms per batch instead of 3.46; on load it
+  measured about 16% lower, which was within run-to-run noise in the final run.
 - **v1.2.46** (4 December 2026; merged, not uploaded or tagged) — Performance: the Subscriptions
   inbox does less work after a page loads. Listing the rows no longer uses a `:has()` selector, and
   on a page with a Shorts shelf the pass that decorates the rows no longer runs 15 times over four
