@@ -79,7 +79,10 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:h
   display: none !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model :is(.yt-lockup-view-model__content-image, .ytLockupViewModelContentImage, yt-thumbnail-view-model, yt-collection-thumbnail-view-model) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .yt-lockup-view-model__content-image,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .ytLockupViewModelContentImage,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model yt-thumbnail-view-model,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model yt-collection-thumbnail-view-model {
   display: none !important;
 }
 
@@ -96,7 +99,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model {
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover {
   background-color: var(--lt-surface-2) !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-view-model__metadata, .ytLockupViewModelMetadata) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-view-model__metadata,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupViewModelMetadata {
   width: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -110,7 +114,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-metadata-view-
   width: 100% !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__avatar,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelAvatar {
   order: -1 !important;
   flex: 0 0 40px !important;
   width: 40px !important;
@@ -122,7 +127,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   align-self: center !important;
   box-shadow: inset 0 0 0 1px var(--lt-hairline) !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) :is(img, .yt-avatar-shape__image) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) img,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) .yt-avatar-shape__image {
   display: block !important;
   width: 40px !important;
   height: 40px !important;
@@ -130,7 +136,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   object-fit: cover !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__text-container,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTextContainer {
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
@@ -144,7 +151,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   order: 2 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__title,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTitle {
   margin: 0 !important;
   font-size: 1.3rem !important;
   line-height: 1.4 !important;
@@ -157,7 +165,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   min-width: 0 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__metadata, .ytLockupMetadataViewModelMetadata) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__metadata,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelMetadata {
   margin: 0 !important;
   display: flex !important;
   align-items: center !important;
@@ -175,7 +184,10 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   flex: 0 1 auto !important;
   min-width: 0 !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) :is(a[href^="/@"], a[href*="/channel/"], a[href^="/c/"], a[href^="/user/"]) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/@"],
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href*="/channel/"],
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/c/"],
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/user/"] {
   font-size: 1.4rem !important;
   font-weight: 800 !important;
   color: var(--lt-text) !important;
@@ -230,7 +242,11 @@ html.yt-rework[dark] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-mod
   color: #ffd970 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model :is(.yt-lockup-metadata-view-model__menu-button, .ytLockupMetadataViewModelMenuButton, ytd-menu-renderer, yt-icon-button, button-view-model) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .yt-lockup-metadata-view-model__menu-button,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .ytLockupMetadataViewModelMenuButton,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model ytd-menu-renderer,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model yt-icon-button,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model button-view-model {
   display: none !important;
 }
 
@@ -1501,7 +1517,9 @@ html.yt-rework ytd-watch-flexy #columns {
   overflow-x: clip !important;
 }
 
-html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > :is(#playlist, #inline-panels, #donation-shelf),
+html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > #playlist,
+html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > #inline-panels,
+html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > #donation-shelf,
 html.yt-rework[data-ytr-room] ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
 html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
   display: none !important;
@@ -1815,7 +1833,10 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-thumbnail,
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] #thumbnail,
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model :is(.yt-lockup-view-model__content-image, .ytLockupViewModelContentImage, yt-thumbnail-view-model, yt-collection-thumbnail-view-model) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model .yt-lockup-view-model__content-image,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model .ytLockupViewModelContentImage,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model yt-thumbnail-view-model,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model yt-collection-thumbnail-view-model {
   display: none !important;
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model {
@@ -1831,7 +1852,8 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] yt-lockup-view-model:hover {
   background-color: var(--lt-surface-2) !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-view-model__metadata, .ytLockupViewModelMetadata) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-view-model__metadata,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupViewModelMetadata {
   width: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -1843,7 +1865,8 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
   gap: 14px !important;
   width: 100% !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__avatar,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelAvatar {
   order: -1 !important;
   flex: 0 0 40px !important;
   width: 40px !important;
@@ -1855,14 +1878,16 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
   align-self: center !important;
   box-shadow: inset 0 0 0 1px var(--lt-hairline) !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) :is(img, .yt-avatar-shape__image) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) img,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__avatar, .ytLockupMetadataViewModelAvatar) .yt-avatar-shape__image {
   display: block !important;
   width: 40px !important;
   height: 40px !important;
   border-radius: 50% !important;
   object-fit: cover !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__text-container,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelTextContainer {
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
@@ -1874,7 +1899,8 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
   order: 2 !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__title,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelTitle {
   margin: 0 !important;
   font-size: 1.3rem !important;
   line-height: 1.4 !important;
@@ -1886,7 +1912,8 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
   overflow: hidden !important;
   min-width: 0 !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__metadata, .ytLockupMetadataViewModelMetadata) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__metadata,
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelMetadata {
   margin: 0 !important;
   display: flex !important;
   align-items: center !important;
@@ -1904,7 +1931,10 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
   flex: 0 1 auto !important;
   min-width: 0 !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) :is(a[href^="/@"], a[href*="/channel/"], a[href^="/c/"], a[href^="/user/"]) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/@"],
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href*="/channel/"],
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/c/"],
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/user/"] {
   font-size: 1.4rem !important;
   font-weight: 800 !important;
   color: var(--lt-text) !important;
