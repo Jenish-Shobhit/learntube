@@ -218,6 +218,22 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.46** (4 December 2026; merged, not uploaded or tagged) — Performance: the Subscriptions
+  inbox does less work after a page loads. Listing the rows no longer uses a `:has()` selector, and
+  on a page with a Shorts shelf the pass that decorates the rows no longer runs 15 times over four
+  seconds: a Shorts row never becomes an inbox row, so the page never counted as finished. Once
+  three passes in a row find nothing to do except Shorts rows, a tick now skips its pass unless a
+  row was added, removed or given a new link. Every pass that does run happens when it did before,
+  and the decorated rows are identical. In the benchmark the extension's script time on
+  Subscriptions is 57.0% lower on load and 21.6% lower per batch of rows.
+- **v1.2.45** (4 December 2026; merged, not uploaded or tagged) — Performance: the blocked-channel
+  check skips a pass when nothing it reads has changed. After a page loads LearnTube checked every
+  card against the block list 13 times over five seconds, and on a page that had stopped changing 12
+  of those found exactly what the one before found. A check now runs only if a node was added or
+  removed, an attribute it reads changed, or the path, the master switch or the block list moved,
+  and it runs at the moment it would have run before. In the benchmark the extension's script time
+  on load is 50.5% lower on Home, 8.4% lower on Subscriptions and 11.2% lower on a lecture page; the
+  real YouTube keeps changing for longer after load, so the saving there will be smaller.
 - **v1.2.44** (4 December 2026; merged, not uploaded or tagged) — Performance: twenty style rules no
   longer run against every element of the page. Each ended in a bare `:is(a, b, …)`, which gives
   Chrome no class, id or tag to file the rule under, so it tried the rule on every element at every
