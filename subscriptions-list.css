@@ -2307,7 +2307,8 @@ html.yt-rework .ytr-pl-ok {
 html.yt-rework .ytr-pl-ok:hover {
   opacity: 0.86 !important;
 }
-html.yt-rework .ytr-pl-ok:disabled {
+html.yt-rework .ytr-pl-ok:disabled,
+html.yt-rework .ytr-pl-ok[aria-disabled="true"] {
   opacity: 0.5 !important;
   cursor: default !important;
 }

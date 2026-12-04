@@ -218,6 +218,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.50** (5 December 2026; merged, not uploaded or tagged) — On a playlist page, the "Add to
+  LearnTube" panel keeps keyboard focus where the user put it. If the topic that had focus was
+  deleted in another tab, focus used to jump to the next topic in the list, so Enter filed the
+  playlist under a topic the user never chose; it now goes to "+ New topic". The Add button of the
+  "New topic" form is no longer disabled while it saves (it is marked busy and ignores a second
+  press instead), so focus is not dropped to the page, and after a save that fails Enter can be
+  pressed again. When the panel is redrawn because the topics changed elsewhere, a long list keeps
+  its scroll position and the focused row stays in view; before, the list jumped back to the top
+  with focus on a row that could not be seen. Tested on stub pages.
 - **v1.2.49** (4 December 2026; merged, not uploaded or tagged) — On a Mac, the speed keys now work
   when the key is typed with Option. On layouts such as German, `[` and `]` are Option+5 and
   Option+6. Chrome reports Option as Alt, and LearnTube ignored every key pressed with Alt, so the

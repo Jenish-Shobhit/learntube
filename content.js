@@ -4156,10 +4156,10 @@ function buildPlaylistPanel(listId) {
     if (orphaned() || creating) return;
     const fromKeyboard = !!ev && (ev.type === "keydown" || ev.detail === 0);
     creating = true;
-    ok.disabled = true;
+    ok.setAttribute("aria-disabled", "true");
     createTopicWithPlaylist(input.value, listId, (wrote) => {
       creating = false;
-      ok.disabled = false;
+      ok.removeAttribute("aria-disabled");
       if (wrote) afterPlaylistAdded(fromKeyboard);
       else rebuildPlaylistPanel();
     });
@@ -4223,27 +4223,27 @@ function rebuildPlaylistPanel() {
   const keyboardFocus =
     panel.contains(focused) && focused.matches(":focus-visible");
   const focusedTopic = keyboardFocus ? focused.dataset.ytrTopic || "" : "";
-  const focusedNewTopic =
-    keyboardFocus && focused.classList.contains("ytr-pl-new-btn");
-  const focusedAt = keyboardFocus
-    ? Array.from(panel.querySelectorAll(".ytr-pl-item")).indexOf(focused)
-    : -1;
+  const scrollTop = panel.scrollTop;
   const built = buildPlaylistPanel(listId);
   panel.replaceWith(built.panel);
   placePlaylistPanel();
+  built.panel.scrollTop = scrollTop;
   if (built.input) return built.input.focus({ preventScroll: true });
   if (!keyboardFocus) return;
   const items = Array.from(built.panel.querySelectorAll(".ytr-pl-item"));
   const sameTopic = focusedTopic
     ? items.find((item) => item.dataset.ytrTopic === focusedTopic)
     : null;
-  const newTopic = focusedNewTopic
-    ? built.panel.querySelector(".ytr-pl-new-btn")
-    : null;
-  const nearest = items[Math.min(Math.max(focusedAt, 0), items.length - 1)];
   const target =
-    sameTopic || newTopic || nearest || wrap.querySelector(".ytr-pl-add-btn");
-  if (target) target.focus({ preventScroll: true });
+    sameTopic || built.panel.querySelector(".ytr-pl-new-btn") ||
+    wrap.querySelector(".ytr-pl-add-btn");
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (!built.panel.contains(target)) return;
+  const box = built.panel.getBoundingClientRect();
+  const at = target.getBoundingClientRect();
+  if (at.top < box.top) built.panel.scrollTop += at.top - box.top;
+  else if (at.bottom > box.bottom) built.panel.scrollTop += at.bottom - box.bottom;
 }
 
 function refreshPlaylistAddButton() {
