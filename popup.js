@@ -57,6 +57,10 @@ function speedKeyModifiersOk(e) {
   return /mac/i.test(platform) && typeof e.key === "string" && e.key.length === 1;
 }
 
+function isHeldEnter(e) {
+  return e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229;
+}
+
 const master = document.getElementById("master-toggle");
 const toggleInputs = Array.prototype.slice.call(
   document.querySelectorAll("input[data-toggle]")
@@ -456,6 +460,16 @@ speedKeyCaps.forEach(([el]) => {
     else startCapture(el);
   });
 });
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!isHeldEnter(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  true
+);
 
 document.addEventListener(
   "keydown",

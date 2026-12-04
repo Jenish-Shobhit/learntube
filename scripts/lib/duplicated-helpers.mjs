@@ -24,6 +24,7 @@ export const SHARED_HELPERS = [
   "isEmptyKind",
   "isBindableKey",
   "speedKeyModifiersOk",
+  "isHeldEnter",
   "readSpeedStep",
   "readSpeedKey",
   "hasOwn",

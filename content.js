@@ -138,6 +138,27 @@ function syncRouteStamp() {
 window.addEventListener("popstate", syncRouteStamp);
 window.addEventListener("yt-navigate-finish", syncRouteStamp);
 
+const LEARNTUBE_UI =
+  '[id^="ytr-"], [id^="yt-rework-"], [class^="ytr-"], [class*=" ytr-"]';
+
+function isHeldEnter(e) {
+  return e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229;
+}
+
+function inLearnTubeUi(node) {
+  return !!node && typeof node.closest === "function" && !!node.closest(LEARNTUBE_UI);
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!isHeldEnter(e) || !inLearnTubeUi(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  true
+);
+
 const LEARNING_ROOT_ID = "yt-rework-learning";
 
 let topicsCache = [];
@@ -2601,8 +2622,7 @@ function handleAction(action, el) {
   }
 
   if (action === "peek-view") {
-    setPeekView(el.dataset.view);
-    renderLearningHome();
+    if (setPeekView(el.dataset.view)) renderLearningHome();
     return;
   }
 
@@ -3127,6 +3147,7 @@ const retrySubsDecoration = makeBoundedRetry(
     }
     if (!browseLive(browse, SUBS_PATH)) {
       subsDecorateObserver.disconnect();
+      closeOverflowMenus();
       return true;
     }
     const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
@@ -3301,7 +3322,9 @@ function mutatePeekView(view, done) {
 }
 
 function setPeekView(view) {
-  peekView = view === "list" ? "list" : "grid";
+  const next = view === "list" ? "list" : "grid";
+  if (next === peekView) return false;
+  peekView = next;
   document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   mutatePeekView(peekView, (ok) => {
     if (ok) return;
@@ -3312,6 +3335,7 @@ function setPeekView(view) {
     if (peekOn) decorateHomeWithRetry();
   });
   if (peekOn) decorateHomeWithRetry();
+  return true;
 }
 
 function decorateHome() {
@@ -5444,7 +5468,12 @@ function openOverflowMenu(wrap, focusFirstItem) {
   document.addEventListener("focusin", onOverflowFocusIn, true);
   document.addEventListener("keydown", onOverflowKeydown, true);
   const first = menu.querySelector('[role="menuitem"]');
-  if (focusFirstItem && first) first.focus({ preventScroll: true });
+  if (focusFirstItem && first) focusMenuItem(first);
+}
+
+function focusMenuItem(item) {
+  item.focus({ preventScroll: true });
+  item.scrollIntoView({ block: "nearest" });
 }
 
 function onOverflowOutside(e) {
@@ -5460,7 +5489,8 @@ function onOverflowFocusIn(e) {
 function onOverflowKeydown(e) {
   if (e.isComposing || e.keyCode === 229) return;
   const wrap = openOverflowWrap();
-  if (!wrap) return closeOverflowMenus();
+  if (!wrap || !wrap.getClientRects().length || !browseLive(subsBrowse(), SUBS_PATH))
+    return closeOverflowMenus();
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -5481,7 +5511,7 @@ function onOverflowKeydown(e) {
   else return;
   e.preventDefault();
   e.stopPropagation();
-  next.focus({ preventScroll: true });
+  focusMenuItem(next);
 }
 
 function focusAfterArchive(archivedBtn) {
@@ -5494,10 +5524,7 @@ function focusAfterArchive(archivedBtn) {
     (b) => archivedBtn.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
   );
   const target = after || shown[shown.length - 1];
-  if (!target) return;
-  const controls = target.closest(".ytr-ovf").parentElement;
-  const first = controls && controls.querySelector(".ytr-star, .ytr-ovf-btn");
-  (first || target).focus({ preventScroll: true });
+  if (target) target.focus({ preventScroll: true });
 }
 
 let vipFilterOn = false;
