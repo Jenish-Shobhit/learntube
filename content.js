@@ -2804,9 +2804,25 @@ function subsBrowse() {
 }
 
 const SUBS_PATH = "/feed/subscriptions";
-const SUBS_ROWS =
-  "ytd-rich-item-renderer:not(:has(ytd-ad-slot-renderer, ad-slot-view-model))," +
-  " yt-lockup-view-model:not(:is(ytd-ad-slot-renderer, ad-slot-view-model) *)";
+const SUBS_ROW_TAGS = "ytd-rich-item-renderer, yt-lockup-view-model";
+const SUBS_AD_SLOT_TAGS = ["ytd-ad-slot-renderer", "ad-slot-view-model"];
+
+function subsRows(browse) {
+  const rows = browse.querySelectorAll(SUBS_ROW_TAGS);
+  const adRows = new Set();
+  for (const tag of SUBS_AD_SLOT_TAGS)
+    for (const ad of browse.getElementsByTagName(tag)) {
+      for (let up = ad.parentElement; up && up !== browse; up = up.parentElement)
+        if (up.localName === "ytd-rich-item-renderer") adRows.add(up);
+      for (const lockup of ad.getElementsByTagName("yt-lockup-view-model")) adRows.add(lockup);
+    }
+  const browseInAd = !!browse.closest(SUBS_AD_SLOT_TAGS.join(","));
+  if (!adRows.size && !browseInAd) return rows;
+  return Array.prototype.filter.call(
+    rows,
+    (row) => !adRows.has(row) && !(browseInAd && row.localName === "yt-lockup-view-model")
+  );
+}
 
 function decorateSubscriptions() {
   if (!reworkEnabled) return true;
@@ -2815,7 +2831,7 @@ function decorateSubscriptions() {
 
   let changed = false;
   let pending = false;
-  const rows = browse.querySelectorAll(SUBS_ROWS);
+  const rows = subsRows(browse);
   if (rows.length === 0) pending = true;
   rows.forEach((row) => {
     if (!row.getAttribute(MAILROW_FLAG)) {
