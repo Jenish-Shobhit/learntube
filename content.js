@@ -5330,7 +5330,14 @@ function subsRowByline(row) {
   );
 }
 
+let starControlTemplate = null;
+
 function buildStarControl() {
+  if (!starControlTemplate) starControlTemplate = makeStarControl();
+  return starControlTemplate.cloneNode(true);
+}
+
+function makeStarControl() {
   const wrap = document.createElement("span");
   wrap.className = "ytr-stars";
   wrap.setAttribute("role", "group");
