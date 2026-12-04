@@ -893,6 +893,10 @@ function showSavedToast(parts, opts) {
   el.addEventListener("focusout", (e) => {
     if (!el.contains(e.relatedTarget) && !el.matches(":hover")) armSavedToast(t);
   });
+  el.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
   el.addEventListener("keydown", (e) => {
     if (heldActivation(e)) {
       e.preventDefault();
@@ -6240,6 +6244,14 @@ function onSubsClick(e) {
     archiveVideo(vid);
     closeOverflowMenus();
     if (e.detail === 0 && btn) focusAfterArchive(btn);
+    return;
+  }
+
+  if (t.closest("#" + SAVED_TOAST_ID)) return;
+  if (t.closest(".ytr-stars, .ytr-ovf")) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!t.closest(".ytr-ovf-menu")) closeOverflowMenus();
     return;
   }
 

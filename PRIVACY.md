@@ -1,6 +1,6 @@
 # Privacy Policy — LearnTube
 
-**Last updated: 4 December 2026**
+**Last updated: 5 December 2026**
 
 LearnTube is a browser extension that reworks the YouTube interface locally in
 your browser. It is built to be private by design.
@@ -47,9 +47,9 @@ the browser's standard `chrome.storage` API:
   rows you have archived, and, for each video you save to a topic, its title
   and creator's name as they appeared when you saved it (or when LearnTube
   next saw it on this device), the time that record was made, and whether
-  you ticked it done. LearnTube deletes that record when the video is no longer in any
-  topic (if you delete every topic, when you next add one). Playlists you
-  haven't added as a topic are not recorded.
+  you ticked it done. LearnTube deletes that record when the video is no
+  longer in any topic (if you delete every topic, when you next add one).
+  Playlists you haven't added as a topic are not recorded.
 - **The tab's own session storage** — one short-lived note per tab: which
   course to reopen when you click a lecture's **‹ Back to** link. It is used
   once, ignored after a minute, and gone when you close the tab.
