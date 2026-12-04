@@ -1,6 +1,6 @@
 # Privacy Policy — LearnTube
 
-**Last updated: 10 October 2026**
+**Last updated: 4 December 2026**
 
 LearnTube is a browser extension that reworks the YouTube interface locally in
 your browser. It is built to be private by design.
@@ -26,8 +26,9 @@ the browser's standard `chrome.storage` API:
   - `settings` — the master on/off switch, the per-surface switches, your
     remembered feed-reveal view (List or Grid), and the speed step and speed
     keys;
-  - `topics` — the topics/playlists you add to the Learning home, and any
-    videos you save to them;
+  - `topics` — the topics/playlists you add to the Learning home, and the
+    YouTube video ids (only the ids, at most 50 per topic) of any videos you
+    save to them;
   - `stars` — your per-creator star ratings;
   - `blocked` — the list of channels you have blocked.
 
@@ -42,9 +43,13 @@ the browser's standard `chrome.storage` API:
 - **`chrome.storage.local`** — device-local cache: which videos you have opened
   ("read" state), watched-progress for the playlists you track (each one's
   title and lecture list with titles and lengths, how far you've watched each
-  lecture, and any lecture you tick or un-tick by hand), and which
-  Subscriptions rows you have archived. Playlists you haven't added as a topic
-  are not recorded.
+  lecture, and any lecture you tick or un-tick by hand), which Subscriptions
+  rows you have archived, and, for each video you save to a topic, its title
+  and creator's name as they appeared when you saved it (or when LearnTube
+  next saw it on this device), the time that record was made, and whether
+  you ticked it done. LearnTube deletes that record when the video is no longer in any
+  topic (if you delete every topic, when you next add one). Playlists you
+  haven't added as a topic are not recorded.
 - **The tab's own session storage** — one short-lived note per tab: which
   course to reopen when you click a lecture's **‹ Back to** link. It is used
   once, ignored after a minute, and gone when you close the tab.
