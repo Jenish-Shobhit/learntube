@@ -2,6 +2,9 @@ import stylelint from "stylelint";
 import { COMMENT_MESSAGE, cssComments } from "./scripts/lib/comments.mjs";
 
 const NO_COMMENTS = "learntube/no-comments";
+const ENDS_IN_BARE_IS = /(?:^|[\s>+~])\s*:(?:is|where)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*$/;
+const ENDS_IN_BARE_IS_MESSAGE =
+  "A selector that ends in a bare :is() or :where() is tried on every element of the page. Write its alternatives as a selector list (UPDATE.md, Performance).";
 
 const noComments = stylelint.createPlugin(NO_COMMENTS, (enabled) => (root, result) => {
   if (!stylelint.utils.validateOptions(result, NO_COMMENTS, { actual: enabled, possible: [true] })) return;
@@ -54,6 +57,10 @@ export default {
     "unit-no-unknown": true,
 
     "at-rule-disallowed-list": ["import"],
+    "selector-disallowed-list": [
+      [ENDS_IN_BARE_IS],
+      { splitList: true, message: ENDS_IN_BARE_IS_MESSAGE },
+    ],
     "function-url-no-scheme-relative": true,
     "function-url-scheme-allowed-list": ["data"],
   },
