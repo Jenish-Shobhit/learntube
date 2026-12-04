@@ -1011,8 +1011,16 @@ function rowLinkUrl(href) {
   }
 }
 
-function progressRatioFor(renderer) {
-  const bar =
+function playlistRowLinkFor(renderer) {
+  return (
+    renderer.querySelector("a#thumbnail[href]") ||
+    renderer.querySelector("a#wc-endpoint[href]") ||
+    renderer.querySelector("a[href*='watch']")
+  );
+}
+
+function progressBarFor(renderer) {
+  return (
     renderer.querySelector(
       "ytd-thumbnail-overlay-resume-playback-renderer #progress"
     ) ||
@@ -1022,7 +1030,11 @@ function progressRatioFor(renderer) {
     renderer.querySelector(
       "#progress.ytd-thumbnail-overlay-resume-playback-renderer"
     ) ||
-    renderer.querySelector('[class*="ProgressBarSegment" i]');
+    renderer.querySelector('[class*="ProgressBarSegment" i]')
+  );
+}
+
+function progressRatioOf(bar) {
   if (!bar) return 0;
   const w = bar.style && bar.style.width;
   if (w && w.endsWith("%")) {
@@ -1036,37 +1048,47 @@ function progressRatioFor(renderer) {
   return 0;
 }
 
-function playlistVideoTitleFor(renderer) {
-  const el =
+function playlistVideoTitleElementFor(renderer) {
+  return (
     renderer.querySelector("a#video-title") ||
     renderer.querySelector("#video-title") ||
     renderer.querySelector(
       ":is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)"
-    );
+    )
+  );
+}
+
+function playlistVideoTitleOf(el) {
   const t = el && el.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
   return t || null;
 }
 
-function durationLabelTextFor(renderer) {
-  const el =
+function durationBadgeFor(renderer) {
+  return (
     renderer.querySelector(
       "ytd-thumbnail-overlay-time-status-renderer #text"
     ) ||
     renderer.querySelector(
       'ytd-thumbnail-overlay-time-status-renderer [class*="time-status" i]'
     ) ||
-    renderer.querySelector(":is(.badge-shape__text, .ytBadgeShapeText)") ||
-    renderer.querySelector('[class*="thumbnailBadge" i] [class*="text" i]');
-  return el && el.textContent ? el.textContent.trim() : "";
+    renderer.querySelector(":is(.badge-shape__text, .ytBadgeShapeText)")
+  );
 }
 
-function playlistVideoDurationFor(renderer) {
-  const label = durationLabelTextFor(renderer);
+function durationBadgeByClassFor(renderer) {
+  return renderer.querySelector('[class*="thumbnailBadge" i] [class*="text" i]');
+}
+
+function playlistVideoDurationOf(el) {
+  const label = el && el.textContent ? el.textContent.trim() : "";
   return parseDurationToSeconds(label) !== null ? label : null;
 }
 
-function playlistVideoOrderFor(renderer, url) {
-  const el = renderer.querySelector("#index");
+function playlistIndexElementFor(renderer) {
+  return renderer.querySelector("#index");
+}
+
+function playlistVideoOrderOf(el, url) {
   let n = parseInt(el ? el.textContent : "", 10);
   if (!(n > 0)) n = parseInt(url.searchParams.get("index"), 10);
   return n > 0 ? n : null;
@@ -1226,6 +1248,65 @@ function isTrackedList(listId) {
   return !!listId && topicsWithPlaylist(listId).length > 0;
 }
 
+const PLAYLIST_ANY_ROWS = PLAYLIST_PAGE_ROWS + ", " + PLAYLIST_PANEL_ROWS;
+const ROW_LOOKUP_ANCESTOR_TAGS =
+  "ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model, ytd-thumbnail-overlay-time-status-renderer";
+let playlistRowLookups = new WeakMap();
+let playlistRowLookupsRoot = null;
+const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
+
+function forgetEditedPlaylistRows(records) {
+  for (const rec of records) {
+    const node = rec.target;
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    let row = el && el.closest(PLAYLIST_ANY_ROWS);
+    while (row) {
+      playlistRowLookups.delete(row);
+      row = row.parentElement && row.parentElement.closest(PLAYLIST_ANY_ROWS);
+    }
+    for (const added of rec.addedNodes) {
+      if (added.nodeType !== Node.ELEMENT_NODE) continue;
+      if (added.matches(PLAYLIST_ANY_ROWS)) playlistRowLookups.delete(added);
+      added
+        .querySelectorAll(PLAYLIST_ANY_ROWS)
+        .forEach((inner) => playlistRowLookups.delete(inner));
+    }
+  }
+}
+
+function playlistRowLookupsOn(surface) {
+  if (surface.closest(ROW_LOOKUP_ANCESTOR_TAGS)) {
+    dropPlaylistRowLookups();
+    return null;
+  }
+  if (playlistRowLookupsRoot === surface) {
+    forgetEditedPlaylistRows(playlistRowEdits.takeRecords());
+    return playlistRowLookups;
+  }
+  dropPlaylistRowLookups();
+  playlistRowLookupsRoot = surface;
+  playlistRowEdits.observe(surface, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
+  return playlistRowLookups;
+}
+
+function dropPlaylistRowLookups() {
+  if (!playlistRowLookupsRoot) return;
+  playlistRowEdits.disconnect();
+  playlistRowLookups = new WeakMap();
+  playlistRowLookupsRoot = null;
+}
+
+function rowLookup(found, key, find, renderer) {
+  if (!found) return find(renderer);
+  if (!(key in found)) found[key] = find(renderer);
+  return found[key];
+}
+
 let playlistScrapeReadout = "";
 
 function scrapePlaylistPage() {
@@ -1244,16 +1325,27 @@ function scrapePlaylistPage() {
   if (onPlaylistPage) playlistRowsScraped = listId + ":" + renderers.length;
   if (renderers.length === 0) return;
 
+  const lookups = onPlaylistPage ? playlistRowLookupsOn(surface) : null;
   const seen = new Set();
   const videos = [];
   let unreadable = false;
   renderers.forEach((r) => {
-    const a =
-      r.querySelector("a#thumbnail[href]") ||
-      r.querySelector("a#wc-endpoint[href]") ||
-      r.querySelector("a[href*='watch']");
+    let found = null;
+    if (lookups) {
+      found = lookups.get(r);
+      if (!found) lookups.set(r, (found = {}));
+    }
+    const a = rowLookup(found, "link", playlistRowLinkFor, r);
     const href = a && a.getAttribute("href");
-    const url = rowLinkUrl(href);
+    let url;
+    if (found && found.href === href) url = found.url;
+    else {
+      url = rowLinkUrl(href);
+      if (found) {
+        found.href = href;
+        found.url = url;
+      }
+    }
     const rowList = url && url.searchParams.get("list");
     if (rowList !== listId) {
       if (!rowList) unreadable = true;
@@ -1263,14 +1355,21 @@ function scrapePlaylistPage() {
     if (!id) unreadable = true;
     if (!id || seen.has(id)) return;
     seen.add(id);
-    const ratio = progressRatioFor(r);
+    const ratio = progressRatioOf(rowLookup(found, "bar", progressBarFor, r));
     const video = { id, watched: ratio >= WATCHED_RATIO, ratio };
-    const vTitle = playlistVideoTitleFor(r);
+    const vTitle = playlistVideoTitleOf(
+      rowLookup(found, "title", playlistVideoTitleElementFor, r)
+    );
     if (vTitle) video.title = vTitle;
-    const vDuration = playlistVideoDurationFor(r);
+    const vDuration = playlistVideoDurationOf(
+      rowLookup(found, "badge", durationBadgeFor, r) || durationBadgeByClassFor(r)
+    );
     if (vDuration) video.duration = vDuration;
     if (onPlaylistPage) {
-      const vOrder = playlistVideoOrderFor(r, url);
+      const vOrder = playlistVideoOrderOf(
+        rowLookup(found, "index", playlistIndexElementFor, r),
+        url
+      );
       if (vOrder) video.order = vOrder;
     }
     videos.push(video);
@@ -1323,12 +1422,16 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
+      dropPlaylistRowLookups();
       return true;
     }
     const settled = scrapePlaylistPage();
     if (reworkEnabled && location.pathname === "/playlist")
       playlistRowObserver.connect();
-    else playlistRowObserver.disconnect();
+    else {
+      playlistRowObserver.disconnect();
+      dropPlaylistRowLookups();
+    }
     return settled && Date.now() >= scrapeHoldUntil ? "idle" : false;
   },
   250,
