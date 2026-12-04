@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.46** (4 December 2026; merged, not uploaded or tagged) — Performance: the Subscriptions
+  inbox does less work after a page loads. Listing the rows no longer uses a `:has()` selector, and
+  on a page with a Shorts shelf the pass that decorates the rows no longer runs 15 times over four
+  seconds: a Shorts row never becomes an inbox row, so the page never counted as finished. Once
+  three passes in a row find nothing to do except Shorts rows, a tick now skips its pass unless a
+  row was added, removed or given a new link. Every pass that does run happens when it did before,
+  and the decorated rows are identical. In the benchmark the extension's script time on
+  Subscriptions is 57.0% lower on load and 21.6% lower per batch of rows.
 - **v1.2.45** (4 December 2026; merged, not uploaded or tagged) — Performance: the blocked-channel
   check skips a pass when nothing it reads has changed. After a page loads LearnTube checked every
   card against the block list 13 times over five seconds, and on a page that had stopped changing 12
