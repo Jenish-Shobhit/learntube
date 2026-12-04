@@ -208,6 +208,10 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.43** (4 December 2026; merged, not uploaded or tagged) — On a playlist page, the Add panel
+  keeps keyboard focus when it is redrawn while open (the topics changed in another tab or on
+  another device, or an add failed): focus stays on the same topic's row, or on the nearest row if
+  that topic is gone. Until now focus dropped to the page.
 - **v1.2.42** (4 December 2026; merged, not uploaded or tagged) — On a right-to-left YouTube
   (Arabic, Hebrew, Persian, Urdu), LearnTube's own English labels read left to right in the Library,
   the course view, the focus strip, the speed control, the Subscriptions header and the inbox menu:
