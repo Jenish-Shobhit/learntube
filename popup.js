@@ -48,7 +48,13 @@ function speedKeyModifiersOk(e) {
   const altGraph =
     typeof e.getModifierState === "function" && e.getModifierState("AltGraph");
   if (altGraph) return true;
-  return !e.ctrlKey && !e.altKey;
+  if (e.ctrlKey) return false;
+  if (!e.altKey) return true;
+  const platform =
+    (navigator.userAgentData && navigator.userAgentData.platform) ||
+    navigator.platform ||
+    "";
+  return /mac/i.test(platform) && typeof e.key === "string" && e.key.length === 1;
 }
 
 const master = document.getElementById("master-toggle");

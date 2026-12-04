@@ -218,6 +218,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.49** (4 December 2026; merged, not uploaded or tagged) — On a Mac, the speed keys now work
+  when the key is typed with Option. On layouts such as German, `[` and `]` are Option+5 and
+  Option+6. Chrome reports Option as Alt, and LearnTube ignored every key pressed with Alt, so the
+  default speed keys did nothing and could not be set in the popup. On a Mac, a key typed with
+  Option is now accepted when it produces a single character; Windows and Linux are unchanged.
+  Tested with simulated key presses, not on a real German keyboard.
 - **v1.2.48** (4 December 2026; merged, not uploaded or tagged) — On Subscriptions and Home, a row
   that YouTube reuses for a different video is now read again. Until now the row kept the first
   video's read and archived marks and the first creator's stars and blocked state, and a star, Save
