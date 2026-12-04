@@ -62,6 +62,16 @@ The pages only imitate YouTube's structure (no YouTube script runs; requests nev
 Use the numbers to see relative cost and regressions between versions, not as what users see on the
 real site.
 
+One stylesheet rule came out of these measurements, and `npm run lint` enforces it: **do not end a
+selector in a bare `:is(…)` or `:where(…)`**, as in `html.yt-rework ytd-browse :is(.a, .b)`. Chrome
+files each rule under the class, id or tag of its last part and tries it only on elements that have
+one. A last part that is only `:is()` has none, so the rule is tried on every element at every style
+recalculation; twenty such rules cost about 6% of the style and layout time on Subscriptions. Write
+the alternatives as a list (`… .a, … .b`). `:is()` takes the specificity of its most specific
+alternative, so an alternative that is a tag loses one class when written out: where it sat beside a
+class, start that selector with `:root.yt-rework` instead of `html.yt-rework` (the same element, one
+class more and one tag less), which is why nine selectors in the stylesheet begin that way.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
@@ -208,6 +218,58 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.48** (4 December 2026; merged, not uploaded or tagged) — On Subscriptions and Home, a row
+  that YouTube reuses for a different video is now read again. Until now the row kept the first
+  video's read and archived marks and the first creator's stars and blocked state, and a star, Save
+  or Archive click acted on the video that was no longer shown. LearnTube now watches each row it
+  has marked for a changed link or changed contents, and a pass re-reads only the rows that changed.
+  A reused row gets the new video's and creator's state, and an open "···" menu on it closes. If
+  Save or Archive is clicked in a menu opened for the video that was just replaced, the menu closes
+  and nothing is saved. Tested on stub pages only: whether the real YouTube reuses rows this way is
+  not confirmed.
+- **v1.2.47** (4 December 2026; merged, not uploaded or tagged) — Performance: a tracked playlist
+  page costs less as it grows. LearnTube reads every row again each time YouTube adds a batch of
+  100, and each row took up to 14 searches and two or three parses of its link, so every batch cost
+  more than the one before. A row's link is now parsed once, and on a playlist page LearnTube
+  remembers where each row's link, progress bar, title, duration and number are, searching a row
+  again only when something inside it changed. The values are still read on every pass, and the
+  stored progress is identical. In the benchmark the extension's script time per batch on a
+  500-video playlist is 40.9% lower and grows by 1.00 ms per batch instead of 3.46; on load it
+  measured about 16% lower, which was within run-to-run noise in the final run.
+- **v1.2.46** (4 December 2026; merged, not uploaded or tagged) — Performance: the Subscriptions
+  inbox does less work after a page loads. Listing the rows no longer uses a `:has()` selector, and
+  on a page with a Shorts shelf the pass that decorates the rows no longer runs 15 times over four
+  seconds: a Shorts row never becomes an inbox row, so the page never counted as finished. Once
+  three passes in a row find nothing to do except Shorts rows, a tick now skips its pass unless a
+  row was added, removed or given a new link. Every pass that does run happens when it did before,
+  and the decorated rows are identical. In the benchmark the extension's script time on
+  Subscriptions is 57.0% lower on load and 21.6% lower per batch of rows.
+- **v1.2.45** (4 December 2026; merged, not uploaded or tagged) — Performance: the blocked-channel
+  check skips a pass when nothing it reads has changed. After a page loads LearnTube checked every
+  card against the block list 13 times over five seconds, and on a page that had stopped changing 12
+  of those found exactly what the one before found. A check now runs only if a node was added or
+  removed, an attribute it reads changed, or the path, the master switch or the block list moved,
+  and it runs at the moment it would have run before. In the benchmark the extension's script time
+  on load is 50.5% lower on Home, 8.4% lower on Subscriptions and 11.2% lower on a lecture page; the
+  real YouTube keeps changing for longer after load, so the saving there will be smaller.
+- **v1.2.44** (4 December 2026; merged, not uploaded or tagged) — Performance: twenty style rules no
+  longer run against every element of the page. Each ended in a bare `:is(a, b, …)`, which gives
+  Chrome no class, id or tag to file the rule under, so it tried the rule on every element at every
+  style recalculation. They are now plain selector lists with the same declarations, order and
+  specificity (nine of them start with `:root.yt-rework` to keep it), and every element's computed
+  style is unchanged. In the benchmark, style and layout work is 4.9% lower on load and 7.3% lower
+  per batch of rows on Subscriptions, and 5.7% and 10.9% lower on a playlist page. `npm run lint`
+  now rejects a selector that ends in a bare `:is()` or `:where()`.
+- **v1.2.43** (4 December 2026; merged, not uploaded or tagged) — On a playlist page, the Add panel
+  keeps keyboard focus when it is redrawn while open (the topics changed in another tab or on
+  another device, or an add failed): focus stays on the same topic's row, or on the nearest row if
+  that topic is gone. Until now focus dropped to the page.
+- **v1.2.42** (4 December 2026; merged, not uploaded or tagged) — On a right-to-left YouTube
+  (Arabic, Hebrew, Persian, Urdu), LearnTube's own English labels read left to right in the Library,
+  the course view, the focus strip, the speed control, the Subscriptions header and the inbox menu:
+  "3 of 10 lectures" no longer shows as "of 10 lectures 3", and arrows sit on the correct side
+  ("Next lecture →"). Topic, playlist and lecture names written in a right-to-left script keep their
+  own order and punctuation.
 - **v1.2.41** (4 December 2026; merged, not uploaded or tagged) — The inbox row's ··· menu works
   from the keyboard: opening it with Enter or Space moves focus to its first item, the arrow keys,
   Home and End move between items, Escape closes it and returns focus to ···, and it also closes
