@@ -2102,11 +2102,44 @@ html.yt-rework .ytr-pl-add-btn.is-saved:focus-visible {
   box-shadow: inset 0 0 0 1px var(--lt-accent), 0 0 0 2px var(--lt-surface), 0 0 0 4px var(--lt-accent-strong) !important;
 }
 
-html.yt-rework :is(.ytr-pl-add-btn, .ytr-pl-toast, .ytr-pl-panel) {
+html.yt-rework .ytr-pl-add-btn,
+html.yt-rework .ytr-pl-toast,
+html.yt-rework .ytr-pl-panel {
   direction: ltr !important;
 }
-html.yt-rework :is(.ytr-pl-row-label, .ytr-pl-input) {
+html.yt-rework .ytr-pl-row-label,
+html.yt-rework .ytr-pl-input {
   unicode-bidi: plaintext !important;
+}
+
+html.yt-rework #yt-rework-learning,
+html.yt-rework #yt-rework-focus-strip,
+html.yt-rework #yt-rework-speed-bar,
+html.yt-rework #ytr-subs-header .ytr-subs-title,
+html.yt-rework #ytr-subs-header .ytr-vip-toggle,
+html.yt-rework .ytr-ovf-menu {
+  direction: ltr !important;
+}
+html.yt-rework #yt-rework-learning .ytr-card-name,
+html.yt-rework #yt-rework-learning .ytr-cont-title,
+html.yt-rework #yt-rework-learning .ytr-user-text,
+html.yt-rework #yt-rework-learning .ytr-course-name,
+html.yt-rework #yt-rework-learning .ytr-resume-hint,
+html.yt-rework #yt-rework-learning .ytr-module-name,
+html.yt-rework #yt-rework-learning .ytr-lec-title,
+html.yt-rework #yt-rework-learning .ytr-input,
+html.yt-rework #yt-rework-focus-strip .ytr-fs-back-name,
+html.yt-rework #yt-rework-focus-strip .ytr-lec-title,
+html.yt-rework .ytr-ovf-item:not(.ytr-ovf-archive) {
+  unicode-bidi: plaintext !important;
+}
+html.yt-rework #yt-rework-learning .ytr-card-name,
+html.yt-rework #yt-rework-learning .ytr-cont-title,
+html.yt-rework #yt-rework-learning .ytr-course-name,
+html.yt-rework #yt-rework-learning .ytr-module-name,
+html.yt-rework #yt-rework-learning .ytr-lec-title,
+html.yt-rework #yt-rework-focus-strip .ytr-lec-title {
+  text-align: left !important;
 }
 
 html.yt-rework .ytr-pl-panel {
