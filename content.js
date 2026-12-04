@@ -5420,8 +5420,8 @@ function closeOverflowMenus() {
 }
 
 function closeOverflowMenuIn(row) {
-  const wrap = openOverflowWrap();
-  if (!wrap || !row.contains(wrap)) return;
+  const wrap = row.querySelector(".ytr-ovf.is-open");
+  if (!wrap) return;
   const hadFocus = wrap.contains(document.activeElement);
   closeOverflowMenus();
   const btn = hadFocus && wrap.querySelector(".ytr-ovf-btn");
