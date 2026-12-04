@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.44** (4 December 2026; merged, not uploaded or tagged) — Performance: twenty style rules no
+  longer run against every element of the page. Each ended in a bare `:is(a, b, …)`, which gives
+  Chrome no class, id or tag to file the rule under, so it tried the rule on every element at every
+  style recalculation. They are now plain selector lists with the same declarations, order and
+  specificity (nine of them start with `:root.yt-rework` to keep it), and every element's computed
+  style is unchanged. In the benchmark, style and layout work is 4.9% lower on load and 7.3% lower
+  per batch of rows on Subscriptions, and 5.7% and 10.9% lower on a playlist page. `npm run lint`
+  now rejects a selector that ends in a bare `:is()` or `:where()`.
 - **v1.2.43** (4 December 2026; merged, not uploaded or tagged) — On a playlist page, the Add panel
   keeps keyboard focus when it is redrawn while open (the topics changed in another tab or on
   another device, or an add failed): focus stays on the same topic's row, or on the nearest row if
