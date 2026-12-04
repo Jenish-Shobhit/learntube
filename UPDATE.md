@@ -62,6 +62,16 @@ The pages only imitate YouTube's structure (no YouTube script runs; requests nev
 Use the numbers to see relative cost and regressions between versions, not as what users see on the
 real site.
 
+One stylesheet rule came out of these measurements, and `npm run lint` enforces it: **do not end a
+selector in a bare `:is(…)` or `:where(…)`**, as in `html.yt-rework ytd-browse :is(.a, .b)`. Chrome
+files each rule under the class, id or tag of its last part and tries it only on elements that have
+one. A last part that is only `:is()` has none, so the rule is tried on every element at every style
+recalculation; twenty such rules cost about 6% of the style and layout time on Subscriptions. Write
+the alternatives as a list (`… .a, … .b`). `:is()` takes the specificity of its most specific
+alternative, so an alternative that is a tag loses one class when written out: where it sat beside a
+class, start that selector with `:root.yt-rework` instead of `html.yt-rework` (the same element, one
+class more and one tag less), which is why nine selectors in the stylesheet begin that way.
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
