@@ -1011,24 +1011,34 @@ function rowLinkUrl(href) {
   }
 }
 
+function rowPartWithId(row, id, selector) {
+  return document.getElementById(id) ? row.querySelector(selector) : null;
+}
+
 function playlistRowLinkFor(renderer) {
   return (
-    renderer.querySelector("a#thumbnail[href]") ||
-    renderer.querySelector("a#wc-endpoint[href]") ||
+    rowPartWithId(renderer, "thumbnail", "a:is(#thumbnail)[href]") ||
+    rowPartWithId(renderer, "wc-endpoint", "a:is(#wc-endpoint)[href]") ||
     renderer.querySelector("a[href*='watch']")
   );
 }
 
 function progressBarFor(renderer) {
   return (
-    renderer.querySelector(
-      "ytd-thumbnail-overlay-resume-playback-renderer #progress"
+    rowPartWithId(
+      renderer,
+      "progress",
+      "ytd-thumbnail-overlay-resume-playback-renderer :is(#progress)"
     ) ||
-    renderer.querySelector(
-      "yt-thumbnail-overlay-progress-bar-view-model #progress"
+    rowPartWithId(
+      renderer,
+      "progress",
+      "yt-thumbnail-overlay-progress-bar-view-model :is(#progress)"
     ) ||
-    renderer.querySelector(
-      "#progress.ytd-thumbnail-overlay-resume-playback-renderer"
+    rowPartWithId(
+      renderer,
+      "progress",
+      ":is(#progress).ytd-thumbnail-overlay-resume-playback-renderer"
     ) ||
     renderer.querySelector('[class*="ProgressBarSegment" i]')
   );
@@ -1050,8 +1060,8 @@ function progressRatioOf(bar) {
 
 function playlistVideoTitleElementFor(renderer) {
   return (
-    renderer.querySelector("a#video-title") ||
-    renderer.querySelector("#video-title") ||
+    rowPartWithId(renderer, "video-title", "a:is(#video-title)") ||
+    rowPartWithId(renderer, "video-title", ":is(#video-title)") ||
     renderer.querySelector(
       ":is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)"
     )
@@ -1065,8 +1075,10 @@ function playlistVideoTitleOf(el) {
 
 function durationBadgeFor(renderer) {
   return (
-    renderer.querySelector(
-      "ytd-thumbnail-overlay-time-status-renderer #text"
+    rowPartWithId(
+      renderer,
+      "text",
+      "ytd-thumbnail-overlay-time-status-renderer :is(#text)"
     ) ||
     renderer.querySelector(
       'ytd-thumbnail-overlay-time-status-renderer [class*="time-status" i]'
@@ -1085,7 +1097,7 @@ function playlistVideoDurationOf(el) {
 }
 
 function playlistIndexElementFor(renderer) {
-  return renderer.querySelector("#index");
+  return rowPartWithId(renderer, "index", ":is(#index)");
 }
 
 function playlistVideoOrderOf(el, url) {
