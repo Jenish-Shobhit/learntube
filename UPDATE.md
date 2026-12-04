@@ -218,6 +218,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.48** (4 December 2026; merged, not uploaded or tagged) — On Subscriptions and Home, a row
+  that YouTube reuses for a different video is now read again. Until now the row kept the first
+  video's read and archived marks and the first creator's stars and blocked state, and a star, Save
+  or Archive click acted on the video that was no longer shown. LearnTube now watches each row it
+  has marked for a changed link or changed contents, and a pass re-reads only the rows that changed.
+  A reused row gets the new video's and creator's state, and an open "···" menu on it closes. If
+  Save or Archive is clicked in a menu opened for the video that was just replaced, the menu closes
+  and nothing is saved. Tested on stub pages only: whether the real YouTube reuses rows this way is
+  not confirmed.
 - **v1.2.47** (4 December 2026; merged, not uploaded or tagged) — Performance: a tracked playlist
   page costs less as it grows. LearnTube reads every row again each time YouTube adds a batch of
   100, and each row took up to 14 searches and two or three parses of its link, so every batch cost
