@@ -3129,30 +3129,66 @@ function restampBlocked() {
     });
 }
 
+const RESTAMP_INPUT_ATTRIBUTES = [
+  "href", "class", "id", "hidden", "page-subtype", "data-ytr-chan", "data-ytr-blocked",
+];
 let blockedSweepTimer = null;
-function reapplyBlockedSweep() {
-  if (onSearchRoute()) {
-    if (blockedSweepTimer) {
-      clearInterval(blockedSweepTimer);
-      blockedSweepTimer = null;
-    }
-    return;
-  }
-  restampBlocked();
+let pageChangedSinceRestamp = false;
+let restampedPath = null;
+let restampedEnabled = null;
+let restampedBlocked = null;
+const restampInputObserver = new MutationObserver(() => {
+  pageChangedSinceRestamp = true;
+  restampInputObserver.disconnect();
+});
+
+function watchRestampInputs() {
+  pageChangedSinceRestamp = false;
+  restampedPath = location.pathname;
+  restampedEnabled = reworkEnabled;
+  restampedBlocked = blockedCache;
+  restampInputObserver.observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: RESTAMP_INPUT_ATTRIBUTES,
+  });
+}
+
+function restampInputsChanged() {
+  return (
+    pageChangedSinceRestamp ||
+    restampInputObserver.takeRecords().length > 0 ||
+    restampedPath !== location.pathname ||
+    restampedEnabled !== reworkEnabled ||
+    restampedBlocked !== blockedCache
+  );
+}
+
+function stopBlockedSweep() {
   if (blockedSweepTimer) clearInterval(blockedSweepTimer);
   blockedSweepTimer = null;
+  restampInputObserver.disconnect();
+}
+
+function reapplyBlockedSweep() {
+  stopBlockedSweep();
+  if (onSearchRoute()) return;
+  restampBlocked();
   if (
     (!reworkEnabled || isEmptyKind(blockedCache)) &&
     !document.querySelector("[data-ytr-blocked]")
   )
     return;
+  watchRestampInputs();
   let ticks = 0;
   blockedSweepTimer = setInterval(() => {
-    restampBlocked();
-    if (++ticks >= 12) {
-      clearInterval(blockedSweepTimer);
-      blockedSweepTimer = null;
+    if (restampInputsChanged()) {
+      restampInputObserver.disconnect();
+      restampBlocked();
+      watchRestampInputs();
     }
+    if (++ticks >= 12) stopBlockedSweep();
   }, 400);
 }
 
