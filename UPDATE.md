@@ -208,6 +208,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.42** (4 December 2026; merged, not uploaded or tagged) — On a right-to-left YouTube
+  (Arabic, Hebrew, Persian, Urdu), LearnTube's own English labels read left to right in the Library,
+  the course view, the focus strip, the speed control, the Subscriptions header and the inbox menu:
+  "3 of 10 lectures" no longer shows as "of 10 lectures 3", and arrows sit on the correct side
+  ("Next lecture →"). Topic, playlist and lecture names written in a right-to-left script keep their
+  own order and punctuation.
 - **v1.2.41** (4 December 2026; merged, not uploaded or tagged) — The inbox row's ··· menu works
   from the keyboard: opening it with Enter or Space moves focus to its first item, the arrow keys,
   Home and End move between items, Escape closes it and returns focus to ···, and it also closes
