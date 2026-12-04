@@ -1002,6 +1002,15 @@ function videoIdFromHref(href) {
   return m ? m[1] : null;
 }
 
+function rowLinkUrl(href) {
+  if (!href) return null;
+  try {
+    return new URL(href, location.origin);
+  } catch (_) {
+    return null;
+  }
+}
+
 function progressRatioFor(renderer) {
   const bar =
     renderer.querySelector(
@@ -1056,10 +1065,10 @@ function playlistVideoDurationFor(renderer) {
   return parseDurationToSeconds(label) !== null ? label : null;
 }
 
-function playlistVideoOrderFor(renderer, href) {
+function playlistVideoOrderFor(renderer, url) {
   const el = renderer.querySelector("#index");
   let n = parseInt(el ? el.textContent : "", 10);
-  if (!(n > 0)) n = parseInt(hrefParam(href, "index"), 10);
+  if (!(n > 0)) n = parseInt(url.searchParams.get("index"), 10);
   return n > 0 ? n : null;
 }
 
@@ -1244,12 +1253,13 @@ function scrapePlaylistPage() {
       r.querySelector("a#wc-endpoint[href]") ||
       r.querySelector("a[href*='watch']");
     const href = a && a.getAttribute("href");
-    const rowList = hrefParam(href, "list");
+    const url = rowLinkUrl(href);
+    const rowList = url && url.searchParams.get("list");
     if (rowList !== listId) {
       if (!rowList) unreadable = true;
       return;
     }
-    const id = videoIdFromHref(href);
+    const id = url.searchParams.get("v") || videoIdFromHref(href);
     if (!id) unreadable = true;
     if (!id || seen.has(id)) return;
     seen.add(id);
@@ -1260,7 +1270,7 @@ function scrapePlaylistPage() {
     const vDuration = playlistVideoDurationFor(r);
     if (vDuration) video.duration = vDuration;
     if (onPlaylistPage) {
-      const vOrder = playlistVideoOrderFor(r, href);
+      const vOrder = playlistVideoOrderFor(r, url);
       if (vOrder) video.order = vOrder;
     }
     videos.push(video);
