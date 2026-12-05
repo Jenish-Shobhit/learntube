@@ -218,6 +218,11 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.59** (5 December 2026; merged, not uploaded or tagged) — Keyboard focus stays clear of
+  YouTube's top bar. At 200% zoom with many topics, Home in a row's "···" menu could put the first
+  topic under the bar, and Escape could leave the "···" button hidden there; both are now scrolled
+  into view below it. In the Library, a redraw caused by another tab no longer scrolls the page to a
+  focused control that is hidden under the bar.
 - **v1.2.58** (5 December 2026; merged, not uploaded or tagged) — Saved videos: six fixes from a
   second review. A double-click, or two quick clicks, on Remove in the Library removes one video,
   and its Undo still works. Undo always puts the video back, in its old place with its title and
