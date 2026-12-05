@@ -833,6 +833,11 @@ const SAVED_TOAST_MS = 5000;
 const SAVED_TOAST_UNDO_MS = 8000;
 let savedToast = null;
 
+function inWindow(el) {
+  const box = el.getBoundingClientRect();
+  return box.bottom > 0 && box.top < window.innerHeight && box.width > 0;
+}
+
 function focusInView(el) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: "nearest" });
@@ -2958,6 +2963,7 @@ function renderLearningHome() {
   const focusBefore = root.contains(active)
     ? libraryFocusSnapshot(root, active)
     : null;
+  const focusWasShown = !!focusBefore && inWindow(active);
   const toastFocus = !!savedToast && savedToast.el.contains(active);
   renderLearningInto(root);
   libraryStateSlots(root, false).forEach((slot, key) => {
@@ -2969,7 +2975,8 @@ function renderLearningHome() {
     if (sel) refocus.setSelectionRange(sel[0], sel[1], sel[2]);
   } else if (focusBefore) {
     const target = libraryFocusTarget(root, focusBefore);
-    if (target) target.focus({ preventScroll: true });
+    if (target && focusWasShown) focusInView(target);
+    else if (target) target.focus({ preventScroll: true });
   }
   applySavedFocus(root);
   holdSavedFocus(root);
@@ -3173,7 +3180,7 @@ function onLearningKeydown(e) {
   if (e.key === "Escape" && openMenu) {
     closeCardMenus();
     const menuBtn = openMenu.querySelector(".ytr-card-ovf-btn");
-    if (menuBtn) menuBtn.focus({ preventScroll: true });
+    if (menuBtn) focusInView(menuBtn);
     return;
   }
   if (e.key === "Escape" && addTileOpen && e.target.closest(".ytr-add-tile")) {

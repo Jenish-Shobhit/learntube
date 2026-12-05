@@ -1177,6 +1177,13 @@ html.yt-rework #yt-rework-learning .ytr-back {
     color var(--lt-dur-med) var(--lt-ease-std),
     border-color var(--lt-dur-med) var(--lt-ease-std) !important;
 }
+html.yt-rework #yt-rework-learning button[class],
+html.yt-rework #yt-rework-learning a[href],
+html.yt-rework #yt-rework-learning input[class],
+html.yt-rework #yt-rework-learning [tabindex="0"] {
+  scroll-margin-top: 72px !important;
+  scroll-margin-bottom: 8px !important;
+}
 html.yt-rework #yt-rework-learning .ytr-back:hover {
   background: var(--lt-surface-2) !important;
   color: var(--lt-text) !important;
@@ -1654,6 +1661,10 @@ html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-fs-back {
 html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-fs-back:hover {
   color: var(--lt-accent) !important;
 }
+html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-fs-back:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lt-focus-ring) !important;
+}
 html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-fs-where {
   font-size: var(--lt-fs-xs) !important;
   color: var(--lt-text-3) !important;
@@ -1738,6 +1749,10 @@ html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-lec {
 }
 html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-lec:hover {
   background: var(--lt-surface-2) !important;
+}
+html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-lec:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lt-focus-ring) !important;
 }
 html.yt-rework ytd-watch-flexy #yt-rework-focus-strip .ytr-lec-mark {
   flex-shrink: 0 !important;
