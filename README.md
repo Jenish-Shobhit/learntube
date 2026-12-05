@@ -20,7 +20,9 @@ switch, with a per-surface switch for any piece you want handed back.
 - **Shorts, gone.** Shelves, tiles, the sidebar entry and a channel's Shorts
   tab are hidden, in any language. A link to a Short opens the normal player.
 - **Subscriptions as an inbox.** A compact two-line list. Opened videos dim,
-  you can star creators, filter to your VIPs and save a video to a topic.
+  you can star creators, filter to your VIPs and save a video to a topic. A
+  saved video shows a small dot on its **···** button and is listed in that
+  topic, where you can tick it done or remove it.
 - **A Learning home.** Your own library of YouTube playlists ("topics"), with
   progress per course, a "Continue where you left off" row and a lecture
   checklist, in place of the recommendation-stuffed home page.
@@ -65,9 +67,10 @@ Click the toolbar icon any time to flip the master switch.
 
 - **No data is collected, sold, or shared.** No servers, analytics or accounts.
 - **All state lives on your device**, in the browser's own storage. Settings
-  (switches, topics, stars, blocked channels) sync via your own browser account
-  if sync is on; watched progress, lecture ticks and read/archived state stay
-  local. **Nothing is ever sent off-device by the extension.**
+  (switches, topics with the ids of videos saved to them, stars, blocked
+  channels) sync via your own browser account if sync is on; watched progress,
+  lecture ticks, read/archived state and saved videos' titles, creator names and
+  done ticks stay local. **Nothing is ever sent off-device by the extension.**
 - **No remote code.** Only the JavaScript and CSS in this folder runs. The one
   network call it makes is a same-origin fetch of the page of a playlist you
   added as a topic, to read its public title and lecture data.

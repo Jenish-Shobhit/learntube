@@ -218,6 +218,35 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.52** (5 December 2026; merged, not uploaded or tagged) — The check that keeps the helpers
+  shared by the popup and the content script identical now covers the list of synced keys and the
+  map of legacy settings fields. Both were on the "allowed to differ" list because the popup spelled
+  two keys as plain strings, so a change to one copy would have gone unreported; they decide which
+  synced items each side reads. The popup now writes both exactly as the content script does.
+  Nothing a user can see changes.
+- **v1.2.51** (5 December 2026; merged, not uploaded or tagged) — Videos saved from the inbox's
+  "···" menu are now listed in the Library. Until now "Save to topic" stored the video's id in the
+  topic and nothing ever showed it. A topic card counts them ("0 of 16 lectures · 2 saved"), and the
+  course view has a "Saved videos" section, newest first, where each video can be opened, ticked
+  done or removed (with Undo). In the menu a topic that already holds the video shows a ✓, and
+  choosing it again takes the video out; a short line at the foot of the page confirms each change,
+  and a saved row keeps a small dot on its "···" button. A topic holds at most 50 saved videos. The
+  topic syncs the ids only; titles, creator names and done ticks stay on this device (local storage
+  `saved`), so a video saved before this version or on another device is listed as "Saved video"
+  until its watch page or its Subscriptions row is next seen. A click on the confirmation, on the
+  menu's heading or separator, or on the space around the stars no longer opens the row's video (the
+  last two were already so in v1.2.28). The Library side and the watch-page title were checked on
+  the real YouTube, signed out; the inbox side on stub pages, with the row's title and creator
+  selectors checked read-only on a real Subscriptions page.
+- **v1.2.50** (5 December 2026; merged, not uploaded or tagged) — On a playlist page, the "Add to
+  LearnTube" panel keeps keyboard focus where the user put it. If the topic that had focus was
+  deleted in another tab, focus used to jump to the next topic in the list, so Enter filed the
+  playlist under a topic the user never chose; it now goes to "+ New topic". The Add button of the
+  "New topic" form is no longer disabled while it saves (it is marked busy and ignores a second
+  press instead), so focus is not dropped to the page, and after a save that fails Enter can be
+  pressed again. When the panel is redrawn because the topics changed elsewhere, a long list keeps
+  its scroll position and the focused row stays in view; before, the list jumped back to the top
+  with focus on a row that could not be seen. Tested on stub pages.
 - **v1.2.49** (4 December 2026; merged, not uploaded or tagged) — On a Mac, the speed keys now work
   when the key is typed with Option. On layouts such as German, `[` and `]` are Option+5 and
   Option+6. Chrome reports Option as Alt, and LearnTube ignored every key pressed with Alt, so the
