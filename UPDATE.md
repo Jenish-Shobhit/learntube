@@ -218,6 +218,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.58** (5 December 2026; merged, not uploaded or tagged) — Saved videos: six fixes from a
+  second review. - A double-click, or two quick clicks, on Remove in the Library removes one video,
+  and its Undo still works. - Undo always puts the video back, in its old place with its title and
+  tick, even in a topic that holds more than 50. When a topic is over the limit, the message says
+  how many it holds and how many to remove. - A saved row's "···" button keeps its "(saved)" name
+  when YouTube redraws the row. - If the topic was deleted in another tab, Undo and the menu say so
+  instead of doing nothing. - After a Remove, a Library redraw no longer pulls focus back or scrolls
+  the page once you have moved on. - The confirmation sits after the lecture row, never inside a
+  link, and stays put while the Library redraws, so a screen reader announces it once.
 - **v1.2.57** (5 December 2026; merged, not uploaded or tagged) — Subscriptions stays light while
   you use it. Once the page has settled, a change inside one or a few rows (a thumbnail loading, a
   hover preview, a badge) used to make LearnTube go over all of the page's rows again, about 3 ms
