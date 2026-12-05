@@ -1,8 +1,14 @@
 const SETTINGS_KEY = "settings";
+const TOPICS_KEY = "topics";
+const STARS_KEY = "stars";
 const BLOCKED_KEY = "blocked";
-const SYNC_KEYS = [SETTINGS_KEY, "topics", "stars", BLOCKED_KEY];
+const SYNC_KEYS = [SETTINGS_KEY, TOPICS_KEY, STARS_KEY, BLOCKED_KEY];
 const DEFAULT_SETTINGS = { masterEnabled: true };
-const LEGACY_FIELD = { topics: "topics", stars: "stars", blocked: "blockedCreators" };
+const LEGACY_FIELD = {
+  [TOPICS_KEY]: "topics",
+  [STARS_KEY]: "stars",
+  [BLOCKED_KEY]: "blockedCreators",
+};
 const MIRROR_TAG = "mirrorTag";
 const MIRROR_FROM = "mirrorFrom";
 const MIRROR_BUDGET = 7000;
@@ -55,6 +61,10 @@ function speedKeyModifiersOk(e) {
     navigator.platform ||
     "";
   return /mac/i.test(platform) && typeof e.key === "string" && e.key.length === 1;
+}
+
+function isHeldEnter(e) {
+  return e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229;
 }
 
 const master = document.getElementById("master-toggle");
@@ -456,6 +466,16 @@ speedKeyCaps.forEach(([el]) => {
     else startCapture(el);
   });
 });
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!isHeldEnter(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  true
+);
 
 document.addEventListener(
   "keydown",

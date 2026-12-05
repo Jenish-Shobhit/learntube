@@ -218,6 +218,34 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.54** (5 December 2026; merged, not uploaded or tagged) — Holding Enter on one of
+  LearnTube's controls now acts once. Since v1.2.33 to v1.2.41 keyboard focus stays on, or moves
+  next to, the control just used, so every repeat of a held Enter was another click: on a row's
+  "···" button it saved the video to the first topic, after Archive it changed the next row's
+  creator rating, in the popup it unblocked every channel on the Blocked list, on List/Grid it made
+  over a hundred synced writes and ran into Chrome's write limit, and it flipped a lecture tick, a
+  topic card, the playlist page's Add panel and the Show feed pill again and again. A repeated Enter
+  (not a second press) inside LearnTube's own controls is now dropped; Space, typing and input
+  methods are unaffected, and YouTube's own controls are untouched. After Archive from the keyboard,
+  focus goes to the next row's "···" button instead of its first star. Choosing the view that is
+  already chosen writes nothing. In a long "···" menu the focused item is kept in view. A menu left
+  open on a Subscriptions page that is hidden behind another page is closed, and no longer swallows
+  the first Escape. Tested on stub pages with generated key repeats, not with a physical keyboard on
+  the real YouTube.
+- **v1.2.53** (5 December 2026; merged, not uploaded or tagged) — A lecture that was ticked and then
+  unticked under v1.2.35 or earlier now completes once it is watched. Those versions stored the
+  untick as "not done" even for a lecture that had not been watched, and that mark was carried
+  forward for ever, so the Library kept such a lecture open after the user watched it on YouTube.
+  v1.2.36 stopped writing that record but did not repair the ones already stored. The stale mark is
+  now dropped at the moment the lecture goes from not watched to watched. A lecture the user unticks
+  after watching it stays unticked, as before. Tested on stub pages, including the upgrade from
+  v1.2.28 in one profile.
+- **v1.2.52** (5 December 2026; merged, not uploaded or tagged) — The check that keeps the helpers
+  shared by the popup and the content script identical now covers the list of synced keys and the
+  map of legacy settings fields. Both were on the "allowed to differ" list because the popup spelled
+  two keys as plain strings, so a change to one copy would have gone unreported; they decide which
+  synced items each side reads. The popup now writes both exactly as the content script does.
+  Nothing a user can see changes.
 - **v1.2.51** (5 December 2026; merged, not uploaded or tagged) — Videos saved from the inbox's
   "···" menu are now listed in the Library. Until now "Save to topic" stored the video's id in the
   topic and nothing ever showed it. A topic card counts them ("0 of 16 lectures · 2 saved"), and the

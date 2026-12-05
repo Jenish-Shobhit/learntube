@@ -4,8 +4,12 @@ export const DUPLICATED_FILES = ["popup.js", "content.js"];
 
 export const SHARED_HELPERS = [
   "SETTINGS_KEY",
+  "TOPICS_KEY",
+  "STARS_KEY",
   "BLOCKED_KEY",
+  "SYNC_KEYS",
   "DEFAULT_SETTINGS",
+  "LEGACY_FIELD",
   "DEFAULT_TOGGLES",
   "MIRROR_TAG",
   "MIRROR_FROM",
@@ -24,14 +28,13 @@ export const SHARED_HELPERS = [
   "isEmptyKind",
   "isBindableKey",
   "speedKeyModifiersOk",
+  "isHeldEnter",
   "readSpeedStep",
   "readSpeedKey",
   "hasOwn",
 ];
 
 export const ALLOWED_TO_DIFFER = [
-  "SYNC_KEYS",
-  "LEGACY_FIELD",
   "syncValue",
   "withMirror",
   "syncFailureText",

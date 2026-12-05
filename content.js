@@ -138,6 +138,27 @@ function syncRouteStamp() {
 window.addEventListener("popstate", syncRouteStamp);
 window.addEventListener("yt-navigate-finish", syncRouteStamp);
 
+const LEARNTUBE_UI =
+  '[id^="ytr-"], [id^="yt-rework-"], [class^="ytr-"], [class*=" ytr-"]';
+
+function isHeldEnter(e) {
+  return e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229;
+}
+
+function inLearnTubeUi(node) {
+  return !!node && typeof node.closest === "function" && !!node.closest(LEARNTUBE_UI);
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!isHeldEnter(e) || !inLearnTubeUi(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  true
+);
+
 const LEARNING_ROOT_ID = "yt-rework-learning";
 
 let topicsCache = [];
@@ -812,10 +833,6 @@ const SAVED_TOAST_MS = 5000;
 const SAVED_TOAST_UNDO_MS = 8000;
 let savedToast = null;
 
-function heldActivation(e) {
-  return e.repeat && (e.key === "Enter" || e.key === " ");
-}
-
 function focusInView(el) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: "nearest" });
@@ -898,10 +915,6 @@ function showSavedToast(parts, opts) {
     e.stopPropagation();
   });
   el.addEventListener("keydown", (e) => {
-    if (heldActivation(e)) {
-      e.preventDefault();
-      return;
-    }
     if (e.key !== "Escape" || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1447,7 +1460,9 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
       if (!v.duration && p.duration) v.duration = p.duration;
       v.watched = !!f.watched || !!p.watched;
       v.ratio = Math.max(f.ratio || 0, p.ratio || 0);
-      if (!("done" in v) && "done" in p) v.done = p.done;
+      const becameWatched = !p.watched && !!f.watched;
+      if (!("done" in v) && "done" in p && !(becameWatched && p.done === false))
+        v.done = p.done;
       if (!v.order && p.order) v.order = p.order;
       merged.push(v);
     } else {
@@ -3064,8 +3079,7 @@ function handleAction(action, el) {
   }
 
   if (action === "peek-view") {
-    setPeekView(el.dataset.view);
-    renderLearningHome();
+    if (setPeekView(el.dataset.view)) renderLearningHome();
     return;
   }
 
@@ -3155,10 +3169,6 @@ function onLearningClick(e) {
 
 function onLearningKeydown(e) {
   if (e.isComposing || e.keyCode === 229) return;
-  if (heldActivation(e) && e.target.matches('[data-action="saved-done"], [data-action="saved-remove"]')) {
-    e.preventDefault();
-    return;
-  }
   const openMenu = e.target.closest(".ytr-card-ovf.is-open");
   if (e.key === "Escape" && openMenu) {
     closeCardMenus();
@@ -3608,6 +3618,7 @@ const retrySubsDecoration = makeBoundedRetry(
     }
     if (!browseLive(browse, SUBS_PATH)) {
       subsDecorateObserver.disconnect();
+      closeOverflowMenus();
       return true;
     }
     const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
@@ -3782,7 +3793,9 @@ function mutatePeekView(view, done) {
 }
 
 function setPeekView(view) {
-  peekView = view === "list" ? "list" : "grid";
+  const next = view === "list" ? "list" : "grid";
+  if (next === peekView) return false;
+  peekView = next;
   document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   mutatePeekView(peekView, (ok) => {
     if (ok) return;
@@ -3793,6 +3806,7 @@ function setPeekView(view) {
     if (peekOn) decorateHomeWithRetry();
   });
   if (peekOn) decorateHomeWithRetry();
+  return true;
 }
 
 function decorateHome() {
@@ -6047,7 +6061,7 @@ function openOverflowMenu(wrap, focusFirstItem) {
   document.addEventListener("focusin", onOverflowFocusIn, true);
   document.addEventListener("keydown", onOverflowKeydown, true);
   const first = menu.querySelector(OVF_MENU_ITEMS);
-  if (focusFirstItem && first) first.focus({ preventScroll: true });
+  if (focusFirstItem && first) focusInView(first);
 }
 
 function onOverflowOutside(e) {
@@ -6063,7 +6077,8 @@ function onOverflowFocusIn(e) {
 function onOverflowKeydown(e) {
   if (e.isComposing || e.keyCode === 229) return;
   const wrap = openOverflowWrap();
-  if (!wrap) return closeOverflowMenus();
+  if (!wrap || !wrap.getClientRects().length || !browseLive(subsBrowse(), SUBS_PATH))
+    return closeOverflowMenus();
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -6073,11 +6088,6 @@ function onOverflowKeydown(e) {
     return;
   }
   if (!wrap.contains(e.target)) return;
-  if (heldActivation(e) && e.target.matches('[role="menuitemcheckbox"]')) {
-    e.preventDefault();
-    e.stopPropagation();
-    return;
-  }
   const items = Array.from(wrap.querySelectorAll(OVF_MENU_ITEMS));
   if (!items.length) return;
   const at = items.indexOf(e.target);
@@ -6089,7 +6099,7 @@ function onOverflowKeydown(e) {
   else return;
   e.preventDefault();
   e.stopPropagation();
-  next.focus({ preventScroll: true });
+  focusInView(next);
 }
 
 function focusAfterArchive(archivedBtn) {
@@ -6102,10 +6112,7 @@ function focusAfterArchive(archivedBtn) {
     (b) => archivedBtn.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
   );
   const target = after || shown[shown.length - 1];
-  if (!target) return;
-  const controls = target.closest(".ytr-ovf").parentElement;
-  const first = controls && controls.querySelector(".ytr-star, .ytr-ovf-btn");
-  (first || target).focus({ preventScroll: true });
+  if (target) target.focus({ preventScroll: true });
 }
 
 let vipFilterOn = false;
