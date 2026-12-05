@@ -24,6 +24,12 @@ install steps, see the [README](../README.md).
   video to a learning topic — all without leaving the page, including on rows
   that load as you scroll. A collab video shared by several channels has no
   one creator to star, so it shows no star (its **···** menu still works).
+  In a row's **···** menu each topic shows a ✓ when the video is saved there;
+  pick a topic to save the video, pick a ticked one to take it out again. A
+  short line at the foot of the page confirms "Saved to <topic>" or "Removed
+  from <topic>" (with **Undo**), and a saved row keeps a small dot on its
+  **···** button. A topic holds up to 50 saved videos; past that LearnTube
+  says so and saves nothing.
   Like the List Peek below, the inbox draws video rows only — an in-feed ad has
   no two-line form, so it isn't drawn there.
 - **A Learning home — with Peek.** The recommendation-stuffed home page is
@@ -40,11 +46,16 @@ install steps, see the [README](../README.md).
   the end once and LearnTube records each row as it loads). Progress is
   otherwise read off YouTube's own resume bars, only for playlists you've
   added, and you can tick (or un-tick) a lecture by hand when the scrape and
-  reality disagree. Continue, Resume, the lecture rows, and a lecture page's
-  Back / Previous / Next / Up next links switch pages in-app, as quickly as
-  YouTube's own Next button, instead of reloading YouTube. Whatever you're
-  typing in the Library — a new topic name, a pasted link — stays put while
-  progress updates from another tab.
+  reality disagree. Videos you save to a topic from the inbox are counted on
+  its card ("3 of 12 lectures · 2 saved", or "2 saved videos" for a topic
+  without playlists) and listed, newest first, under **Saved videos** in the
+  course: tick one done, open it, or **Remove** it (with **Undo**). A video
+  saved on another device is listed as "Saved video" until this device sees
+  it, on its watch page or in your Subscriptions. Continue, Resume, the
+  lecture rows, and a lecture page's Back / Previous / Next / Up next links
+  switch pages in-app, as quickly as YouTube's own Next button, instead of
+  reloading YouTube. Whatever you're typing in the Library — a new topic name,
+  a pasted link — stays put while progress updates from another tab.
   Press **Show feed** to reveal, on request, exactly what the algorithm would
   have shown you — underneath your topics, in a calm two-line List or a Grid
   view, three across on a wide window (your choice is remembered). It's
