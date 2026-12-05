@@ -858,18 +858,36 @@ function armSavedToast(t) {
   }, t.ms);
 }
 
-function placeSavedToast(anchor) {
+const SAVED_TOAST_NO_NEST =
+  'a, button, label, summary, select, textarea, [role="button"], [role="link"], [role^="menu"], [role="option"], [role="checkbox"], [role="switch"], [role="tab"]';
+
+function savedToastHost(node) {
+  let host = node;
+  for (let up = node.parentElement; up && up !== document.body; up = up.parentElement)
+    if (up.matches(SAVED_TOAST_NO_NEST)) host = up;
+  return host;
+}
+
+function placeSavedToast(anchor, spot) {
   const t = savedToast;
   if (!t) return;
   t.anchor = t.pop && anchor && anchor.isConnected ? anchor : null;
-  if (t.anchor) {
-    if (t.anchor.nextSibling !== t.el) t.anchor.after(t.el);
+  const host = t.anchor ? savedToastHost(spot || t.anchor) : null;
+  if (host) {
+    if (host.nextSibling !== t.el) host.after(t.el);
   } else if (!t.el.isConnected) document.body.appendChild(t.el);
   if (t.pop && !t.el.matches(":popover-open")) {
     try {
       t.el.showPopover();
     } catch (_) {}
   }
+}
+
+function libraryToastSpot(anchor) {
+  const row = anchor.closest(".ytr-lec");
+  if (row) return row;
+  const line = anchor.parentElement;
+  return line && line.querySelector(":scope > input.ytr-input") ? line : anchor;
 }
 
 function placeLibraryToast(root, undoHadFocus) {
@@ -883,9 +901,76 @@ function placeLibraryToast(root, undoHadFocus) {
     if (!anchor) anchor = root.querySelector(".ytr-back");
   }
   if (anchor) t.anchorKey = libraryControlKey(anchor);
-  placeSavedToast(anchor);
+  placeSavedToast(anchor, anchor && libraryToastSpot(anchor));
   const undo = undoHadFocus && t.el.querySelector("button");
   if (undo) undo.focus({ preventScroll: true });
+}
+
+function adoptChildrenAround(oldParent, keep, newParent, pivot, dropPivot) {
+  for (const n of Array.from(oldParent.childNodes)) if (n !== keep) n.remove();
+  const kids = Array.from(newParent.childNodes);
+  const cut = pivot ? kids.indexOf(pivot) : kids.length;
+  keep.before(...kids.slice(0, cut));
+  keep.after(...kids.slice(dropPivot ? cut + 1 : cut));
+}
+
+function adoptAttributes(el, from) {
+  for (const a of Array.from(el.attributes)) if (!from.hasAttribute(a.name)) el.removeAttribute(a.name);
+  for (const a of Array.from(from.attributes))
+    if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value);
+}
+
+function sameLibrarySpot(a, b) {
+  return (
+    !!b &&
+    a.localName === b.localName &&
+    a.className === b.className &&
+    a.getAttribute("data-topic-id") === b.getAttribute("data-topic-id") &&
+    a.getAttribute("data-pl-id") === b.getAttribute("data-pl-id")
+  );
+}
+
+function renderLearningKeepingToast(root, kept) {
+  const t = savedToast;
+  const el = t && t.library && t.el.parentElement && root.contains(t.el.parentElement) ? t.el : null;
+  if (!el) return renderLearningInto(root);
+  const chain = [];
+  for (let n = el.parentElement; n !== root; n = n.parentElement) chain.unshift(n);
+  const indexIn = (n) => Array.prototype.indexOf.call(n.parentElement.children, n);
+  const path = chain.map(indexIn);
+  const spot = indexIn(el);
+  const slots = new Set(kept.values());
+  const fresh = document.createElement("div");
+  renderLearningInto(fresh);
+  const twins = [];
+  let at = fresh;
+  for (let i = 0; i < chain.length && at; i++) {
+    const near = at.children[path[i]];
+    const twin = sameLibrarySpot(chain[i], near)
+      ? near
+      : Array.from(at.children).find((c) => sameLibrarySpot(chain[i], c));
+    at = twin && !slots.has(chain[i]) ? twin : null;
+    twins.push(at);
+  }
+  if (!at) {
+    root.replaceChildren(...fresh.childNodes);
+    return;
+  }
+  let pivot = at.children[spot] || null;
+  const anchor = t.anchorKey && findLibraryControl(fresh, t.anchorKey);
+  if (anchor) {
+    const host = savedToastHost(libraryToastSpot(anchor));
+    if (host.parentElement === at) pivot = host.nextSibling;
+  }
+  let oldParent = root;
+  let newParent = fresh;
+  chain.forEach((keep, i) => {
+    adoptChildrenAround(oldParent, keep, newParent, twins[i], true);
+    adoptAttributes(keep, twins[i]);
+    oldParent = keep;
+    newParent = twins[i];
+  });
+  adoptChildrenAround(oldParent, el, newParent, pivot, false);
 }
 
 function showSavedToast(parts, opts) {
@@ -902,6 +987,7 @@ function showSavedToast(parts, opts) {
     ms: opts.undo ? SAVED_TOAST_UNDO_MS : SAVED_TOAST_MS,
     pop: typeof el.showPopover === "function",
     library: !!opts.library,
+    undo: !!opts.undo,
     anchor: null,
     anchorKey: null,
   };
@@ -946,6 +1032,7 @@ function showSavedToast(parts, opts) {
         const back = t.anchor;
         removeSavedToast();
         if (hadFocus && back && back.isConnected) focusInView(back);
+        else if (hadFocus && t.library) focusVisibleLibraryControl();
         opts.undo(hadFocus);
       });
       el.append(undo);
@@ -953,11 +1040,42 @@ function showSavedToast(parts, opts) {
   );
 }
 
-function savedFullParts(name) {
+function savedToastUndoable() {
+  return !!savedToast && savedToast.undo;
+}
+
+function focusVisibleLibraryControl() {
+  const root = document.getElementById(LEARNING_ROOT_ID);
+  if (!root || !root.getClientRects().length) return;
+  const controls = Array.from(root.querySelectorAll("[data-action], a[href]")).filter(
+    (c) => c.tabIndex >= 0 && c.getClientRects().length > 0
+  );
+  const target =
+    controls.find((c) => {
+      const r = c.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    }) || controls[0];
+  if (target) focusInView(target);
+}
+
+function savedFullParts(name, count) {
+  if (!(count > SAVED_PER_TOPIC_MAX))
+    return [
+      { user: name },
+      " already holds " + SAVED_PER_TOPIC_MAX + " saved videos. Remove one to save another.",
+    ];
   return [
     { user: name },
-    " already holds " + SAVED_PER_TOPIC_MAX + " saved videos. Remove one to save another.",
+    " already holds " + count + " saved videos, and a topic can hold " + SAVED_PER_TOPIC_MAX +
+      ". Remove " + (count - SAVED_PER_TOPIC_MAX + 1) + " to save another.",
   ];
+}
+
+function savedGoneParts(name, restoring) {
+  const tail = restoring
+    ? " no longer exists, so the video wasn't put back."
+    : " no longer exists, so the video wasn't saved.";
+  return name ? [{ user: name }, tail] : ["That topic" + tail];
 }
 
 const UPDATED_NOTICE_TEXT = "LearnTube was updated or turned off — reload this tab.";
@@ -1090,10 +1208,12 @@ function saveVideoToTopic(topicId, videoId, opts, done) {
   if (!topicId || !videoId) return done(false, "");
   const known = topicsCache.find((x) => x.id === topicId);
   const knownIds = topicSavedIds(known);
-  if (known && knownIds.indexOf(videoId) < 0 && knownIds.length >= SAVED_PER_TOPIC_MAX)
-    return done("full", topicDisplayName(known));
+  const limited = !opts.restore;
+  if (limited && known && knownIds.indexOf(videoId) < 0 && knownIds.length >= SAVED_PER_TOPIC_MAX)
+    return done("full", topicDisplayName(known), knownIds.length);
   let outcome = "gone";
   let name = known ? topicDisplayName(known) : "";
+  let count = knownIds.length;
   mutateTopics(
     (s) => {
       outcome = "gone";
@@ -1101,8 +1221,9 @@ function saveVideoToTopic(topicId, videoId, opts, done) {
       if (!t) return;
       name = topicDisplayName(t);
       const ids = topicSavedIds(t);
+      count = ids.length;
       if (ids.indexOf(videoId) >= 0) outcome = "saved";
-      else if (ids.length >= SAVED_PER_TOPIC_MAX) outcome = "full";
+      else if (limited && ids.length >= SAVED_PER_TOPIC_MAX) outcome = "full";
       else {
         const list = Array.isArray(t.videos) ? t.videos : [];
         const at = typeof opts.at === "number" ? Math.max(0, Math.min(opts.at, list.length)) : list.length;
@@ -1114,7 +1235,7 @@ function saveVideoToTopic(topicId, videoId, opts, done) {
     (wrote) => {
       if (!wrote) return done(false, name);
       if (outcome === "saved") writeSavedRecord(videoId, opts);
-      done(outcome, name);
+      done(outcome, name, count);
     }
   );
 }
@@ -2870,7 +2991,7 @@ const SAVED_FOCUS_HOLD_MS = 2000;
 let savedFocusPending = null;
 let savedFocusHold = null;
 
-function holdSavedFocus(root) {
+function holdSavedFocus(root, before) {
   const hold = savedFocusHold;
   if (!hold) return;
   if (Date.now() > hold.until || shownCourseId(root) !== hold.topicId) {
@@ -2879,8 +3000,12 @@ function holdSavedFocus(root) {
   }
   const a = document.activeElement;
   if (a && a !== document.body && a.isConnected) return;
+  if (!before || before.key !== hold.key) {
+    savedFocusHold = null;
+    return;
+  }
   const target = findLibraryControl(root, hold.key);
-  if (target) focusInView(target);
+  if (target) target.focus({ preventScroll: true });
 }
 
 function applySavedFocus(root) {
@@ -2905,19 +3030,45 @@ function applySavedFocus(root) {
   savedFocusHold = { topicId: p.topicId, key: libraryControlKey(target), until: Date.now() + SAVED_FOCUS_HOLD_MS };
 }
 
-function removeSavedFromCourse(topicId, el) {
+const SAVED_RETAP_MS = 500;
+const SAVED_RETAP_PX = 6;
+const savedRemoving = new Set();
+const savedRemoveSpent = new WeakSet();
+let savedRemoveTap = null;
+
+function savedRemoveRepeated(key, el, e) {
+  if (savedRemoving.has(key) || savedRemoveSpent.has(el)) return true;
+  if (!e || !e.detail) return false;
+  if (e.detail > 1) return true;
+  const tap = savedRemoveTap;
+  return (
+    !!tap &&
+    e.timeStamp - tap.at < SAVED_RETAP_MS &&
+    Math.abs(e.clientX - tap.x) <= SAVED_RETAP_PX &&
+    Math.abs(e.clientY - tap.y) <= SAVED_RETAP_PX
+  );
+}
+
+function removeSavedFromCourse(topicId, el, e) {
   const videoId = el.dataset.videoId;
   const root = document.getElementById(LEARNING_ROOT_ID);
   if (!videoId || !root) return;
   const key = libraryControlKey(el);
+  if (savedRemoveRepeated(key, el, e)) return;
+  savedRemoving.add(key);
+  savedRemoveSpent.add(el);
+  if (e && e.detail) savedRemoveTap = { x: e.clientX, y: e.clientY, at: e.timeStamp };
   const removes = Array.from(root.querySelectorAll('[data-action="saved-remove"]'));
   savedFocusPending = { topicId, gone: key, index: removes.indexOf(el) };
   removeVideoFromTopic(topicId, videoId, (outcome, res) => {
+    savedRemoving.delete(key);
     if (outcome !== "removed" && outcome !== "absent") {
+      savedRemoveSpent.delete(el);
       savedFocusPending = null;
       return;
     }
     applySavedFocus(document.getElementById(LEARNING_ROOT_ID));
+    if (outcome === "absent" && savedToastUndoable()) return;
     showSavedToast(["Removed from ", { user: res.name }], {
       library: true,
       undo:
@@ -2930,11 +3081,16 @@ function removeSavedFromCourse(topicId, el) {
 
 function undoSavedRemove(topicId, videoId, res, focusKey) {
   if (focusKey) savedFocusPending = { topicId, want: focusKey };
-  saveVideoToTopic(topicId, videoId, { at: res.at, record: res.record }, (outcome, name) => {
+  const opts = { at: res.at, record: res.record, restore: true };
+  saveVideoToTopic(topicId, videoId, opts, (outcome, name) => {
     if (outcome !== "saved" && focusKey) savedFocusPending = null;
     applySavedFocus(document.getElementById(LEARNING_ROOT_ID));
     if (outcome === "saved") showSavedToast(["Saved to ", { user: name }], { library: true });
-    else if (outcome === "full") showSavedToast(savedFullParts(name), { library: true });
+    else if (outcome === "gone") {
+      showSavedToast(savedGoneParts(name || res.name, true), { library: true });
+      const a = document.activeElement;
+      if (focusKey && (!a || a === document.body)) focusVisibleLibraryControl();
+    }
   });
 }
 
@@ -2965,7 +3121,7 @@ function renderLearningHome() {
     : null;
   const focusWasShown = !!focusBefore && inWindow(active);
   const toastFocus = !!savedToast && savedToast.el.contains(active);
-  renderLearningInto(root);
+  renderLearningKeepingToast(root, kept);
   libraryStateSlots(root, false).forEach((slot, key) => {
     const node = kept.get(key);
     if (node) slot.replaceWith(node);
@@ -2979,7 +3135,7 @@ function renderLearningHome() {
     else if (target) target.focus({ preventScroll: true });
   }
   applySavedFocus(root);
-  holdSavedFocus(root);
+  holdSavedFocus(root, focusBefore);
   placeLibraryToast(root, toastFocus);
 }
 
@@ -2999,7 +3155,7 @@ function showErr(el, msg) {
   if (err) err.textContent = msg || "";
 }
 
-function handleAction(action, el) {
+function handleAction(action, el, e) {
   if (orphaned()) return;
   if (action === "add-topic") {
     const input = rowInput(el);
@@ -3106,7 +3262,7 @@ function handleAction(action, el) {
   }
 
   if (action === "saved-remove") {
-    removeSavedFromCourse(topicId, el);
+    removeSavedFromCourse(topicId, el, e);
     return;
   }
 
@@ -3170,7 +3326,7 @@ function onLearningClick(e) {
   const action = btn.dataset.action;
   if (action && action.indexOf("-key") === -1) {
     e.preventDefault();
-    handleAction(action, btn);
+    handleAction(action, btn, e);
   }
 }
 
@@ -3483,7 +3639,8 @@ function decorateSubscriptions() {
       changed = true;
     }
     if (!byline.querySelector(".ytr-ovf")) {
-      byline.appendChild(buildOverflowControl());
+      const saved = savedIndex().size > 0 && !!byline.closest("[" + SAVED_ROW_ATTR + "]");
+      byline.appendChild(buildOverflowControl(saved));
       changed = true;
     }
   });
@@ -4921,10 +5078,14 @@ let subsSavedFor = [];
 let subsSavedMarked = false;
 const subsSavedUnlabelled = new Set();
 
+function savedRowLabel(saved) {
+  return saved ? "Row actions (saved)" : "Row actions";
+}
+
 function labelSavedRow(row) {
   const btn = row.querySelector(".ytr-ovf-btn");
   if (!btn) return false;
-  const label = row.hasAttribute(SAVED_ROW_ATTR) ? "Row actions (saved)" : "Row actions";
+  const label = savedRowLabel(row.hasAttribute(SAVED_ROW_ATTR));
   if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
   return true;
 }
@@ -4966,24 +5127,29 @@ function savedRowInfo(row) {
   };
 }
 
-function toggleSavedFromRow(topicId, vid, on, row, btn) {
+function toggleSavedFromRow(topicId, vid, on, row, btn, topicName) {
   if (!vid) return;
   if (!on) {
-    saveVideoToTopic(topicId, vid, { info: savedRowInfo(row) }, (outcome, name) => {
+    saveVideoToTopic(topicId, vid, { info: savedRowInfo(row) }, (outcome, name, count) => {
       if (outcome === "saved") showSavedToast(["Saved to ", { user: name }], { anchor: btn });
-      else if (outcome === "full") showSavedToast(savedFullParts(name), { anchor: btn });
+      else if (outcome === "full") showSavedToast(savedFullParts(name, count), { anchor: btn });
+      else if (outcome === "gone")
+        showSavedToast(savedGoneParts(name || topicName, false), { anchor: btn });
     });
     return;
   }
   removeVideoFromTopic(topicId, vid, (outcome, res) => {
-    if (outcome === "absent") showSavedToast(["Removed from ", { user: res.name }], { anchor: btn });
+    if (outcome === "absent" && !savedToastUndoable())
+      showSavedToast(["Removed from ", { user: res.name }], { anchor: btn });
     if (outcome !== "removed") return;
+    const opts = { at: res.at, record: res.record, restore: true };
     showSavedToast(["Removed from ", { user: res.name }], {
       anchor: btn,
       undo: () =>
-        saveVideoToTopic(topicId, vid, { at: res.at, record: res.record }, (again, name) => {
+        saveVideoToTopic(topicId, vid, opts, (again, name) => {
           if (again === "saved") showSavedToast(["Saved to ", { user: name }], { anchor: btn });
-          else if (again === "full") showSavedToast(savedFullParts(name), { anchor: btn });
+          else if (again === "gone")
+            showSavedToast(savedGoneParts(name || res.name, true), { anchor: btn });
         }),
     });
   });
@@ -5958,7 +6124,7 @@ function makeStarControl() {
   return wrap;
 }
 
-function buildOverflowControl() {
+function buildOverflowControl(saved) {
   const wrap = document.createElement("span");
   wrap.className = "ytr-ovf";
   const btn = document.createElement("button");
@@ -5966,7 +6132,7 @@ function buildOverflowControl() {
   btn.type = "button";
   btn.dataset.ovfBtn = "1";
   btn.textContent = "···";
-  btn.setAttribute("aria-label", "Row actions");
+  btn.setAttribute("aria-label", savedRowLabel(saved));
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   wrap.appendChild(btn);
@@ -6260,7 +6426,8 @@ function onSubsClick(e) {
     const vid = row && row.getAttribute("data-ytr-vid");
     const btn = saveItem.closest(".ytr-ovf").querySelector(".ytr-ovf-btn");
     const on = saveItem.getAttribute("aria-checked") === "true";
-    toggleSavedFromRow(saveItem.dataset.ovfSave, vid, on, row, btn);
+    const label = saveItem.querySelector(".ytr-ovf-name");
+    toggleSavedFromRow(saveItem.dataset.ovfSave, vid, on, row, btn, label ? label.textContent : "");
     closeOverflowMenus();
     if (e.detail === 0 && btn) btn.focus({ preventScroll: true });
     return;
