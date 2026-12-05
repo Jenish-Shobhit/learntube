@@ -148,7 +148,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewMod
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__title,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTitle,
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__text-container > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)),
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTextContainer > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
   order: 2 !important;
 }
 
@@ -405,7 +406,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[dat
   opacity: 0.55 !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(ytd-rich-item-renderer, yt-lockup-view-model):has(.ytr-ovf.is-open, :focus-visible) {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:has(.ytr-ovf.is-open, :focus-visible),
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(.ytr-ovf.is-open, :focus-visible) {
   opacity: 1 !important;
 }
 
@@ -1986,7 +1988,8 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__title,
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelTitle,
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__text-container > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)),
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .ytLockupMetadataViewModelTextContainer > *:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
   order: 2 !important;
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] .yt-lockup-metadata-view-model__title,
