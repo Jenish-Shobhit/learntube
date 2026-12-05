@@ -2969,7 +2969,7 @@ function renderLearningHome() {
     if (sel) refocus.setSelectionRange(sel[0], sel[1], sel[2]);
   } else if (focusBefore) {
     const target = libraryFocusTarget(root, focusBefore);
-    if (target) target.focus({ preventScroll: true });
+    if (target) focusInView(target);
   }
   applySavedFocus(root);
   holdSavedFocus(root);
@@ -3173,7 +3173,7 @@ function onLearningKeydown(e) {
   if (e.key === "Escape" && openMenu) {
     closeCardMenus();
     const menuBtn = openMenu.querySelector(".ytr-card-ovf-btn");
-    if (menuBtn) menuBtn.focus({ preventScroll: true });
+    if (menuBtn) focusInView(menuBtn);
     return;
   }
   if (e.key === "Escape" && addTileOpen && e.target.closest(".ytr-add-tile")) {
