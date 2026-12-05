@@ -1,8 +1,14 @@
 const SETTINGS_KEY = "settings";
+const TOPICS_KEY = "topics";
+const STARS_KEY = "stars";
 const BLOCKED_KEY = "blocked";
-const SYNC_KEYS = [SETTINGS_KEY, "topics", "stars", BLOCKED_KEY];
+const SYNC_KEYS = [SETTINGS_KEY, TOPICS_KEY, STARS_KEY, BLOCKED_KEY];
 const DEFAULT_SETTINGS = { masterEnabled: true };
-const LEGACY_FIELD = { topics: "topics", stars: "stars", blocked: "blockedCreators" };
+const LEGACY_FIELD = {
+  [TOPICS_KEY]: "topics",
+  [STARS_KEY]: "stars",
+  [BLOCKED_KEY]: "blockedCreators",
+};
 const MIRROR_TAG = "mirrorTag";
 const MIRROR_FROM = "mirrorFrom";
 const MIRROR_BUDGET = 7000;
