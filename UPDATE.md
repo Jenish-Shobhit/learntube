@@ -218,6 +218,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.52** (5 December 2026; merged, not uploaded or tagged) — The check that keeps the helpers
+  shared by the popup and the content script identical now covers the list of synced keys and the
+  map of legacy settings fields. Both were on the "allowed to differ" list because the popup spelled
+  two keys as plain strings, so a change to one copy would have gone unreported; they decide which
+  synced items each side reads. The popup now writes both exactly as the content script does.
+  Nothing a user can see changes.
 - **v1.2.51** (5 December 2026; merged, not uploaded or tagged) — Videos saved from the inbox's
   "···" menu are now listed in the Library. Until now "Save to topic" stored the video's id in the
   topic and nothing ever showed it. A topic card counts them ("0 of 16 lectures · 2 saved"), and the
