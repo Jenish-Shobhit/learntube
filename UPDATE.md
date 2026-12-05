@@ -218,6 +218,20 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.54** (5 December 2026; merged, not uploaded or tagged) — Holding Enter on one of
+  LearnTube's controls now acts once. Since v1.2.33 to v1.2.41 keyboard focus stays on, or moves
+  next to, the control just used, so every repeat of a held Enter was another click: on a row's
+  "···" button it saved the video to the first topic, after Archive it changed the next row's
+  creator rating, in the popup it unblocked every channel on the Blocked list, on List/Grid it made
+  over a hundred synced writes and ran into Chrome's write limit, and it flipped a lecture tick, a
+  topic card, the playlist page's Add panel and the Show feed pill again and again. A repeated Enter
+  (not a second press) inside LearnTube's own controls is now dropped; Space, typing and input
+  methods are unaffected, and YouTube's own controls are untouched. After Archive from the keyboard,
+  focus goes to the next row's "···" button instead of its first star. Choosing the view that is
+  already chosen writes nothing. In a long "···" menu the focused item is kept in view. A menu left
+  open on a Subscriptions page that is hidden behind another page is closed, and no longer swallows
+  the first Escape. Tested on stub pages with generated key repeats, not with a physical keyboard on
+  the real YouTube.
 - **v1.2.53** (5 December 2026; merged, not uploaded or tagged) — A lecture that was ticked and then
   unticked under v1.2.35 or earlier now completes once it is watched. Those versions stored the
   untick as "not done" even for a lecture that had not been watched, and that mark was carried
