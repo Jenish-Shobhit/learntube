@@ -833,14 +833,22 @@ const SAVED_TOAST_MS = 5000;
 const SAVED_TOAST_UNDO_MS = 8000;
 let savedToast = null;
 
+function mastheadBottom() {
+  const mast = document.getElementById("masthead-container");
+  return mast ? Math.max(0, mast.getBoundingClientRect().bottom) : 0;
+}
+
 function inWindow(el) {
   const box = el.getBoundingClientRect();
-  return box.bottom > 0 && box.top < window.innerHeight && box.width > 0;
+  return box.bottom > mastheadBottom() && box.top < window.innerHeight && box.width > 0;
 }
 
 function focusInView(el) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: "nearest" });
+  const clear = mastheadBottom() + 8;
+  const top = el.getBoundingClientRect().top;
+  if (top < clear) window.scrollBy(0, top - clear);
 }
 
 function removeSavedToast() {
@@ -6358,7 +6366,7 @@ function onOverflowKeydown(e) {
     e.stopPropagation();
     closeOverflowMenus();
     const btn = wrap.querySelector(".ytr-ovf-btn");
-    if (btn) btn.focus({ preventScroll: true });
+    if (btn) focusInView(btn);
     return;
   }
   if (!wrap.contains(e.target)) return;
