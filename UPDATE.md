@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.55** (5 December 2026; merged, not uploaded or tagged) — Faster Subscriptions, playlist and
+  lecture pages. Three style rules that the browser had to try against every element of the feed at
+  every style pass are written so it can rule most elements out at once; each Subscriptions row's
+  star control is copied from one already built instead of being assembled piece by piece; and the
+  playlist scrape no longer searches the whole page for an id such as #thumbnail when it looks
+  inside one row, which on a lecture page (where YouTube repeats those ids in every row of the
+  playlist panel) cut LearnTube's script time on load by about an eighth. Nothing a user sees
+  changes.
 - **v1.2.54** (5 December 2026; merged, not uploaded or tagged) — Holding Enter on one of
   LearnTube's controls now acts once. Since v1.2.33 to v1.2.41 keyboard focus stays on, or moves
   next to, the control just used, so every repeat of a held Enter was another click: on a row's
