@@ -218,6 +218,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.57** (5 December 2026; merged, not uploaded or tagged) — Subscriptions stays light while
+  you use it. Once the page has settled, a change inside one or a few rows (a thumbnail loading, a
+  hover preview, a badge) used to make LearnTube go over all of the page's rows again, about 3 ms
+  each time on a page of 500 rows. Now it re-reads only the rows that changed. In a test with 40
+  such changes in 20 seconds, LearnTube's script time fell from about 113 ms to about 3.5 ms.
+  Anything bigger, such as new rows, a change in your stars, read or saved videos, or navigation,
+  still goes over the whole page as before. Nothing a user sees changes.
 - **v1.2.56** (5 December 2026; merged, not uploaded or tagged) — In the Library, a control that
   gets keyboard focus after the page is redrawn is scrolled into view, clear of YouTube's top bar.
   Before, pressing "‹ Library" in a course near the end of a long list left focus on a topic card
