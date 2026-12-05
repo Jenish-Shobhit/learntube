@@ -349,6 +349,47 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-archive:hover {
   background: var(--lt-surface-2) !important;
   color: var(--lt-text) !important;
 }
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-topic {
+  display: flex !important;
+  align-items: center !important;
+  gap: var(--lt-space-2) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-check {
+  flex: 0 0 1em !important;
+  text-align: center !important;
+  font-weight: 700 !important;
+  color: var(--lt-accent) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-name {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] [data-ytr-saved] .ytr-ovf-btn {
+  position: relative !important;
+  opacity: 1 !important;
+  color: color-mix(in srgb, var(--lt-text-3) calc(var(--ytr-kbd-btn, 0) * 100%), transparent) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] [data-ytr-saved]:hover .ytr-ovf-btn,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] [data-ytr-saved] .ytr-ovf.is-open .ytr-ovf-btn {
+  color: var(--lt-text-3) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] [data-ytr-saved] .ytr-ovf-btn:hover {
+  color: var(--lt-text) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] [data-ytr-saved] .ytr-ovf-btn::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 50% !important;
+  right: 1px !important;
+  width: 5px !important;
+  height: 5px !important;
+  margin-top: -2.5px !important;
+  border-radius: var(--lt-radius-round) !important;
+  background: var(--lt-accent) !important;
+}
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"]
   ytd-rich-item-renderer:has(ytd-thumbnail-overlay-resume-playback-renderer) {
@@ -1356,6 +1397,53 @@ html.yt-rework #yt-rework-learning .ytr-lec-dur {
   color: var(--lt-text-3);
   font-variant-numeric: tabular-nums;
 }
+html.yt-rework #yt-rework-learning .ytr-saved-title {
+  text-decoration: none;
+  border-radius: 4px;
+}
+html.yt-rework #yt-rework-learning .ytr-saved-title:hover {
+  text-decoration: underline;
+}
+html.yt-rework #yt-rework-learning .ytr-saved-row.is-untitled .ytr-saved-title {
+  color: var(--lt-text-2);
+}
+html.yt-rework #yt-rework-learning .ytr-saved-by {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--lt-fs-2xs);
+  color: var(--lt-text-3);
+}
+html.yt-rework #yt-rework-learning .ytr-saved-remove {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--lt-radius-pill);
+  font-family: var(--lt-font);
+  font-size: var(--lt-fs-2xs);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--lt-text-3);
+  -webkit-text-fill-color: var(--lt-text-3);
+  transition: box-shadow var(--lt-dur-fast) var(--lt-ease-std),
+    color var(--lt-dur-fast) var(--lt-ease-std),
+    -webkit-text-fill-color var(--lt-dur-fast) var(--lt-ease-std);
+}
+html.yt-rework #yt-rework-learning .ytr-saved-remove:hover {
+  color: var(--lt-text);
+  -webkit-text-fill-color: var(--lt-text);
+  box-shadow: inset 0 0 0 1px var(--lt-track);
+}
+html.yt-rework #yt-rework-learning .ytr-saved-title:focus-visible,
+html.yt-rework #yt-rework-learning .ytr-saved-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--lt-focus-ring);
+}
 
 html.yt-rework #yt-rework-learning .ytr-course-empty {
   margin-top: var(--lt-space-6);
@@ -2165,7 +2253,8 @@ html.yt-rework #yt-rework-learning .ytr-lec-title,
 html.yt-rework #yt-rework-learning .ytr-input,
 html.yt-rework #yt-rework-focus-strip .ytr-fs-back-name,
 html.yt-rework #yt-rework-focus-strip .ytr-lec-title,
-html.yt-rework .ytr-ovf-item:not(.ytr-ovf-archive) {
+html.yt-rework .ytr-ovf-item:not(.ytr-ovf-archive),
+html.yt-rework .ytr-ovf-name {
   unicode-bidi: plaintext !important;
 }
 html.yt-rework #yt-rework-learning .ytr-card-name,
@@ -2310,7 +2399,8 @@ html.yt-rework .ytr-pl-ok {
 html.yt-rework .ytr-pl-ok:hover {
   opacity: 0.86 !important;
 }
-html.yt-rework .ytr-pl-ok:disabled {
+html.yt-rework .ytr-pl-ok:disabled,
+html.yt-rework .ytr-pl-ok[aria-disabled="true"] {
   opacity: 0.5 !important;
   cursor: default !important;
 }
@@ -2367,4 +2457,54 @@ html.yt-rework #ytr-sync-notice > button {
   font-weight: 600 !important;
   line-height: inherit !important;
   cursor: pointer !important;
+}
+
+html.yt-rework #ytr-saved-toast {
+  position: fixed !important;
+  inset: auto auto 24px 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 3000 !important;
+  box-sizing: border-box !important;
+  width: max-content !important;
+  height: auto !important;
+  max-width: min(560px, calc(100vw - 32px)) !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  padding: 10px 16px !important;
+  border-radius: var(--lt-radius-ctl) !important;
+  border: 1px solid var(--lt-track) !important;
+  background: var(--lt-surface) !important;
+  color: var(--lt-text) !important;
+  -webkit-text-fill-color: var(--lt-text) !important;
+  box-shadow: var(--lt-shadow) !important;
+  font-family: var(--lt-font) !important;
+  font-size: var(--lt-fs-sm) !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  line-height: var(--lt-leading-body) !important;
+  letter-spacing: normal !important;
+  text-align: center !important;
+  text-transform: none !important;
+  white-space: normal !important;
+  direction: ltr !important;
+  cursor: default !important;
+  opacity: 1 !important;
+}
+html.yt-rework #ytr-saved-toast > button {
+  all: unset !important;
+  box-sizing: border-box !important;
+  margin-inline-start: 12px !important;
+  padding: 3px 12px !important;
+  border-radius: var(--lt-radius-pill) !important;
+  background: var(--lt-accent-strong) !important;
+  color: var(--lt-on-accent) !important;
+  -webkit-text-fill-color: var(--lt-on-accent) !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: 600 !important;
+  line-height: inherit !important;
+  cursor: pointer !important;
+}
+html.yt-rework #ytr-saved-toast > button:focus-visible {
+  box-shadow: var(--lt-focus-ring) !important;
 }

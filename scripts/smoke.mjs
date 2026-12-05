@@ -20,6 +20,23 @@ const ROUTES = [
   "/shorts/aaaaaaaaaaa",
   "/@channel/videos",
 ];
+const SAVED_VIDEO = "smokevideo1";
+const SAVED_TITLE = "Smoke lecture";
+const stubPage = (body) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>stub</title></head><body><ytd-app>${body}</ytd-app></body></html>`;
+const SUBS_STUB = stubPage(
+  '<ytd-browse page-subtype="subscriptions"><div id="primary"><ytd-rich-grid-renderer><div id="contents">' +
+    '<ytd-rich-item-renderer><div id="content"><yt-lockup-view-model><div class="yt-lockup-view-model">' +
+    `<a class="yt-lockup-view-model__content-image" href="/watch?v=${SAVED_VIDEO}">thumbnail</a>` +
+    '<div class="yt-lockup-view-model__metadata"><yt-lockup-metadata-view-model class="yt-lockup-metadata-view-model">' +
+    '<div class="yt-lockup-metadata-view-model__text-container">' +
+    `<h3><a class="yt-lockup-metadata-view-model__title" href="/watch?v=${SAVED_VIDEO}">${SAVED_TITLE}</a></h3>` +
+    '<div class="yt-lockup-metadata-view-model__metadata"><yt-content-metadata-view-model>' +
+    '<div><span><a href="/@smokechannel">Smoke Channel</a></span></div></yt-content-metadata-view-model></div>' +
+    "</div></yt-lockup-metadata-view-model></div></div></yt-lockup-view-model></div></ytd-rich-item-renderer>" +
+    "</div></ytd-rich-grid-renderer></div></ytd-browse>"
+);
+const HOME_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary"></div></ytd-browse>');
 const MASTER_CLASS = "yt-rework";
 const MASTER_TOGGLE = "#master-toggle";
 const TIMEOUT = 15_000;
@@ -238,6 +255,50 @@ async function run() {
     await tab.waitForFunction(isOn).catch(() => problem(`${route}: .${MASTER_CLASS} never appeared`));
     await tab.waitForTimeout(400);
     if (problems.length === before) ok(`${route} -> ${new URL(tab.url()).pathname}`);
+  }
+
+  const store = await context.newPage();
+  watch(store, "the popup");
+  const serve = (body) => (route) => route.fulfill({ status: 200, contentType: "text/html", body });
+  try {
+    await store.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await store.evaluate(() => chrome.storage.sync.set({ topics: [{ id: "t_smoke", name: "Smoke topic", playlists: [] }] }));
+    await tab.route(`${ORIGIN}/feed/subscriptions`, serve(SUBS_STUB));
+    await tab.route(`${ORIGIN}/`, serve(HOME_STUB));
+    await tab.goto(`${ORIGIN}/feed/subscriptions`);
+    await tab.evaluate(() => globalThis.dispatchEvent(new Event("yt-navigate-finish")));
+    await tab.hover("yt-lockup-view-model");
+    await tab.click(".ytr-ovf-btn");
+    await tab.click('.ytr-ovf-menu [role="menuitemcheckbox"]');
+    await tab.waitForFunction(() => document.getElementById("ytr-saved-toast")?.textContent === "Saved to Smoke topic");
+    const readSaved = () =>
+      store.evaluate(async () => ({
+        topics: (await chrome.storage.sync.get("topics")).topics,
+        saved: (await chrome.storage.local.get("saved")).saved || {},
+      }));
+    let stored = await readSaved();
+    for (let i = 0; i < 20 && !stored.saved[SAVED_VIDEO]; i++) {
+      await store.waitForTimeout(100);
+      stored = await readSaved();
+    }
+    const ids = (stored.topics[0].videos || []).map((v) => v.id);
+    const record = stored.saved[SAVED_VIDEO];
+    if (ids.join() === SAVED_VIDEO && record && record.title === SAVED_TITLE && record.by === "Smoke Channel")
+      ok("inbox: Save to topic stores the id in the synced topic and the title and creator locally, and says so");
+    else problem(`inbox: after Save to topic, the topic holds [${ids}] and the local record is ${JSON.stringify(record)}`);
+    await tab.goto(`${ORIGIN}/`);
+    await tab.waitForFunction(() => document.querySelector(".ytr-card-count")?.textContent === "1 saved video");
+    await tab.click(".ytr-card-name");
+    const listed = await tab.locator(".ytr-saved-title").textContent();
+    if (listed === SAVED_TITLE) ok("Library: the topic counts the saved video and its course lists it by title");
+    else problem(`Library: the course lists the saved video as "${listed}", expected "${SAVED_TITLE}"`);
+  } catch (e) {
+    problem(`saved video round trip: ${e.message.split("\n")[0]}`);
+  } finally {
+    await tab.unroute(`${ORIGIN}/feed/subscriptions`);
+    await tab.unroute(`${ORIGIN}/`);
+    await store.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("saved")])).catch(() => {});
+    await store.close();
   }
 
   if (offOrigin.length) {
