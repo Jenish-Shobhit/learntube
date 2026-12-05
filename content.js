@@ -1435,7 +1435,9 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
       if (!v.duration && p.duration) v.duration = p.duration;
       v.watched = !!f.watched || !!p.watched;
       v.ratio = Math.max(f.ratio || 0, p.ratio || 0);
-      if (!("done" in v) && "done" in p) v.done = p.done;
+      const becameWatched = !p.watched && !!f.watched;
+      if (!("done" in v) && "done" in p && !(becameWatched && p.done === false))
+        v.done = p.done;
       if (!v.order && p.order) v.order = p.order;
       merged.push(v);
     } else {

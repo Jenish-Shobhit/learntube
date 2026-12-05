@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.53** (5 December 2026; merged, not uploaded or tagged) — A lecture that was ticked and then
+  unticked under v1.2.35 or earlier now completes once it is watched. Those versions stored the
+  untick as "not done" even for a lecture that had not been watched, and that mark was carried
+  forward for ever, so the Library kept such a lecture open after the user watched it on YouTube.
+  v1.2.36 stopped writing that record but did not repair the ones already stored. The stale mark is
+  now dropped at the moment the lecture goes from not watched to watched. A lecture the user unticks
+  after watching it stays unticked, as before. Tested on stub pages, including the upgrade from
+  v1.2.28 in one profile.
 - **v1.2.52** (5 December 2026; merged, not uploaded or tagged) — The check that keeps the helpers
   shared by the popup and the content script identical now covers the list of synced keys and the
   map of legacy settings fields. Both were on the "allowed to differ" list because the popup spelled
