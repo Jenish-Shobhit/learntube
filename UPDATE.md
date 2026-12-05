@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.56** (5 December 2026; merged, not uploaded or tagged) — In the Library, a control that
+  gets keyboard focus after the page is redrawn is scrolled into view, clear of YouTube's top bar.
+  Before, pressing "‹ Library" in a course near the end of a long list left focus on a topic card
+  below the window, and opening a long course from the keyboard left focus on "‹ Library" above it.
+  Escape on a topic card's menu does the same for the menu button. A redraw caused by another tab
+  does not scroll the page unless the focused control was already on screen. On a lecture page, the
+  "‹ Back to" link and the Up next rows now show the same focus ring as LearnTube's other controls,
+  in light and dark.
 - **v1.2.55** (5 December 2026; merged, not uploaded or tagged) — Faster Subscriptions, playlist and
   lecture pages. Three style rules that the browser had to try against every element of the feed at
   every style pass are written so it can rule most elements out at once; each Subscriptions row's
