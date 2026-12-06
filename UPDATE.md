@@ -218,6 +218,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.60** (5 December 2026; merged, not uploaded or tagged) — Three layout flaws in the
+  Subscriptions list, found by testing on the real, signed-in page. YouTube's loading placeholders
+  at the end of the list are now the size of a row; they were full-width slabs 739 px tall, 4,700 px
+  of grey in all. The Home feed's list view gets the same fix. A row for a scheduled live stream is
+  no longer 12 px taller than the others. Each star is now a 24 × 24 px button with 24 px between
+  them (they were 14 × 12 px, 16.5 px apart), and "···" is 24 px tall; row height does not change.
 - **v1.2.59** (5 December 2026; merged, not uploaded or tagged) — Keyboard focus stays clear of
   YouTube's top bar. At 200% zoom with many topics, Home in a row's "···" menu could put the first
   topic under the bar, and Escape could leave the "···" button hidden there; both are now scrolled
