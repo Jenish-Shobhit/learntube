@@ -42,6 +42,15 @@ install steps, see the [README](../README.md).
   from <topic>" (with **Undo**), and a saved row keeps a small dot on its
   **···** button. A topic holds up to 50 saved videos; past that LearnTube
   says so and saves nothing.
+  **Archive**, at the foot of the same menu, takes a video out of your inbox
+  for good, like archiving a mail: the row disappears and stays hidden, here
+  and in your other tabs. The same line at the foot of the page says
+  "Archived" with the video's title and an **Undo** button; Undo puts the row
+  back where it was, with keyboard focus on its **···** button. The line
+  leaves by itself after a few seconds, or when you leave Subscriptions, and
+  a newer line replaces it. After that an archived video can't be brought
+  back. The list of archived videos is kept on this device only: it isn't
+  synced, and it doesn't touch YouTube's own Watch later or history.
   Like the List Peek below, the inbox draws video rows only — an in-feed ad has
   no two-line form, so it isn't drawn there.
 - **A Learning home — with Peek.** The recommendation-stuffed home page is
@@ -142,7 +151,8 @@ install steps, see the [README](../README.md).
 - **No silent failures.** If Chrome refuses a change you make — LearnTube's
   synced storage is full, or sync is rate-limiting — one calm line at the foot
   of the page says what wasn't saved (the popup says so inline; click the line
-  to dismiss it), and whatever you typed into the Library stays in its box. On
+  to dismiss it), and whatever you typed into the Library stays in its box. An
+  Archive that can't be saved says so the same way, and the row stays. On
   a video it sits at the top instead, clear of the player's controls while the
   page is scrolled to the top. Each kind of synced data
   (switches, topics, stars, blocks) has its own room, so a big Library can't

@@ -676,13 +676,20 @@ function writeSync(key, fn, done, quiet) {
   }, orphanedWrite);
 }
 
-function writeLocal(key, change) {
-  if (!ctxAlive()) return;
+function writeLocal(key, change, done) {
+  const finish = (ok) => {
+    if (done) done(ok);
+  };
+  if (!ctxAlive()) return finish(false);
   withLock(LOCAL_LOCK_PREFIX + key, (release) => {
-    if (!ctxAlive()) return release();
+    if (!ctxAlive()) {
+      release();
+      return finish(false);
+    }
     const failed = (why) => {
       release();
       console.warn("[yt-rework] " + key + " write failed:", why);
+      finish(false);
     };
     chrome.storage.local.get({ [key]: {} }, (res) => {
       const readError = chrome.runtime.lastError;
@@ -694,11 +701,15 @@ function writeLocal(key, change) {
       } catch (e) {
         return failed(e && e.message);
       }
-      if (!changed) return release();
+      if (!changed) {
+        release();
+        return finish(true);
+      }
       chrome.storage.local.set({ [key]: map }, () => {
         const writeError = chrome.runtime.lastError;
-        if (writeError) failed(writeError.message);
-        else release();
+        if (writeError) return failed(writeError.message);
+        release();
+        finish(true);
       });
     });
   });
@@ -996,8 +1007,10 @@ function showSavedToast(parts, opts) {
     pop: typeof el.showPopover === "function",
     library: !!opts.library,
     undo: !!opts.undo,
+    archive: !!opts.archive,
     anchor: null,
     anchorKey: null,
+    row: null,
   };
   if (t.pop) el.setAttribute("popover", "manual");
   savedToast = t;
@@ -1022,7 +1035,10 @@ function showSavedToast(parts, opts) {
     if (back && back.isConnected) focusInView(back);
   });
   if (t.library) placeLibraryToast(document.getElementById(LEARNING_ROOT_ID), false);
-  else placeSavedToast(opts.anchor);
+  else {
+    placeSavedToast(opts.anchor);
+    t.row = t.anchor && t.anchor.closest("[data-ytr-vid]");
+  }
   armSavedToast(t);
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -1039,6 +1055,7 @@ function showSavedToast(parts, opts) {
         const hadFocus = el.contains(document.activeElement);
         const back = t.anchor;
         removeSavedToast();
+        if (t.archive) return opts.undo(back, e);
         if (hadFocus && back && back.isConnected) focusInView(back);
         else if (hadFocus && t.library) focusVisibleLibraryControl();
         opts.undo(hadFocus);
@@ -3639,6 +3656,7 @@ function decorateSubscriptions() {
   for (const row of pass.newlyStamped) subsRowWatcher.watch(row);
 
   browse.addEventListener("click", onSubsClick, true);
+  browse.addEventListener("mousedown", onSubsMouseDown, true);
 
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -3654,6 +3672,7 @@ function decorateSubscriptions() {
   }
   refreshSubsSaved(browse, pass.newlyStamped);
   if (vipFilterOn) syncVipLoad(browse);
+  keepInboxToast(browse);
   const shortsWaiting = pass.shorts.size > 0;
   subsShortsRows = pass.shorts;
   if (!pass.changed && !pass.pending && !pass.unsettled) subsQuietPasses = quietBefore + 1;
@@ -3876,11 +3895,13 @@ const retrySubsDecoration = makeBoundedRetry(
     if (onSearchRoute()) {
       subsDecorateObserver.disconnect();
       stopVipLoad();
+      dropArchiveToast();
       return true;
     }
     const browse = subsBrowse();
     if (!browse) {
       subsDecorateObserver.disconnect();
+      dropArchiveToast();
       if (document.getElementById(SUBS_HEADER_ID) || vipFilterOn) {
         removeSubsHeader();
         setVipFilter(false);
@@ -3892,6 +3913,7 @@ const retrySubsDecoration = makeBoundedRetry(
       subsDecorateObserver.disconnect();
       closeOverflowMenus();
       stopVipLoad();
+      dropArchiveToast();
       return true;
     }
     const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
@@ -5397,6 +5419,7 @@ function refreshSubsArchived(browse) {
   browse
     .querySelectorAll("[data-ytr-vid]")
     .forEach((row) => applyArchivedState(row, row.getAttribute("data-ytr-vid")));
+  keepInboxToast(browse);
 }
 
 const SAVED_ROW_ATTR = "data-ytr-saved";
@@ -5406,6 +5429,16 @@ const subsSavedUnlabelled = new Set();
 
 function savedRowLabel(saved) {
   return saved ? "Row actions (saved)" : "Row actions";
+}
+
+function clipText(text, max) {
+  if (text.length <= max) return text;
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  let cut = chars.slice(0, max - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  if (space > max / 2) cut = cut.slice(0, space);
+  return cut.replace(/[\s,;:–—-]+$/, "") + "…";
 }
 
 function labelSavedRow(row) {
@@ -6363,16 +6396,157 @@ const ARCHIVED_KEY = "archived";
 
 let archivedCache = {};
 
-function archiveVideo(videoId) {
+const ARCHIVE_FAILED_TEXT = "LearnTube couldn't archive that video. Please try again.";
+const UNARCHIVE_FAILED_TEXT = "LearnTube couldn't bring that video back, so it stays archived.";
+const ARCHIVED_TITLE_MAX = 40;
+
+function archiveVideo(videoId, done) {
   if (!videoId || archivedCache[videoId]) return;
-  archivedCache[videoId] = Date.now();
-  writeLocal(ARCHIVED_KEY, (archived) => {
-    if (archived[videoId]) return false;
-    archived[videoId] = Date.now();
-    return true;
-  });
+  const at = Date.now();
+  archivedCache[videoId] = at;
+  writeLocal(
+    ARCHIVED_KEY,
+    (archived) => {
+      if (archived[videoId]) return false;
+      archived[videoId] = at;
+      return true;
+    },
+    (ok) => {
+      if (!ok && archivedCache[videoId] === at) {
+        delete archivedCache[videoId];
+        refreshSubsArchived();
+        syncVipLoad();
+      }
+      done(ok);
+    }
+  );
   refreshSubsArchived();
   syncVipLoad();
+}
+
+function unarchiveVideo(videoId, done) {
+  const was = archivedCache[videoId];
+  delete archivedCache[videoId];
+  writeLocal(
+    ARCHIVED_KEY,
+    (archived) => {
+      if (!archived[videoId]) return false;
+      delete archived[videoId];
+      return true;
+    },
+    (ok) => {
+      if (!ok && was && !archivedCache[videoId]) {
+        archivedCache[videoId] = was;
+        refreshSubsArchived();
+        syncVipLoad();
+      }
+      done(ok);
+    }
+  );
+  refreshSubsArchived();
+  syncVipLoad();
+}
+
+function shownEl(el) {
+  return el && el.isConnected && el.getClientRects().length > 0 ? el : null;
+}
+
+function shownOvfButton(row) {
+  return row && row.isConnected ? shownEl(row.querySelector(".ytr-ovf-btn")) : null;
+}
+
+function rowsOfVideo(browse, videoId) {
+  return Array.prototype.filter.call(
+    browse.querySelectorAll("[data-ytr-vid]"),
+    (row) => row.getAttribute("data-ytr-vid") === videoId
+  );
+}
+
+function archivedParts(title) {
+  return title ? ["Archived “", { user: clipText(title, ARCHIVED_TITLE_MAX) }, "”"] : ["Archived."];
+}
+
+function archiveFromRow(videoId, row, btn, byKey) {
+  const title = row ? playlistVideoTitleOf(playlistVideoTitleElementFor(row)) || "" : "";
+  let next = null;
+  const archived = (ok) => {
+    const browse = subsBrowse();
+    if (!ok) {
+      if (!ctxAlive()) return showUpdatedNotice();
+      showSyncNotice(ARCHIVE_FAILED_TEXT);
+      const back = shownOvfButton(row);
+      if (back && next && document.activeElement === next) focusInView(back);
+      return;
+    }
+    if (!browseLive(browse, SUBS_PATH)) return;
+    showSavedToast(archivedParts(title), {
+      anchor: shownEl(next) || (btn && ovfAfterArchive(browse, btn)),
+      archive: true,
+      undo: (back, e) => undoArchive(videoId, back, e),
+    });
+  };
+  archiveVideo(videoId, archived);
+  closeOverflowMenus();
+  next = btn ? ovfAfterArchive(subsBrowse(), btn) : null;
+  if (byKey && next) next.focus({ preventScroll: true });
+}
+
+function undoArchive(videoId, back, e) {
+  noteSubsTap(e);
+  unarchiveVideo(videoId, (ok) => {
+    if (ok) return;
+    if (!ctxAlive()) return showUpdatedNotice();
+    showSyncNotice(UNARCHIVE_FAILED_TEXT);
+  });
+  const browse = subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  let target = null;
+  for (const row of rowsOfVideo(browse, videoId)) if ((target = shownOvfButton(row))) break;
+  target = target || shownEl(back);
+  if (target) focusInView(target);
+}
+
+function dropArchiveToast() {
+  if (savedToast && savedToast.archive) removeSavedToast();
+}
+
+function keepInboxToast(browse) {
+  const t = savedToast;
+  if (!t || t.library || !t.anchor) return;
+  if (t.el.isConnected && shownEl(t.anchor)) return;
+  browse = browse || subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  const row = t.row && browse.contains(t.row) ? t.row : null;
+  const anchor = shownOvfButton(row) || (row && ovfAfterArchive(browse, row));
+  const hadFocus = t.el.contains(document.activeElement);
+  if (!anchor && t.el.parentElement !== document.body) document.body.appendChild(t.el);
+  placeSavedToast(anchor);
+  t.row = t.anchor && t.anchor.closest("[data-ytr-vid]");
+  const undo = hadFocus && t.el.querySelector("button");
+  if (undo) undo.focus({ preventScroll: true });
+}
+
+let subsTap = null;
+
+function noteSubsTap(e) {
+  subsTap = e && e.detail ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+}
+
+function subsTapRepeated(e) {
+  const tap = subsTap;
+  return (
+    !!tap &&
+    e.detail > 0 &&
+    e.timeStamp - tap.at < SAVED_RETAP_MS &&
+    Math.abs(e.clientX - tap.x) <= SAVED_RETAP_PX &&
+    Math.abs(e.clientY - tap.y) <= SAVED_RETAP_PX
+  );
+}
+
+function onSubsMouseDown(e) {
+  if (!subsTapRepeated(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 let starsCache = {};
@@ -6602,17 +6776,15 @@ function onOverflowKeydown(e) {
   focusInView(next);
 }
 
-function focusAfterArchive(archivedBtn) {
-  const browse = subsBrowse();
-  if (!browse) return;
+function ovfAfterArchive(browse, from) {
+  if (!browse) return null;
   const shown = Array.from(browse.querySelectorAll(".ytr-ovf-btn")).filter(
-    (b) => b !== archivedBtn && b.getClientRects().length > 0
+    (b) => b !== from && b.getClientRects().length > 0
   );
   const after = shown.find(
-    (b) => archivedBtn.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+    (b) => from.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
   );
-  const target = after || shown[shown.length - 1];
-  if (target) target.focus({ preventScroll: true });
+  return after || shown[shown.length - 1] || shownEl(document.getElementById("ytr-vip-toggle"));
 }
 
 let vipFilterOn = false;
@@ -7041,6 +7213,12 @@ function onSubsClick(e) {
   const t = e.target;
   if (!t || !t.closest) return;
 
+  if (subsTapRepeated(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   if (!ctxAlive()) {
     if (t.closest(".ytr-stars, .ytr-ovf, [data-vip-toggle], #" + VIP_STATUS_ID)) {
       e.preventDefault();
@@ -7125,9 +7303,8 @@ function onSubsClick(e) {
     const row = archItem.closest("[data-ytr-vid]");
     const vid = row && row.getAttribute("data-ytr-vid");
     const btn = archItem.closest(".ytr-ovf").querySelector(".ytr-ovf-btn");
-    archiveVideo(vid);
-    closeOverflowMenus();
-    if (e.detail === 0 && btn) focusAfterArchive(btn);
+    noteSubsTap(e);
+    archiveFromRow(vid, row, btn, e.detail === 0);
     return;
   }
 
