@@ -1593,7 +1593,7 @@ html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-contin
 html.yt-rework[data-ytr-vip][data-ytr-vip-hold] ytd-browse[page-subtype="subscriptions"] ytd-continuation-item-renderer {
   display: none !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status {
+html.yt-rework .ytr-status-line {
   display: flex !important;
   flex-wrap: wrap !important;
   align-items: center !important;
@@ -1612,7 +1612,7 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status {
   text-align: left !important;
   cursor: default !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status:empty {
+html.yt-rework .ytr-status-line:empty {
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
@@ -1663,6 +1663,11 @@ html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-reel-ite
 html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) yt-lockup-view-model:has(a[href^="/shorts/"]),
 html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-video-renderer:has(a[href^="/shorts/"]),
 html.yt-rework[data-ytr-route="search"]:not([data-ytr-show-shorts]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]) {
+  display: none !important;
+}
+
+html.yt-rework[data-ytr-shorts-hold]:not([data-ytr-show-shorts]) ytd-section-list-renderer > #contents > ytd-continuation-item-renderer,
+html.yt-rework[data-ytr-shorts-hold]:not([data-ytr-show-shorts]) ytd-rich-grid-renderer > #contents > ytd-continuation-item-renderer {
   display: none !important;
 }
 
@@ -2335,7 +2340,7 @@ html.yt-rework #yt-rework-focus-strip,
 html.yt-rework #yt-rework-speed-bar,
 html.yt-rework #ytr-subs-header .ytr-subs-title,
 html.yt-rework #ytr-subs-header .ytr-vip-toggle,
-html.yt-rework #ytr-vip-status,
+html.yt-rework .ytr-status-line,
 html.yt-rework .ytr-ovf-menu {
   direction: ltr !important;
 }

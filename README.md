@@ -19,6 +19,8 @@ switch, with a per-surface switch for any piece you want handed back.
   hand back any one of them.
 - **Shorts, gone.** Shelves, tiles, the sidebar entry and a channel's Shorts
   tab are hidden, in any language. A link to a Short opens the normal player.
+  A page with nothing but Shorts on it says so in one line instead of going
+  blank, and stops loading more.
 - **Subscriptions as an inbox.** A compact two-line list. Opened videos dim,
   you can star creators, filter to your VIPs and save a video to a topic. A
   saved video shows a small dot on its **···** button and is listed in that
@@ -38,8 +40,8 @@ switch, with a per-surface switch for any piece you want handed back.
   and **]** by default, that you can rebind in the popup. One switch turns it
   all off, and it never speeds up an ad.
 - **Search left alone, failures reported.** The results page is untouched
-  (apart from the Shorts switch). If Chrome refuses to save a change, a calm
-  line tells you what wasn't saved.
+  (apart from the Shorts switch, and its line when only Shorts are left). If
+  Chrome refuses to save a change, a calm line tells you what wasn't saved.
 
 Every detail is in [docs/FEATURES.md](docs/FEATURES.md). It is all
 display-only: LearnTube **never reorders your feed or touches YouTube's
@@ -81,8 +83,9 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 
 - `content.js` runs at `document_start` and toggles one CSS class on `<html>`,
   which survives YouTube's single-page navigation without polling. It also does
-  the jobs CSS can't: the `/shorts/*` redirect, the Learning home, the
-  Subscriptions inbox controls and reading your watched progress.
+  the jobs CSS can't: the `/shorts/*` redirect, the line on a page left with
+  only Shorts, the Learning home, the Subscriptions inbox controls and reading
+  your watched progress.
 - `spa-nav.js` runs in the page's own context, the only place YouTube's router
   can be reached, and hands LearnTube's links to it. It stores and sends
   nothing. (On **‹ Back to <topic>** it briefly sets one YouTube in-page flag,
