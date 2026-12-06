@@ -153,9 +153,12 @@ function shell({ title, page, guide = true }) {
     `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PAGE_CSS}</style></head><body>` +
     `<ytd-app${guide ? " guide-persistent-and-visible" : ""}><div id="content" class="style-scope ytd-app">${masthead}<div id="frosted-glass" class="with-chipbar style-scope ytd-app"></div>${guideHtml}${mini}` +
     `<ytd-page-manager id="page-manager" class="style-scope ytd-app">${page}</ytd-page-manager></div>` +
-    `<ytd-popup-container class="style-scope ytd-app"></ytd-popup-container></ytd-app></body></html>`
+    `<ytd-popup-container class="style-scope ytd-app"></ytd-popup-container></ytd-app>${NAVIGATE_FINISH}</body></html>`
   );
 }
+
+const NAVIGATE_FINISH =
+  '<script>document.querySelector("ytd-app").dispatchEvent(new CustomEvent("yt-navigate-finish", { bubbles: true, composed: true }));</script>';
 
 const PAGE_CSS = `
 html{font-size:10px;font-family:Roboto,Arial,sans-serif;background:#fff;color:#0f0f0f}
