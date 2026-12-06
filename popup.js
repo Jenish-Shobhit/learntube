@@ -389,7 +389,7 @@ function stopCapture(message) {
     const settings = res[SETTINGS_KEY] || DEFAULT_SETTINGS;
     renderSpeedKeys(settings);
     if (message) announce(message);
-    else if (el) {
+    else if (el && !capturingCap) {
       const field = capFieldOf(el);
       const fallback = field === "speedKeyUp" ? DEFAULT_SPEED_KEY_UP : DEFAULT_SPEED_KEY_DOWN;
       announce(
