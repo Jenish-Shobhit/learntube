@@ -1,6 +1,6 @@
 # Privacy Policy — LearnTube
 
-**Last updated: 5 December 2026**
+**Last updated: 6 December 2026**
 
 LearnTube is a browser extension that reworks the YouTube interface locally in
 your browser. It is built to be private by design.
@@ -88,6 +88,24 @@ The flag is a setting inside the page you already have open, and the click is
 the same one you could make yourself. The script stores nothing and sends
 nothing; the requests that follow are the ones YouTube makes for any of its own
 links.
+
+The same script answers one more question, for blocking, and only when
+LearnTube asks it: which channel a video row belongs to. Most rows in the
+watch-page sidebar show the channel's name as plain text with no link, so the
+row itself does not say. LearnTube asks only when you have blocked at least
+one channel (and then only about rows whose own links don't already tell), or
+when you open a video's **⋮** menu. For each row it asks about, the script
+reads YouTube's own data for that row inside the page: the video's id, to make
+sure the row still shows the video LearnTube asked about, and the channel's id
+(`UC…`) and @handle from the row's channel picture (if YouTube has moved
+those, it looks through that row's details, at most ten levels deep, for the
+first link to a channel). It writes the names it finds onto the row;
+LearnTube reads them, removes them at once, and compares them with your
+blocked list on your device. The script never runs on its own and watches
+nothing; it stores nothing and sends nothing. LearnTube keeps the answer only
+in memory, for as long as the page keeps that row, and if you block the
+channel from that row it saves the @handle (or the id, if YouTube gave no
+usable @handle) in your blocked list like any other block.
 
 All other network activity on the page is YouTube's own — exactly as it would
 be without the extension installed.

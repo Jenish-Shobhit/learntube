@@ -31,8 +31,9 @@ switch, with a per-surface switch for any piece you want handed back.
 - **Show feed (Peek).** One button reveals what the algorithm would have shown,
   on request, as a List or a Grid. Peeking never feeds the algorithm.
 - **Block a channel.** Pick it from a video's own **⋮** menu and that creator's
-  videos leave everywhere recommendations render. Blocks sync across your
-  devices and are undone from the popup.
+  videos leave everywhere recommendations render, hashtag pages and sidebar
+  rows with no channel link included. Blocks sync across your devices and are
+  undone from the popup.
 - **A calmer watch page.** Suggestions, comments and end screens are removed,
   the top bar is reduced to logo, search and account, and chapters, transcript
   and description still open on request.
@@ -87,8 +88,11 @@ Full policy: [PRIVACY.md](PRIVACY.md).
   only Shorts, the Learning home, the Subscriptions inbox controls and reading
   your watched progress.
 - `spa-nav.js` runs in the page's own context, the only place YouTube's router
-  can be reached, and hands LearnTube's links to it. It stores and sends
-  nothing. (On **‹ Back to <topic>** it briefly sets one YouTube in-page flag,
+  can be reached, and hands LearnTube's links to it. When LearnTube asks, it
+  also reads which channel a video row belongs to (its id and @handle) from
+  YouTube's own data for that row, because most watch-page sidebar rows have no
+  channel link. It stores and sends nothing. (On **‹ Back to <topic>** it
+  briefly sets one YouTube in-page flag,
   `web_watch_disable_playlist_auto_miniplayer`; see PRIVACY.md.)
 - `subscriptions-list.css` does the visual work, with page-scoped and
   site-wide rules. Master off removes the class, so plain YouTube returns.
