@@ -34,11 +34,12 @@ install steps, see the [README](../README.md).
   that load as you scroll. A collab video shared by several channels has no
   one creator to star, so it shows no star (its **···** menu still works).
   **★ VIP** shows only creators you've rated 4 or 5 stars. If you haven't
-  rated any yet, the page says so instead of going blank. Hidden rows would
-  let YouTube keep loading the feed by itself, so once 300 more videos have
-  loaded without you scrolling, loading pauses and a line at the end says how
-  many videos were looked through, with **Load more**. Scrolling down a list
-  of VIP videos still loads more as usual.
+  rated any yet, the page says so instead of going blank. The filter isn't
+  remembered: reloading the page, or turning LearnTube off, switches it off
+  again. Hidden rows would let YouTube keep loading the feed by itself, so
+  once 300 more videos have loaded without you scrolling, loading pauses and
+  a line at the end says how many videos were looked through, with **Load
+  more**. Scrolling down a list of VIP videos still loads more as usual.
   In a row's **···** menu each topic shows a ✓ when the video is saved there;
   pick a topic to save the video, pick a ticked one to take it out again. A
   short line at the foot of the page confirms "Saved to <topic>" or "Removed
@@ -64,9 +65,10 @@ install steps, see the [README](../README.md).
   button LearnTube adds to the playlist page's own header — and LearnTube
   tracks how far through each one you are, with a quiet "Continue where you
   left off" row (the first partly watched lecture in your Library's order, not
-  the one you watched last) and a per-course lecture checklist. Adding a topic hydrates it right away with a background
-  fetch of the playlist's own page, so the title, lecture count, and order show
-  up immediately; that first fetch only reads the playlist's initial batch of
+  the one you watched last) and a per-course lecture checklist. Adding a topic
+  hydrates it right away with a background fetch of the playlist's own page,
+  so the title, lecture count, and order show up immediately; that first
+  fetch only reads the playlist's initial batch of
   lectures (typically the first ten to seventeen), so a long course fills in
   the rest — and picks up real watch progress — when you open its playlist
   page (YouTube shows the first hundred lectures; on a longer list, scroll to
