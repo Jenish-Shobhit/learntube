@@ -3205,7 +3205,10 @@ function handleAction(action, el, e) {
       showErr(el, "Couldn't read a playlist id");
       return;
     }
+    if (creatingTopic) return;
+    creatingTopic = true;
     createTopicWithPlaylist("", id, (ok) => {
+      creatingTopic = false;
       if (ok && input) input.value = "";
     });
     showErr(el, "");
