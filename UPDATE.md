@@ -218,6 +218,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.69** (7 December 2026; merged, not uploaded or tagged) — A small cost is gone from every
+  page load. The "Block this channel" menu keeps a debug log, and to decide how loudly to log it
+  read YouTube's stored settings (localStorage) while each page was still loading. When LearnTube
+  happened to be the first script to ask, the browser loaded that whole store on the spot: on the
+  real Home page that took 15 to 21 ms in 2 of 8 loads. The log now looks at that setting only when
+  you click inside a video row, so page load never touches it. On the real Home page LearnTube's
+  script per load went from about 3 ms (slowest 16 ms) to about 1.5 ms (slowest 3 ms).
 - **v1.2.68** (7 December 2026; merged, not uploaded or tagged) — Archive in the Subscriptions inbox
   can be undone, and each row's "···" button names its video. Archive used to hide a row at once and
   for good, with no message and no way back, so one mis-click lost the video. It now shows the line
