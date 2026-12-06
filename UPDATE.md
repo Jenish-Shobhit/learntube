@@ -218,6 +218,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.68** (7 December 2026; merged, not uploaded or tagged) — Archive in the Subscriptions inbox
+  can be undone, and each row's "···" button names its video. Archive used to hide a row at once and
+  for good, with no message and no way back, so one mis-click lost the video. It now shows the line
+  at the foot of the page that Save to topic uses, "Archived" with the video's title and an Undo
+  button, for 8 seconds; Undo puts the row back where it was with keyboard focus on it, and a second
+  click of a double-click no longer lands on the row that moved up under the pointer. If the archive
+  cannot be saved, the row comes back and a line says so. For a screen reader, every "···" button
+  used to be called "Row actions"; each is now "Actions for" and the video's title, and so is its
+  menu. Naming the buttons costs about 1.3 ms when Subscriptions loads and 0.3 ms per 50 new rows.
 - **v1.2.67** (6 December 2026; merged, not uploaded or tagged) — Blocking a channel now works on
   the watch-page sidebar and on hashtag pages as YouTube draws them today. On the real page 59 of 60
   sidebar rows carry no link to their channel, only its name as text, so a blocked channel's videos
