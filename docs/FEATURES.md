@@ -24,6 +24,12 @@ install steps, see the [README](../README.md).
   video to a learning topic — all without leaving the page, including on rows
   that load as you scroll. A collab video shared by several channels has no
   one creator to star, so it shows no star (its **···** menu still works).
+  **★ VIP** shows only creators you've rated 4 or 5 stars. If you haven't
+  rated any yet, the page says so instead of going blank. Hidden rows would
+  let YouTube keep loading the feed by itself, so once 300 more videos have
+  loaded without you scrolling, loading pauses and a line at the end says how
+  many videos were looked through, with **Load more**. Scrolling down a list
+  of VIP videos still loads more as usual.
   In a row's **···** menu each topic shows a ✓ when the video is saved there;
   pick a topic to save the video, pick a ticked one to take it out again. A
   short line at the foot of the page confirms "Saved to <topic>" or "Removed
