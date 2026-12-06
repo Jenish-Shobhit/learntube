@@ -2176,7 +2176,8 @@ html.yt-rework ytd-browse[page-subtype="home"] ytd-rich-item-renderer[data-ytr-b
 }
 html.yt-rework:not([data-ytr-route="search"]) ytd-compact-video-renderer[data-ytr-blocked],
 html.yt-rework:not([data-ytr-route="search"]) ytd-grid-video-renderer[data-ytr-blocked],
-html.yt-rework:not([data-ytr-route="search"]) yt-lockup-view-model[data-ytr-blocked] {
+html.yt-rework:not([data-ytr-route="search"]) yt-lockup-view-model[data-ytr-blocked],
+html.yt-rework:not([data-ytr-route="search"]) ytd-browse:not([page-subtype="home"]):not([page-subtype="subscriptions"]):not([page-subtype="channels"]):not([page-subtype="playlist"]) ytd-rich-item-renderer[data-ytr-blocked] {
   display: none !important;
 }
 

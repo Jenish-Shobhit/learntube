@@ -4109,6 +4109,9 @@ function decorateHome() {
   let changed = restampChangedHomeRows(browse);
   let pending = false;
   const rows = browse.querySelectorAll("ytd-rich-item-renderer");
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
   rows.forEach((row) => {
     let ck = row.getAttribute("data-ytr-chan");
     if (!ck) {
@@ -4122,8 +4125,9 @@ function decorateHome() {
         pending = true;
       }
     }
-    const shouldBlock = !!(ck && blockedCache[ck]);
-    if (shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
+    let shouldBlock = !!(ck && blockedCache[ck]);
+    if (!shouldBlock && forms.ask && !linkCoversBlocked(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
+    if (shouldBlock !== null && shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
       row.toggleAttribute("data-ytr-blocked", shouldBlock);
       changed = true;
     }
@@ -4139,6 +4143,7 @@ function decorateHome() {
       if (listView) applyReadState(row, row.getAttribute("data-ytr-vid"));
     }
   });
+  if (stampWaitingRows(asks, waiting)) changed = true;
 
   return !changed && !pending;
 }
@@ -4170,8 +4175,7 @@ function restampHomeRow(row) {
 
 function restampLockupsBlocked(row) {
   for (const lockup of row.getElementsByTagName("yt-lockup-view-model")) {
-    const key = blockRowChannelKey(lockup);
-    lockup.toggleAttribute("data-ytr-blocked", !!(key && blockedCache[key]));
+    lockup.toggleAttribute("data-ytr-blocked", rowBlockedBy(lockup, blockRowChannelKey(lockup)));
   }
 }
 
@@ -4239,10 +4243,143 @@ const BLOCK_CONTEXT_EXCLUDE_SELECTOR = [
 ].join(",");
 
 const BLOCK_STAMP_ROWS = "ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model";
+const BLOCK_RICH_ROWS =
+  'ytd-browse:not([page-subtype="home"]):not([page-subtype="subscriptions"]):not([page-subtype="channels"]):not([page-subtype="playlist"]) ytd-rich-item-renderer';
+const BLOCK_SWEEP_ROWS = BLOCK_STAMP_ROWS + ", " + BLOCK_RICH_ROWS;
+const CHANNEL_ASK_EVENT = "yt-rework:channels";
+const CHANNEL_ASK_ATTR = "data-ytr-ask";
+const CHANNEL_ID_ATTR = "data-ytr-ask-id";
+const CHANNEL_HANDLE_ATTR = "data-ytr-ask-handle";
+const ANSWER_ID = /^UC[\w-]{22}$/;
+const ANSWER_HANDLE = /^\/@[\p{L}\p{N}\p{M}._%-]{1,100}$/u;
+const channelAnswers = new WeakMap();
+let blockedFormsOf = null;
+let blockedForms = null;
 
-function stampBlockedRow(row) {
+function blockedNameForms() {
+  if (blockedFormsOf !== blockedCache) {
+    const keys = Object.keys(blockedCache);
+    const handle = keys.some((k) => k[0] === "@");
+    const id = keys.some((k) => k.startsWith("UC"));
+    blockedFormsOf = blockedCache;
+    blockedForms = { any: keys.length > 0, handle, id, ask: handle || id };
+  }
+  return blockedForms;
+}
+
+function linkCoversBlocked(key, forms) {
+  return !!key && (!forms.handle || key[0] === "@") && (!forms.id || key.startsWith("UC"));
+}
+
+function blockRowLockup(row) {
+  if (row.localName === "yt-lockup-view-model") return row;
+  return row.localName === HOME_ROW_TAG ? row.querySelector("yt-lockup-view-model") : null;
+}
+
+function currentAnswer(row) {
+  const lockup = blockRowLockup(row);
+  const answer = lockup && channelAnswers.get(lockup);
+  return answer && answer.vid === subsRowVideoId(lockup) ? answer : null;
+}
+
+function answeredHandle(value) {
+  if (typeof value !== "string" || !ANSWER_HANDLE.test(value)) return null;
+  const key = normalizeChannelKey(value);
+  return key && key[0] === "@" ? key : null;
+}
+
+function answeredId(value) {
+  if (typeof value !== "string" || !ANSWER_ID.test(value)) return null;
+  return normalizeChannelKey("/channel/" + value) === value ? value : null;
+}
+
+function askChannelNames(asks) {
+  if (!asks.length) return;
+  for (const [lockup, vid] of asks) {
+    lockup.removeAttribute(CHANNEL_ID_ATTR);
+    lockup.removeAttribute(CHANNEL_HANDLE_ATTR);
+    lockup.setAttribute(CHANNEL_ASK_ATTR, vid);
+  }
+  document.dispatchEvent(new CustomEvent(CHANNEL_ASK_EVENT));
+  for (const [lockup, vid] of asks) {
+    const handle = answeredHandle(lockup.getAttribute(CHANNEL_HANDLE_ATTR));
+    const id = answeredId(lockup.getAttribute(CHANNEL_ID_ATTR));
+    lockup.removeAttribute(CHANNEL_ASK_ATTR);
+    lockup.removeAttribute(CHANNEL_ID_ATTR);
+    lockup.removeAttribute(CHANNEL_HANDLE_ATTR);
+    if (handle || id) channelAnswers.set(lockup, { vid, handle, id, names: [handle, id].filter(Boolean) });
+    else channelAnswers.delete(lockup);
+  }
+}
+
+function blockAskAllowed(lockup) {
+  if (lockup.closest("ytd-search, ytd-browse[hidden], ytd-watch-flexy[hidden]")) return false;
+  return togglesCache.hideWatchSuggestions === false || !lockup.closest("ytd-watch-flexy");
+}
+
+function dataBlocked(row, asks, waiting) {
+  const lockup = blockRowLockup(row);
+  const vid = lockup && subsRowVideoId(lockup);
+  if (!vid) return false;
+  const answer = channelAnswers.get(lockup);
+  if (answer && answer.vid === vid) return answer.names.some((name) => !!blockedCache[name]);
+  if (!blockAskAllowed(lockup)) return false;
+  if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
+  waiting.push(row);
+  return null;
+}
+
+function stampWaitingRows(asks, waiting) {
+  if (!asks.length) return false;
+  askChannelNames(asks);
+  let changed = false;
+  for (const row of waiting) {
+    const blocked = answerBlocks(row);
+    if (blocked !== row.hasAttribute("data-ytr-blocked")) {
+      row.toggleAttribute("data-ytr-blocked", blocked);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function askMenuRowChannel(row) {
+  if (!reworkEnabled) return;
+  const lockup = blockRowLockup(row);
+  const vid = lockup && subsRowVideoId(lockup);
+  if (!vid) return;
+  const answer = channelAnswers.get(lockup);
+  if (!answer || answer.vid !== vid) askChannelNames([[lockup, vid]]);
+}
+
+function answerBlocks(row) {
+  const answer = currentAnswer(row);
+  return !!answer && answer.names.some((name) => !!blockedCache[name]);
+}
+
+function rowBlockedBy(row, key) {
+  if (key && blockedCache[key]) return true;
+  const forms = blockedNameForms();
+  if (!forms.ask || linkCoversBlocked(key, forms)) return false;
+  return answerBlocks(row);
+}
+
+function menuChannelKey(row, key) {
+  const answer = currentAnswer(row);
+  if (!answer) return key;
+  if (!key) return answer.handle || answer.id;
+  return key === answer.id && answer.handle ? answer.handle : key;
+}
+
+function stampBlockedRow(row, forms, asks, waiting) {
+  if (!reworkEnabled || !forms.any) {
+    row.removeAttribute("data-ytr-blocked");
+    return;
+  }
   const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
-  row.toggleAttribute("data-ytr-blocked", reworkEnabled && !!(ck && blockedCache[ck]));
+  let blocked = !!(ck && blockedCache[ck]);
+  if (!blocked && forms.ask && !linkCoversBlocked(ck, forms)) blocked = dataBlocked(row, asks, waiting);
+  if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
 function blockRowExcluded(row) {
@@ -4256,15 +4393,20 @@ function restampBlocked() {
   if (onSearchRoute()) return;
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
-  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach(stampBlockedRow);
-  document.querySelectorAll(BLOCK_STAMP_ROWS).forEach((row) => {
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
+  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting));
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
     if (blockRowExcluded(row)) {
       row.removeAttribute("data-ytr-blocked");
       return;
     }
     if (homeLeft && hb.contains(row)) return;
-    stampBlockedRow(row);
+    stampBlockedRow(row, forms, asks, waiting);
   });
+  stampWaitingRows(asks, waiting);
 }
 
 const RESTAMP_INPUT_ATTRIBUTES = [
@@ -4324,26 +4466,36 @@ function watchLateBlockedRows() {
 
 function stampLateBlockedRows(records) {
   if (onSearchRoute()) return;
+  const rich = location.pathname !== "/watch" && location.pathname !== "/";
+  const selector = rich ? BLOCK_SWEEP_ROWS : BLOCK_STAMP_ROWS;
   const rows = new Set();
   let lastTarget = null;
   for (const record of records) {
     if (record.target !== lastTarget) {
       lastTarget = record.target;
-      const row = lastTarget.closest(BLOCK_STAMP_ROWS);
+      const row = lastTarget.closest(selector);
       if (row) rows.add(row);
+      const outer = rich && row && row.localName !== HOME_ROW_TAG && row.parentElement;
+      const richRow = outer && outer.closest(BLOCK_RICH_ROWS);
+      if (richRow) rows.add(richRow);
     }
     for (const node of record.addedNodes) {
       if (node.nodeType !== 1) continue;
-      if (node.matches(BLOCK_STAMP_ROWS)) rows.add(node);
-      else if (node.firstElementChild)
-        for (const row of node.querySelectorAll(BLOCK_STAMP_ROWS)) rows.add(row);
+      const isRow = node.matches(selector);
+      if (isRow) rows.add(node);
+      if ((!isRow || node.localName === HOME_ROW_TAG) && node.firstElementChild)
+        for (const row of node.querySelectorAll(selector)) rows.add(row);
     }
   }
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
     if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else stampBlockedRow(row);
+    else stampBlockedRow(row, forms, asks, waiting);
   }
+  stampWaitingRows(asks, waiting);
 }
 
 function stopBlockedSweep() {
@@ -4462,6 +4614,7 @@ function rememberMenuTrigger(e) {
     !!t.closest(BLOCK_TRIGGER_SELECTOR);
   lastMenuRow = isTrigger ? row : null;
   lastMenuAt = isTrigger ? Date.now() : 0;
+  if (isTrigger) askMenuRowChannel(row);
   if (row) {
     lastBlockDebug = "";
     blockDebug(
@@ -4469,7 +4622,7 @@ function rememberMenuTrigger(e) {
         ? "armed row <" +
             row.tagName.toLowerCase() +
             "> chan=" +
-            (blockRowChannelKey(row) || "none")
+            (menuChannelKey(row, blockRowChannelKey(row)) || "none")
         : "click inside <" +
             row.tagName.toLowerCase() +
             "> was not a menu trigger (link / excluded / no button)"
@@ -4577,7 +4730,7 @@ function onNativeBlockActivate(e) {
   const item = e.currentTarget;
   const ck = item && item.dataset ? item.dataset.ytrChan : null;
   const live = lastMenuRow && document.contains(lastMenuRow)
-    ? blockRowChannelKey(lastMenuRow)
+    ? menuChannelKey(lastMenuRow, blockRowChannelKey(lastMenuRow))
     : null;
   if (!ck || live !== ck) {
     blockDebug("activate: refused — row re-verify gave " + live + ", row was built for " + ck);
@@ -4662,12 +4815,13 @@ function injectNativeBlockItem() {
     );
     return dropOurs();
   }
-  const ck = blockRowChannelKey(row);
+  const linked = blockRowChannelKey(row);
+  const ck = menuChannelKey(row, linked);
   if (!ck) {
-    blockDebug("no channel link found in <" + row.tagName.toLowerCase() + ">");
+    blockDebug("no channel link or channel answer for <" + row.tagName.toLowerCase() + ">");
     return dropOurs();
   }
-  if (blockedCache[ck]) {
+  if (blockedCache[ck] || rowBlockedBy(row, linked)) {
     blockDebug(ck + " is already blocked — nothing to offer");
     return dropOurs();
   }

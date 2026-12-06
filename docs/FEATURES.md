@@ -78,10 +78,17 @@ install steps, see the [README](../README.md).
   is only fitted to the column), and the native feed with LearnTube off is
   YouTube's own.
 - **Block a channel for good.** Open a video's ordinary **⋮** menu — YouTube's
-  own, on a home or Peek card, or the watch page's sidebar — and pick
-  **🚫 Block this channel**. That creator's videos then leave everywhere
-  recommendations render: both Peek views, the native home feed, the
-  watch-page sidebar and grid shelves. Blocks sync across your devices;
+  own, on a home or Peek card, the watch page's sidebar, or a hashtag page —
+  and pick **🚫 Block this channel**. That creator's videos then leave
+  everywhere recommendations render: both Peek views, the native home feed,
+  the watch-page sidebar, grid shelves, and hashtag pages and other browse
+  pages. Most sidebar rows show the channel's name with no link, so for those
+  LearnTube asks YouTube's own data for the row, inside the page, which channel
+  it is (see PRIVACY.md). A channel goes by two names, its @handle and its id
+  (`UC…`), and LearnTube matches a row by either one it can learn. One gap
+  remains: hashtag pages name a channel only by its id, so a channel you
+  blocked anywhere else can still show there until you block it once from a
+  hashtag row too. Blocks sync across your devices;
   unblock from the popup's Blocked list. Blocking is context-aware, so it
   never hides rows inside a playlist or course, on the watch-page queue, on
   your own Subscriptions feed, or on a channel's own page — those are always

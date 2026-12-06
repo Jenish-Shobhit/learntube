@@ -88,6 +88,78 @@
     );
   }
 
+  const ASKED = "data-ytr-ask";
+  const AVATAR_ENDPOINT = [
+    "lockupMetadataViewModel",
+    "image",
+    "decoratedAvatarViewModel",
+    "rendererContext",
+    "commandContext",
+    "onTap",
+    "innertubeCommand",
+    "browseEndpoint",
+  ];
+  const SEARCH_DEPTH = 10;
+  const SEARCH_READS = 1000;
+  const CHANNEL_ID = /^UC[\w-]{22}$/;
+
+  function isObject(v) {
+    return v !== null && typeof v === "object";
+  }
+
+  function channelOf(endpoint) {
+    if (!isObject(endpoint)) return null;
+    const id = endpoint.browseId;
+    if (typeof id !== "string" || !CHANNEL_ID.test(id)) return null;
+    const base = endpoint.canonicalBaseUrl;
+    return { id, base: typeof base === "string" && base.length <= 200 ? base : null };
+  }
+
+  function avatarChannel(metadata) {
+    let v = metadata;
+    for (const key of AVATAR_ENDPOINT) v = isObject(v) ? v[key] : undefined;
+    return channelOf(v);
+  }
+
+  function firstChannel(metadata) {
+    let level = isObject(metadata) ? [metadata] : [];
+    let reads = 0;
+    for (let depth = 0; depth < SEARCH_DEPTH && level.length; depth++) {
+      const next = [];
+      for (const o of level) {
+        for (const key of Object.keys(o)) {
+          if (++reads > SEARCH_READS) return null;
+          const v = o[key];
+          if (!isObject(v)) continue;
+          const channel = key === "browseEndpoint" ? channelOf(v) : null;
+          if (channel) return channel;
+          next.push(v);
+        }
+      }
+      level = next;
+    }
+    return null;
+  }
+
+  function answerChannel(row) {
+    try {
+      const vid = row.getAttribute(ASKED);
+      const props = row.rawProps;
+      if (!vid || !isObject(props) || typeof props.data !== "function") return;
+      const data = props.data();
+      if (!isObject(data) || data.contentId !== vid) return;
+      const metadata = data.metadata;
+      const channel = avatarChannel(metadata) || firstChannel(metadata);
+      if (!channel) return;
+      row.setAttribute("data-ytr-ask-id", channel.id);
+      if (channel.base) row.setAttribute("data-ytr-ask-handle", channel.base);
+    } catch (_) {}
+  }
+
+  document.addEventListener("yt-rework:channels", () => {
+    for (const row of document.querySelectorAll("yt-lockup-view-model[" + ASKED + "]")) answerChannel(row);
+  });
+
   document.addEventListener("yt-rework:navigate", (e) => {
     const app = document.querySelector("ytd-app");
     const endpoint = app && endpointFor(e.detail);
