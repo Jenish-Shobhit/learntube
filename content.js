@@ -3650,6 +3650,7 @@ function decorateSubscriptions() {
     refreshSubsArchived(browse);
   }
   refreshSubsSaved(browse, pass.newlyStamped);
+  if (vipFilterOn) syncVipLoad(browse);
   const shortsWaiting = pass.shorts.size > 0;
   subsShortsRows = pass.shorts;
   if (!pass.changed && !pass.pending && !pass.unsettled) subsQuietPasses = quietBefore + 1;
@@ -3871,6 +3872,7 @@ const retrySubsDecoration = makeBoundedRetry(
   () => {
     if (onSearchRoute()) {
       subsDecorateObserver.disconnect();
+      stopVipLoad();
       return true;
     }
     const browse = subsBrowse();
@@ -3886,6 +3888,7 @@ const retrySubsDecoration = makeBoundedRetry(
     if (!browseLive(browse, SUBS_PATH)) {
       subsDecorateObserver.disconnect();
       closeOverflowMenus();
+      stopVipLoad();
       return true;
     }
     const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
@@ -6155,6 +6158,7 @@ function archiveVideo(videoId) {
     return true;
   });
   refreshSubsArchived();
+  syncVipLoad();
 }
 
 let starsCache = {};
@@ -6398,12 +6402,173 @@ function focusAfterArchive(archivedBtn) {
 }
 
 let vipFilterOn = false;
+let vipLoad = null;
+const VIP_BUDGET = 300;
+const VIP_HOLD = "data-ytr-vip-hold";
+const VIP_STATUS_ID = "ytr-vip-status";
+const VIP_NONE_TEXT = "No VIP creators yet. Give a creator 4 or 5 stars, and their new videos show here.";
 
 function setVipFilter(on) {
   vipFilterOn = !!on && reworkEnabled;
   document.documentElement.toggleAttribute("data-ytr-vip", vipFilterOn);
   const toggle = document.getElementById("ytr-vip-toggle");
   if (toggle) toggle.setAttribute("aria-pressed", vipFilterOn ? "true" : "false");
+  stopVipLoad();
+  syncVipLoad();
+}
+
+function subsList(browse) {
+  const list = browse.querySelector("ytd-rich-grid-renderer > #contents");
+  if (list) return list;
+  const cont = browse.querySelector("ytd-continuation-item-renderer");
+  return cont && cont.parentElement;
+}
+
+function syncVipLoad(browse) {
+  if (!vipFilterOn) return;
+  browse = browse || subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  let v = vipLoad;
+  if (!v) {
+    v = vipLoad = {
+      list: null,
+      rows: new MutationObserver(noteVipRows),
+      added: 0,
+      y: window.scrollY,
+      paused: false,
+      none: null,
+      fill: null,
+    };
+    window.addEventListener("scroll", noteVipScroll, { passive: true });
+  }
+  const list = subsList(browse);
+  if (list !== v.list) {
+    v.rows.disconnect();
+    v.list = list;
+    if (list) v.rows.observe(list, { childList: true });
+  }
+  const none = !Object.keys(starsCache).some((k) => starsCache[k] >= 4);
+  if (none !== v.none) {
+    v.none = none;
+    v.added = 0;
+    v.paused = false;
+  }
+  const hold = v.none || v.paused;
+  document.documentElement.toggleAttribute(VIP_HOLD, hold);
+  if (hold) showVipStatus(browse, v);
+  else removeVipStatus();
+}
+
+function noteVipRows(records) {
+  const v = vipLoad;
+  if (!v || v.none || v.paused) return;
+  for (const record of records)
+    for (const node of record.addedNodes)
+      if (node.nodeType === 1 && node.matches(SUBS_ROW_TAGS)) v.added++;
+  if (v.added < VIP_BUDGET) return;
+  v.paused = true;
+  document.documentElement.setAttribute(VIP_HOLD, "");
+}
+
+function noteVipScroll() {
+  const v = vipLoad;
+  if (!v) return;
+  const y = window.scrollY;
+  if (y > v.y && !v.paused) v.added = 0;
+  v.y = y;
+}
+
+function loadMoreVip() {
+  const v = vipLoad;
+  if (!v) return;
+  v.added = 0;
+  v.paused = false;
+  v.y = window.scrollY;
+  syncVipLoad();
+}
+
+function stopVipLoad() {
+  const v = vipLoad;
+  if (!v) return;
+  vipLoad = null;
+  v.rows.disconnect();
+  window.removeEventListener("scroll", noteVipScroll);
+  document.documentElement.removeAttribute(VIP_HOLD);
+  removeVipStatus();
+}
+
+function removeVipStatus() {
+  const el = document.getElementById(VIP_STATUS_ID);
+  if (el) el.remove();
+  if (vipLoad) vipLoad.fill = null;
+}
+
+function showVipStatus(browse, v) {
+  let el = document.getElementById(VIP_STATUS_ID);
+  if (!el) {
+    el = makeEl("div", { attrs: { id: VIP_STATUS_ID, role: "status" } });
+    const fill = (v.fill = {});
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (vipLoad !== v || v.fill !== fill) return;
+        v.fill = null;
+        drawVipStatus(subsBrowse(), v);
+      })
+    );
+  }
+  const grid = browse.querySelector("ytd-rich-grid-renderer");
+  if (grid) {
+    if (!el.isConnected || el.parentNode !== grid.parentNode) grid.after(el);
+  } else if (!el.isConnected) subsHeaderMountTarget(browse).parent.appendChild(el);
+  if (!v.fill) drawVipStatus(browse, v);
+}
+
+function vipRowShown(browse) {
+  for (const row of browse.querySelectorAll('[data-ytr-star="4"], [data-ytr-star="5"]'))
+    if (row.getClientRects().length) return true;
+  return false;
+}
+
+function subsListLength(list) {
+  let n = 0;
+  if (list) for (const el of list.children) if (el.matches(SUBS_ROW_TAGS)) n++;
+  return n;
+}
+
+function drawVipStatus(browse, v) {
+  const el = document.getElementById(VIP_STATUS_ID);
+  if (!el || !browse) return;
+  let text = VIP_NONE_TEXT;
+  let more = false;
+  if (!v.none) {
+    const n = subsListLength(subsList(browse)).toLocaleString("en");
+    text = vipRowShown(browse)
+      ? "Looked through the latest " + n + " videos."
+      : "No VIP videos in the latest " + n + ".";
+    more = !!browse.querySelector("ytd-continuation-item-renderer");
+  }
+  let note = el.querySelector(".ytr-vip-note");
+  if (!note) {
+    note = makeEl("span", { className: "ytr-vip-note" });
+    el.prepend(note);
+  }
+  if (note.textContent !== text) note.textContent = text;
+  const btn = el.querySelector(".ytr-vip-more");
+  if (more && !btn) {
+    el.appendChild(makeEl("button", { className: "ytr-vip-more", text: "Load more", attrs: { type: "button" } }));
+  } else if (!more && btn) {
+    const hadFocus = btn === document.activeElement;
+    btn.remove();
+    if (hadFocus) focusBeforeVipStatus(browse);
+  }
+}
+
+function focusBeforeVipStatus(browse) {
+  const btns = browse.querySelectorAll(".ytr-ovf-btn");
+  for (let i = btns.length - 1; i >= 0; i--)
+    if (btns[i].getClientRects().length) return focusInView(btns[i]);
+  const toggle = document.getElementById("ytr-vip-toggle");
+  if (toggle) focusInView(toggle);
 }
 
 const SUBS_HEADER_ID = "ytr-subs-header";
@@ -6473,9 +6638,11 @@ function setChannelStars(key, val) {
       starsSelfWrite = false;
       starsCache = syncValue(syncRaw, STARS_KEY);
       refreshSubsStars();
+      syncVipLoad();
     }
   );
   refreshSubsStars();
+  syncVipLoad();
 }
 
 function onSubsClick(e) {
@@ -6483,7 +6650,7 @@ function onSubsClick(e) {
   if (!t || !t.closest) return;
 
   if (!ctxAlive()) {
-    if (t.closest(".ytr-stars, .ytr-ovf, [data-vip-toggle]")) {
+    if (t.closest(".ytr-stars, .ytr-ovf, [data-vip-toggle], #" + VIP_STATUS_ID)) {
       e.preventDefault();
       e.stopPropagation();
       showUpdatedNotice();
@@ -6511,6 +6678,22 @@ function onSubsClick(e) {
     e.stopPropagation();
     setVipFilter(!vipFilterOn);
     decorateSubscriptionsWithRetry();
+    return;
+  }
+
+  const more = t.closest(".ytr-vip-more");
+  if (more) {
+    e.preventDefault();
+    e.stopPropagation();
+    const byKey = e.detail === 0 && more === document.activeElement;
+    loadMoreVip();
+    const browse = subsBrowse();
+    if (byKey && browse) focusBeforeVipStatus(browse);
+    return;
+  }
+  if (t.closest("#" + VIP_STATUS_ID)) {
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
 
@@ -6688,6 +6871,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[ARCHIVED_KEY]) {
     archivedCache = changes[ARCHIVED_KEY].newValue || {};
     refreshSubsArchived();
+    syncVipLoad();
   }
   if (area === "local" && changes[SAVED_KEY]) {
     savedCache = changes[SAVED_KEY].newValue || {};
@@ -6803,7 +6987,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
     if (starsChanged) {
       if (starsSelfWrite) starsSelfWrite = false;
-      else refreshSubsStars();
+      else {
+        refreshSubsStars();
+        syncVipLoad();
+      }
     }
   }
 });

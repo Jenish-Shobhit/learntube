@@ -1587,6 +1587,59 @@ html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-i
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="3"] {
   display: none !important;
 }
+html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-continuation-item-renderer {
+  overflow-anchor: none !important;
+}
+html.yt-rework[data-ytr-vip][data-ytr-vip-hold] ytd-browse[page-subtype="subscriptions"] ytd-continuation-item-renderer {
+  display: none !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: var(--lt-space-2) var(--lt-space-4) !important;
+  box-sizing: border-box !important;
+  margin: var(--lt-space-2) 0 var(--lt-space-6) !important;
+  padding: var(--lt-space-4) 14px !important;
+  border: 1px solid var(--lt-hairline) !important;
+  border-radius: 14px !important;
+  background: var(--lt-surface-2) !important;
+  font-family: var(--lt-font) !important;
+  font-size: var(--lt-fs-sm) !important;
+  line-height: var(--lt-leading-body) !important;
+  letter-spacing: var(--lt-track-tight) !important;
+  color: var(--lt-text-2) !important;
+  text-align: left !important;
+  cursor: default !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status:empty {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status .ytr-vip-more {
+  all: unset !important;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+  padding: var(--lt-space-1) var(--lt-space-3) !important;
+  border: 1px solid var(--lt-track) !important;
+  border-radius: var(--lt-radius-pill) !important;
+  background: var(--lt-surface) !important;
+  font-size: var(--lt-fs-xs) !important;
+  font-weight: 600 !important;
+  line-height: var(--lt-leading-body) !important;
+  color: var(--lt-text) !important;
+  white-space: nowrap !important;
+  transition: background var(--lt-dur-fast) var(--lt-ease-std),
+    border-color var(--lt-dur-fast) var(--lt-ease-std) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status .ytr-vip-more:hover {
+  border-color: var(--lt-text-3) !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-vip-status .ytr-vip-more:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lt-focus-ring) !important;
+}
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-archived],
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-archived] {
@@ -2282,6 +2335,7 @@ html.yt-rework #yt-rework-focus-strip,
 html.yt-rework #yt-rework-speed-bar,
 html.yt-rework #ytr-subs-header .ytr-subs-title,
 html.yt-rework #ytr-subs-header .ytr-vip-toggle,
+html.yt-rework #ytr-vip-status,
 html.yt-rework .ytr-ovf-menu {
   direction: ltr !important;
 }
