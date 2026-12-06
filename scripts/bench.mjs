@@ -28,7 +28,8 @@ const HELP = `Usage: npm run bench -- [options]
 
 Without --compare: the working tree next to a no-extension control. With it: <ref> is staged
 from git (the working tree is not touched) and runs interleaved with the working tree.
-Every www.youtube.com request is answered with a generated page; any other host is aborted.
+Every www.youtube.com request is answered with a generated page, which fires yt-navigate-finish
+once it is built, as YouTube does after its first render; any other host is aborted.
 
 Per run (a fresh tab; CPU profile at 100 µs + trace of the page's renderer):
   settled          navigationStart to the end of the last extension script or style/layout/paint
@@ -38,6 +39,9 @@ Per run (a fresh tab; CPU profile at 100 µs + trace of the page's renderer):
   ... / batch      the same for each batch of rows appended after load, as infinite scroll does.
   script growth    least-squares slope of script time across the batches (O(total) work shows here).
   storage calls    chrome.storage requests the page made (load + batches).
+  DOM nodes        live nodes after load, counted after a forced garbage collection.
+A run is invalid, and left out of every median, if something LearnTube should have put on the
+page is missing when the load window ends (each scenario names what it looks for).
 Reported: median [interquartile range] over the measured runs. In --compare mode, "beyond noise"
 is a two-sided Mann-Whitney U test, Holm-corrected to 5% over all headline numbers, plus a change
 of at least 1%. Raw per-run data and metadata go to dist/bench/.
@@ -313,6 +317,12 @@ async function runOnce(variant, sc, fixture) {
     const q = await waitQuiet(cdp, QUIET_MS, RUN_TIMEOUT_MS);
     if (!q.ok) problems.push(`never quiet within ${RUN_TIMEOUT_MS / 1000}s of loading`);
     await page.evaluate(() => performance.mark("bench:load-quiet"));
+    if (variant.id && sc.expect) {
+      const missing = await page.evaluate((sels) => sels.filter((s) => !globalThis.document.querySelector(s)), sc.expect);
+      if (missing.length) problems.push(`LearnTube did not do its work on load: nothing matches ${missing.join(", ")}`);
+    }
+    await cdp.send("HeapProfiler.collectGarbage");
+    const afterGc = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
     for (let k = 1; k <= fixture.batches.length; k++) {
       const b = fixture.batches[k - 1];
       await page.evaluate(
@@ -336,8 +346,8 @@ async function runOnce(variant, sc, fixture) {
     await done;
     const r = analyzeRun({ events, profile, url: ORIGIN + sc.path, expected: variant.id, batches: fixture.batches.length });
     if (r.load) {
-      r.load.nodes = q.metrics.Nodes;
-      r.load.heapMB = q.metrics.JSHeapUsedSize / 1048576;
+      r.load.nodes = afterGc.Nodes;
+      r.load.heapMB = afterGc.JSHeapUsedSize / 1048576;
     }
     r.problems = problems.concat(r.problems || [], errors.map((e) => `uncaught error: ${e}`));
     r.valid = r.valid && r.problems.length === 0;
