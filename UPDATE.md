@@ -218,6 +218,17 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.66** (6 December 2026; merged, not uploaded or tagged) — Faint text and focus marks now
+  meet the WCAG AA contrast minimum. A measurement of everything LearnTube draws found 153 pieces of
+  text and 9 keyboard-focus marks below it: the faint grey used for counts, labels and placeholders
+  (2.8:1 in dark, 3.3:1 in light), the light-mode green used for links and under white button text
+  (as low as 2.8:1), the drag grip on topic cards, and the Add panel on playlist pages, whose
+  focused row was marked by a tint alone (1.1:1). The grey and the light-mode green are a shade
+  stronger, the Add panel's rows, field and button and the Block item in YouTube's menu get the same
+  focus ring as the rest of LearnTube, and a read row in the inbox comes to full strength under the
+  pointer, as it already did on keyboard focus, so its stars and "···" can be read. One thing is
+  left as a choice about the look (#107): a read row is dimmed on purpose, so at rest its text stays
+  below the minimum.
 - **v1.2.65** (6 December 2026; merged, not uploaded or tagged) — Two small Library fixes. In an
   empty Library, a double-click or a second Enter on Add in the "Paste a YouTube playlist link" box
   created two identical topics; it now creates one. And with Home open in two tabs, choosing List in
