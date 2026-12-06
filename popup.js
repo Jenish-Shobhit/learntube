@@ -81,6 +81,7 @@ const blockedList = document.getElementById("blocked-list");
 const blockedEmpty = document.getElementById("blocked-empty");
 
 const syncError = document.getElementById("sync-error");
+const captureStatus = document.getElementById("capture-status");
 
 function hasOwn(obj, key) {
   return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
@@ -353,12 +354,17 @@ function renderSpeedKeys(settings) {
     face.textContent = keyFace(key);
     el.setAttribute(
       "aria-label",
-      (field === "speedKeyUp" ? "Speed up" : "Speed down") +
-        " key: " +
-        keyFace(key) +
-        ". Click, then press a key to change it."
+      speedKeyName(field) + ": " + keyFace(key) + ". Click, then press a key to change it."
     );
   });
+}
+
+function speedKeyName(field) {
+  return (field === "speedKeyUp" ? "Speed up" : "Slow down") + " key";
+}
+
+function announce(text) {
+  captureStatus.textContent = text;
 }
 
 function startCapture(el) {
@@ -366,14 +372,30 @@ function startCapture(el) {
   capturingCap = el;
   el.classList.add("is-capturing");
   el.querySelector(".keycap-face").textContent = "press a key…";
+  const text = speedKeyName(capFieldOf(el)) + ": press a key now. Escape cancels.";
+  el.setAttribute("aria-label", text);
+  announce(text);
 }
 
-function stopCapture() {
+function capFieldOf(el) {
+  return el === speedKeyCaps[1][0] ? "speedKeyUp" : "speedKeyDown";
+}
+
+function stopCapture(message) {
   const el = capturingCap;
   capturingCap = null;
   if (el) el.classList.remove("is-capturing");
   chrome.storage.sync.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS }, (res) => {
-    renderSpeedKeys(res[SETTINGS_KEY] || DEFAULT_SETTINGS);
+    const settings = res[SETTINGS_KEY] || DEFAULT_SETTINGS;
+    renderSpeedKeys(settings);
+    if (message) announce(message);
+    else if (el && !capturingCap) {
+      const field = capFieldOf(el);
+      const fallback = field === "speedKeyUp" ? DEFAULT_SPEED_KEY_UP : DEFAULT_SPEED_KEY_DOWN;
+      announce(
+        speedKeyName(field) + " unchanged: " + keyFace(readSpeedKey(settings, field, fallback)) + "."
+      );
+    }
   });
 }
 
@@ -461,6 +483,9 @@ speedStepSelect.addEventListener("change", () => {
 
 speedKeyCaps.forEach(([el]) => {
   if (!el) return;
+  el.addEventListener("focusout", () => {
+    if (capturingCap === el) stopCapture();
+  });
   el.addEventListener("click", () => {
     if (capturingCap === el) stopCapture();
     else startCapture(el);
@@ -501,7 +526,7 @@ document.addEventListener(
       return;
     }
     const cap = capturingCap;
-    const field = cap === speedKeyCaps[1][0] ? "speedKeyUp" : "speedKeyDown";
+    const field = capFieldOf(cap);
     const other = field === "speedKeyUp" ? "speedKeyDown" : "speedKeyUp";
     const fallback =
       field === "speedKeyUp" ? DEFAULT_SPEED_KEY_UP : DEFAULT_SPEED_KEY_DOWN;
@@ -513,7 +538,7 @@ document.addEventListener(
         s[other] = readSpeedKey(s, field, fallback);
       s[field] = next;
     });
-    stopCapture();
+    stopCapture(speedKeyName(field) + " set to " + keyFace(next) + ".");
   },
   true
 );
