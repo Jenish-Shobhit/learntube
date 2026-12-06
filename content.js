@@ -676,13 +676,20 @@ function writeSync(key, fn, done, quiet) {
   }, orphanedWrite);
 }
 
-function writeLocal(key, change) {
-  if (!ctxAlive()) return;
+function writeLocal(key, change, done) {
+  const finish = (ok) => {
+    if (done) done(ok);
+  };
+  if (!ctxAlive()) return finish(false);
   withLock(LOCAL_LOCK_PREFIX + key, (release) => {
-    if (!ctxAlive()) return release();
+    if (!ctxAlive()) {
+      release();
+      return finish(false);
+    }
     const failed = (why) => {
       release();
       console.warn("[yt-rework] " + key + " write failed:", why);
+      finish(false);
     };
     chrome.storage.local.get({ [key]: {} }, (res) => {
       const readError = chrome.runtime.lastError;
@@ -694,11 +701,15 @@ function writeLocal(key, change) {
       } catch (e) {
         return failed(e && e.message);
       }
-      if (!changed) return release();
+      if (!changed) {
+        release();
+        return finish(true);
+      }
       chrome.storage.local.set({ [key]: map }, () => {
         const writeError = chrome.runtime.lastError;
-        if (writeError) failed(writeError.message);
-        else release();
+        if (writeError) return failed(writeError.message);
+        release();
+        finish(true);
       });
     });
   });
@@ -996,8 +1007,10 @@ function showSavedToast(parts, opts) {
     pop: typeof el.showPopover === "function",
     library: !!opts.library,
     undo: !!opts.undo,
+    archive: !!opts.archive,
     anchor: null,
     anchorKey: null,
+    row: null,
   };
   if (t.pop) el.setAttribute("popover", "manual");
   savedToast = t;
@@ -1022,7 +1035,10 @@ function showSavedToast(parts, opts) {
     if (back && back.isConnected) focusInView(back);
   });
   if (t.library) placeLibraryToast(document.getElementById(LEARNING_ROOT_ID), false);
-  else placeSavedToast(opts.anchor);
+  else {
+    placeSavedToast(opts.anchor);
+    t.row = t.anchor && t.anchor.closest("[data-ytr-vid]");
+  }
   armSavedToast(t);
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -1039,6 +1055,7 @@ function showSavedToast(parts, opts) {
         const hadFocus = el.contains(document.activeElement);
         const back = t.anchor;
         removeSavedToast();
+        if (t.archive) return opts.undo(back, e);
         if (hadFocus && back && back.isConnected) focusInView(back);
         else if (hadFocus && t.library) focusVisibleLibraryControl();
         opts.undo(hadFocus);
@@ -1525,7 +1542,9 @@ function playlistVideoTitleElementFor(renderer) {
 }
 
 function playlistVideoTitleOf(el) {
-  const t = el && el.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
+  const raw = el ? el.textContent : "";
+  if (!raw) return null;
+  const t = /\s\s|[^\S ]/.test(raw) ? raw.replace(/\s+/g, " ").trim() : raw.trim();
   return t || null;
 }
 
@@ -3620,11 +3639,17 @@ function decorateSubscriptions() {
   if (!browseLive(browse, SUBS_PATH)) return true;
 
   const restamped = subsRowWatcher.takeChanged(browse);
-  const pass = { changed: false, pending: false, unsettled: false, newlyStamped: [], shorts: null };
+  const changed = restamped.concat(touched);
+  const pass = {
+    changed: false,
+    pending: false,
+    unsettled: false,
+    newlyStamped: [],
+    shorts: null,
+    dirty: new Set(changed),
+  };
   for (const row of restamped) if (restampSubsRow(row)) pass.changed = true;
-  const only = subsInputsSame(settledOn, browse)
-    ? changedSubsRows(browse, restamped.concat(touched))
-    : null;
+  const only = subsInputsSame(settledOn, browse) ? changedSubsRows(browse, changed) : null;
   if (only) {
     for (const row of subsShortsRows)
       if (only.rows.includes(row) || !browse.contains(row)) subsShortsRows.delete(row);
@@ -3639,6 +3664,7 @@ function decorateSubscriptions() {
   for (const row of pass.newlyStamped) subsRowWatcher.watch(row);
 
   browse.addEventListener("click", onSubsClick, true);
+  browse.addEventListener("mousedown", onSubsMouseDown, true);
 
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -3654,6 +3680,7 @@ function decorateSubscriptions() {
   }
   refreshSubsSaved(browse, pass.newlyStamped);
   if (vipFilterOn) syncVipLoad(browse);
+  keepInboxToast(browse);
   const shortsWaiting = pass.shorts.size > 0;
   subsShortsRows = pass.shorts;
   if (!pass.changed && !pass.pending && !pass.unsettled) subsQuietPasses = quietBefore + 1;
@@ -3693,11 +3720,23 @@ function decorateSubsRow(row, pass) {
     byline.appendChild(buildStarControl());
     pass.changed = true;
   }
-  if (!byline.querySelector(".ytr-ovf")) {
-    const saved = savedIndex().size > 0 && !!byline.closest("[" + SAVED_ROW_ATTR + "]");
-    byline.appendChild(buildOverflowControl(saved));
+  const ovf = byline.querySelector(".ytr-ovf");
+  if (!ovf) {
+    const saved = inSavedRow(byline);
+    const el = bylineTitleElement(byline);
+    const title = bylineTitle(byline, el);
+    byline.appendChild(buildOverflowControl(saved, title));
+    if (el && !title) pass.unsettled = true;
     pass.changed = true;
+    return;
   }
+  if (
+    (untitledBylines.has(byline) || pass.dirty.has(row)) &&
+    byline.closest(SUBS_ROW_TAGS) === row &&
+    ovf.firstElementChild &&
+    titleOvfButton(ovf.firstElementChild, byline, inSavedRow(byline))
+  )
+    pass.unsettled = true;
 }
 
 function subsInputs(browse) {
@@ -3876,11 +3915,13 @@ const retrySubsDecoration = makeBoundedRetry(
     if (onSearchRoute()) {
       subsDecorateObserver.disconnect();
       stopVipLoad();
+      dropArchiveToast();
       return true;
     }
     const browse = subsBrowse();
     if (!browse) {
       subsDecorateObserver.disconnect();
+      dropArchiveToast();
       if (document.getElementById(SUBS_HEADER_ID) || vipFilterOn) {
         removeSubsHeader();
         setVipFilter(false);
@@ -3892,6 +3933,7 @@ const retrySubsDecoration = makeBoundedRetry(
       subsDecorateObserver.disconnect();
       closeOverflowMenus();
       stopVipLoad();
+      dropArchiveToast();
       return true;
     }
     const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
@@ -5397,6 +5439,7 @@ function refreshSubsArchived(browse) {
   browse
     .querySelectorAll("[data-ytr-vid]")
     .forEach((row) => applyArchivedState(row, row.getAttribute("data-ytr-vid")));
+  keepInboxToast(browse);
 }
 
 const SAVED_ROW_ATTR = "data-ytr-saved";
@@ -5404,15 +5447,66 @@ let subsSavedFor = [];
 let subsSavedMarked = false;
 const subsSavedUnlabelled = new Set();
 
-function savedRowLabel(saved) {
-  return saved ? "Row actions (saved)" : "Row actions";
+const OVF_TITLE_MAX = 80;
+const ovfTitles = new WeakMap();
+const untitledBylines = new WeakSet();
+
+function ovfMenuName(title) {
+  return title ? "Actions for " + title : "Row actions";
+}
+
+function ovfButtonName(title, saved) {
+  return saved ? ovfMenuName(title) + " (saved)" : ovfMenuName(title);
+}
+
+function clipText(text, max) {
+  if (text.length <= max) return text;
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  let cut = chars.slice(0, max - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  if (space > max / 2) cut = cut.slice(0, space);
+  return cut.replace(/[\s,;:–—-]+$/, "") + "…";
+}
+
+function nameOvfButton(btn, saved) {
+  const label = ovfButtonName(ovfTitles.get(btn), saved);
+  if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+}
+
+function inSavedRow(el) {
+  return savedIndex().size > 0 && !!el.closest("[" + SAVED_ROW_ATTR + "]");
+}
+
+const LOCKUP_HEADING =
+  ".yt-lockup-metadata-view-model__heading-reset, .ytLockupMetadataViewModelHeadingReset";
+
+function bylineTitleElement(byline) {
+  const head = byline.previousElementSibling;
+  if (head && head.matches(LOCKUP_HEADING)) return head;
+  const row = byline.closest(SUBS_ROW_TAGS);
+  return row && playlistVideoTitleElementFor(row);
+}
+
+function bylineTitle(byline, el) {
+  const title = playlistVideoTitleOf(el);
+  if (title) untitledBylines.delete(byline);
+  else untitledBylines.add(byline);
+  return title && clipText(title, OVF_TITLE_MAX);
+}
+
+function titleOvfButton(btn, byline, saved) {
+  const el = bylineTitleElement(byline);
+  const title = bylineTitle(byline, el);
+  ovfTitles.set(btn, title);
+  nameOvfButton(btn, saved);
+  return !!el && !title;
 }
 
 function labelSavedRow(row) {
   const btn = row.querySelector(".ytr-ovf-btn");
   if (!btn) return false;
-  const label = savedRowLabel(row.hasAttribute(SAVED_ROW_ATTR));
-  if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+  nameOvfButton(btn, row.hasAttribute(SAVED_ROW_ATTR));
   return true;
 }
 
@@ -6363,16 +6457,157 @@ const ARCHIVED_KEY = "archived";
 
 let archivedCache = {};
 
-function archiveVideo(videoId) {
+const ARCHIVE_FAILED_TEXT = "LearnTube couldn't archive that video. Please try again.";
+const UNARCHIVE_FAILED_TEXT = "LearnTube couldn't bring that video back, so it stays archived.";
+const ARCHIVED_TITLE_MAX = 40;
+
+function archiveVideo(videoId, done) {
   if (!videoId || archivedCache[videoId]) return;
-  archivedCache[videoId] = Date.now();
-  writeLocal(ARCHIVED_KEY, (archived) => {
-    if (archived[videoId]) return false;
-    archived[videoId] = Date.now();
-    return true;
-  });
+  const at = Date.now();
+  archivedCache[videoId] = at;
+  writeLocal(
+    ARCHIVED_KEY,
+    (archived) => {
+      if (archived[videoId]) return false;
+      archived[videoId] = at;
+      return true;
+    },
+    (ok) => {
+      if (!ok && archivedCache[videoId] === at) {
+        delete archivedCache[videoId];
+        refreshSubsArchived();
+        syncVipLoad();
+      }
+      done(ok);
+    }
+  );
   refreshSubsArchived();
   syncVipLoad();
+}
+
+function unarchiveVideo(videoId, done) {
+  const was = archivedCache[videoId];
+  delete archivedCache[videoId];
+  writeLocal(
+    ARCHIVED_KEY,
+    (archived) => {
+      if (!archived[videoId]) return false;
+      delete archived[videoId];
+      return true;
+    },
+    (ok) => {
+      if (!ok && was && !archivedCache[videoId]) {
+        archivedCache[videoId] = was;
+        refreshSubsArchived();
+        syncVipLoad();
+      }
+      done(ok);
+    }
+  );
+  refreshSubsArchived();
+  syncVipLoad();
+}
+
+function shownEl(el) {
+  return el && el.isConnected && el.getClientRects().length > 0 ? el : null;
+}
+
+function shownOvfButton(row) {
+  return row && row.isConnected ? shownEl(row.querySelector(".ytr-ovf-btn")) : null;
+}
+
+function rowsOfVideo(browse, videoId) {
+  return Array.prototype.filter.call(
+    browse.querySelectorAll("[data-ytr-vid]"),
+    (row) => row.getAttribute("data-ytr-vid") === videoId
+  );
+}
+
+function archivedParts(title) {
+  return title ? ["Archived “", { user: clipText(title, ARCHIVED_TITLE_MAX) }, "”"] : ["Archived."];
+}
+
+function archiveFromRow(videoId, row, btn, byKey) {
+  const title = row ? playlistVideoTitleOf(playlistVideoTitleElementFor(row)) || "" : "";
+  let next = null;
+  const archived = (ok) => {
+    const browse = subsBrowse();
+    if (!ok) {
+      if (!ctxAlive()) return showUpdatedNotice();
+      showSyncNotice(ARCHIVE_FAILED_TEXT);
+      const back = shownOvfButton(row);
+      if (back && next && document.activeElement === next) focusInView(back);
+      return;
+    }
+    if (!browseLive(browse, SUBS_PATH)) return;
+    showSavedToast(archivedParts(title), {
+      anchor: shownEl(next) || (btn && ovfAfterArchive(browse, btn)),
+      archive: true,
+      undo: (back, e) => undoArchive(videoId, back, e),
+    });
+  };
+  archiveVideo(videoId, archived);
+  closeOverflowMenus();
+  next = btn ? ovfAfterArchive(subsBrowse(), btn) : null;
+  if (byKey && next) next.focus({ preventScroll: true });
+}
+
+function undoArchive(videoId, back, e) {
+  noteSubsTap(e);
+  unarchiveVideo(videoId, (ok) => {
+    if (ok) return;
+    if (!ctxAlive()) return showUpdatedNotice();
+    showSyncNotice(UNARCHIVE_FAILED_TEXT);
+  });
+  const browse = subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  let target = null;
+  for (const row of rowsOfVideo(browse, videoId)) if ((target = shownOvfButton(row))) break;
+  target = target || shownEl(back);
+  if (target) focusInView(target);
+}
+
+function dropArchiveToast() {
+  if (savedToast && savedToast.archive) removeSavedToast();
+}
+
+function keepInboxToast(browse) {
+  const t = savedToast;
+  if (!t || t.library || !t.anchor) return;
+  if (t.el.isConnected && shownEl(t.anchor)) return;
+  browse = browse || subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  const row = t.row && browse.contains(t.row) ? t.row : null;
+  const anchor = shownOvfButton(row) || (row && ovfAfterArchive(browse, row));
+  const hadFocus = t.el.contains(document.activeElement);
+  if (!anchor && t.el.parentElement !== document.body) document.body.appendChild(t.el);
+  placeSavedToast(anchor);
+  t.row = t.anchor && t.anchor.closest("[data-ytr-vid]");
+  const undo = hadFocus && t.el.querySelector("button");
+  if (undo) undo.focus({ preventScroll: true });
+}
+
+let subsTap = null;
+
+function noteSubsTap(e) {
+  subsTap = e && e.detail ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+}
+
+function subsTapRepeated(e) {
+  const tap = subsTap;
+  return (
+    !!tap &&
+    e.detail > 0 &&
+    e.timeStamp - tap.at < SAVED_RETAP_MS &&
+    Math.abs(e.clientX - tap.x) <= SAVED_RETAP_PX &&
+    Math.abs(e.clientY - tap.y) <= SAVED_RETAP_PX
+  );
+}
+
+function onSubsMouseDown(e) {
+  if (!subsTapRepeated(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 let starsCache = {};
@@ -6451,7 +6686,7 @@ function makeStarControl() {
   return wrap;
 }
 
-function buildOverflowControl(saved) {
+function buildOverflowControl(saved, title) {
   const wrap = document.createElement("span");
   wrap.className = "ytr-ovf";
   const btn = document.createElement("button");
@@ -6459,7 +6694,8 @@ function buildOverflowControl(saved) {
   btn.type = "button";
   btn.dataset.ovfBtn = "1";
   btn.textContent = "···";
-  btn.setAttribute("aria-label", savedRowLabel(saved));
+  if (title) ovfTitles.set(btn, title);
+  btn.setAttribute("aria-label", ovfButtonName(title, saved));
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   wrap.appendChild(btn);
@@ -6468,11 +6704,11 @@ function buildOverflowControl(saved) {
 
 const OVF_MENU_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]';
 
-function buildOverflowMenu(videoId) {
+function buildOverflowMenu(videoId, title) {
   const menu = document.createElement("div");
   menu.className = "ytr-ovf-menu";
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Row actions");
+  menu.setAttribute("aria-label", ovfMenuName(title));
 
   const saveLabel = document.createElement("div");
   saveLabel.className = "ytr-ovf-section";
@@ -6552,10 +6788,12 @@ function closeOverflowMenuIn(row) {
 function openOverflowMenu(wrap, focusFirstItem) {
   if (savedToast && wrap.contains(savedToast.el)) removeSavedToast();
   const row = wrap.closest("[data-ytr-vid]");
-  const menu = buildOverflowMenu(row && row.getAttribute("data-ytr-vid"));
+  const btn = wrap.querySelector(".ytr-ovf-btn");
+  if (btn && wrap.parentElement) titleOvfButton(btn, wrap.parentElement, inSavedRow(btn));
+  const title = btn ? ovfTitles.get(btn) : null;
+  const menu = buildOverflowMenu(row && row.getAttribute("data-ytr-vid"), title);
   wrap.appendChild(menu);
   wrap.classList.add("is-open");
-  const btn = wrap.querySelector(".ytr-ovf-btn");
   if (btn) btn.setAttribute("aria-expanded", "true");
   document.addEventListener("click", onOverflowOutside, true);
   document.addEventListener("focusin", onOverflowFocusIn, true);
@@ -6602,17 +6840,15 @@ function onOverflowKeydown(e) {
   focusInView(next);
 }
 
-function focusAfterArchive(archivedBtn) {
-  const browse = subsBrowse();
-  if (!browse) return;
+function ovfAfterArchive(browse, from) {
+  if (!browse) return null;
   const shown = Array.from(browse.querySelectorAll(".ytr-ovf-btn")).filter(
-    (b) => b !== archivedBtn && b.getClientRects().length > 0
+    (b) => b !== from && b.getClientRects().length > 0
   );
   const after = shown.find(
-    (b) => archivedBtn.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+    (b) => from.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
   );
-  const target = after || shown[shown.length - 1];
-  if (target) target.focus({ preventScroll: true });
+  return after || shown[shown.length - 1] || shownEl(document.getElementById("ytr-vip-toggle"));
 }
 
 let vipFilterOn = false;
@@ -7041,6 +7277,12 @@ function onSubsClick(e) {
   const t = e.target;
   if (!t || !t.closest) return;
 
+  if (subsTapRepeated(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   if (!ctxAlive()) {
     if (t.closest(".ytr-stars, .ytr-ovf, [data-vip-toggle], #" + VIP_STATUS_ID)) {
       e.preventDefault();
@@ -7125,9 +7367,8 @@ function onSubsClick(e) {
     const row = archItem.closest("[data-ytr-vid]");
     const vid = row && row.getAttribute("data-ytr-vid");
     const btn = archItem.closest(".ytr-ovf").querySelector(".ytr-ovf-btn");
-    archiveVideo(vid);
-    closeOverflowMenus();
-    if (e.detail === 0 && btn) focusAfterArchive(btn);
+    noteSubsTap(e);
+    archiveFromRow(vid, row, btn, e.detail === 0);
     return;
   }
 

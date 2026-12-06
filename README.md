@@ -24,7 +24,9 @@ switch, with a per-surface switch for any piece you want handed back.
 - **Subscriptions as an inbox.** A compact two-line list. Opened videos dim,
   you can star creators, filter to your VIPs and save a video to a topic. A
   saved video shows a small dot on its **···** button and is listed in that
-  topic, where you can tick it done or remove it.
+  topic, where you can tick it done or remove it. **Archive** hides a video
+  from the inbox for good, with an **Undo** for a few seconds; the list of
+  archived videos is kept on this device only.
 - **A Learning home.** Your own library of YouTube playlists ("topics"), with
   progress per course, a "Continue where you left off" row and a lecture
   checklist, in place of the recommendation-stuffed home page.
