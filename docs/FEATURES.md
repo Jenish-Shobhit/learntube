@@ -18,6 +18,12 @@ install steps, see the [README](../README.md).
   Shorts tab are hidden site-wide, whatever language YouTube is set to, and a
   link to a Short opens that video in the normal player (Back won't bounce you
   into a Short). Flip **Hide Shorts** off and Shorts return.
+  A page that holds nothing but Shorts (a search with YouTube's Shorts filter,
+  a hashtag's Shorts, a channel's Shorts tab reached by a link) would be blank
+  and keep loading Shorts nobody can see. Instead one line says that
+  everything there is a Short and Hide Shorts is on, and YouTube stops loading
+  more. The line goes as soon as anything else is there to show, when you
+  leave the page, or when you turn Hide Shorts or LearnTube off.
 - **Subscriptions as an inbox.** Your Subscriptions feed becomes a compact,
   two-line text list (channel name above, title below). Videos you've opened
   dim like read mail, you can star creators, filter to your VIPs, and save a
@@ -122,7 +128,10 @@ install steps, see the [README](../README.md).
   all — no lens, no toolbar, no restyle — so you get YouTube's own search, at
   YouTube's own speed. The one exception is the Shorts switch: when it's on,
   Shorts shelves and Shorts results are hidden there too (turn the switch off
-  and search shows them again). Blocked channels can still appear there.
+  and search shows them again). If that leaves a search with nothing to show,
+  as YouTube's Shorts filter does, the line described under **Shorts, gone**
+  appears and loading stops; a search with anything else in it is not
+  touched. Blocked channels can still appear there.
 - **No silent failures.** If Chrome refuses a change you make — LearnTube's
   synced storage is full, or sync is rate-limiting — one calm line at the foot
   of the page says what wasn't saved (the popup says so inline; click the line

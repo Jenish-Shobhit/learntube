@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.63** (6 December 2026; merged, not uploaded or tagged) — A page left with nothing but
+  Shorts now says so and stops loading. With Hide Shorts on, a search with YouTube's Shorts filter,
+  a hashtag's Shorts page and a channel's Shorts tab were blank, and YouTube kept loading Shorts
+  nobody could see: on the real search page 80 hidden Shorts became 638 in ten seconds. One line now
+  says "Everything here is a Short, and Hide Shorts is on. Turn it off in the LearnTube popup to see
+  them.", and loading pauses. The line goes as soon as anything else is there to show, when you
+  leave the page, or when Hide Shorts or LearnTube is switched off. A page with anything else on it
+  is not touched.
 - **v1.2.62** (6 December 2026; merged, not uploaded or tagged) — A blocked channel's videos stay
   hidden when YouTube adds them later. Rows were read for about 5 seconds after a page opened or the
   Blocked list changed, and anything YouTube added after that was shown: every "load more" of the
