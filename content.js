@@ -1542,7 +1542,9 @@ function playlistVideoTitleElementFor(renderer) {
 }
 
 function playlistVideoTitleOf(el) {
-  const t = el && el.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
+  const raw = el ? el.textContent : "";
+  if (!raw) return null;
+  const t = /\s\s|[^\S ]/.test(raw) ? raw.replace(/\s+/g, " ").trim() : raw.trim();
   return t || null;
 }
 
@@ -3637,11 +3639,17 @@ function decorateSubscriptions() {
   if (!browseLive(browse, SUBS_PATH)) return true;
 
   const restamped = subsRowWatcher.takeChanged(browse);
-  const pass = { changed: false, pending: false, unsettled: false, newlyStamped: [], shorts: null };
+  const changed = restamped.concat(touched);
+  const pass = {
+    changed: false,
+    pending: false,
+    unsettled: false,
+    newlyStamped: [],
+    shorts: null,
+    dirty: new Set(changed),
+  };
   for (const row of restamped) if (restampSubsRow(row)) pass.changed = true;
-  const only = subsInputsSame(settledOn, browse)
-    ? changedSubsRows(browse, restamped.concat(touched))
-    : null;
+  const only = subsInputsSame(settledOn, browse) ? changedSubsRows(browse, changed) : null;
   if (only) {
     for (const row of subsShortsRows)
       if (only.rows.includes(row) || !browse.contains(row)) subsShortsRows.delete(row);
@@ -3712,11 +3720,23 @@ function decorateSubsRow(row, pass) {
     byline.appendChild(buildStarControl());
     pass.changed = true;
   }
-  if (!byline.querySelector(".ytr-ovf")) {
-    const saved = savedIndex().size > 0 && !!byline.closest("[" + SAVED_ROW_ATTR + "]");
-    byline.appendChild(buildOverflowControl(saved));
+  const ovf = byline.querySelector(".ytr-ovf");
+  if (!ovf) {
+    const saved = inSavedRow(byline);
+    const el = bylineTitleElement(byline);
+    const title = bylineTitle(byline, el);
+    byline.appendChild(buildOverflowControl(saved, title));
+    if (el && !title) pass.unsettled = true;
     pass.changed = true;
+    return;
   }
+  if (
+    (untitledBylines.has(byline) || pass.dirty.has(row)) &&
+    byline.closest(SUBS_ROW_TAGS) === row &&
+    ovf.firstElementChild &&
+    titleOvfButton(ovf.firstElementChild, byline, inSavedRow(byline))
+  )
+    pass.unsettled = true;
 }
 
 function subsInputs(browse) {
@@ -5427,8 +5447,16 @@ let subsSavedFor = [];
 let subsSavedMarked = false;
 const subsSavedUnlabelled = new Set();
 
-function savedRowLabel(saved) {
-  return saved ? "Row actions (saved)" : "Row actions";
+const OVF_TITLE_MAX = 80;
+const ovfTitles = new WeakMap();
+const untitledBylines = new WeakSet();
+
+function ovfMenuName(title) {
+  return title ? "Actions for " + title : "Row actions";
+}
+
+function ovfButtonName(title, saved) {
+  return saved ? ovfMenuName(title) + " (saved)" : ovfMenuName(title);
 }
 
 function clipText(text, max) {
@@ -5441,11 +5469,44 @@ function clipText(text, max) {
   return cut.replace(/[\s,;:–—-]+$/, "") + "…";
 }
 
+function nameOvfButton(btn, saved) {
+  const label = ovfButtonName(ovfTitles.get(btn), saved);
+  if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+}
+
+function inSavedRow(el) {
+  return savedIndex().size > 0 && !!el.closest("[" + SAVED_ROW_ATTR + "]");
+}
+
+const LOCKUP_HEADING =
+  ".yt-lockup-metadata-view-model__heading-reset, .ytLockupMetadataViewModelHeadingReset";
+
+function bylineTitleElement(byline) {
+  const head = byline.previousElementSibling;
+  if (head && head.matches(LOCKUP_HEADING)) return head;
+  const row = byline.closest(SUBS_ROW_TAGS);
+  return row && playlistVideoTitleElementFor(row);
+}
+
+function bylineTitle(byline, el) {
+  const title = playlistVideoTitleOf(el);
+  if (title) untitledBylines.delete(byline);
+  else untitledBylines.add(byline);
+  return title && clipText(title, OVF_TITLE_MAX);
+}
+
+function titleOvfButton(btn, byline, saved) {
+  const el = bylineTitleElement(byline);
+  const title = bylineTitle(byline, el);
+  ovfTitles.set(btn, title);
+  nameOvfButton(btn, saved);
+  return !!el && !title;
+}
+
 function labelSavedRow(row) {
   const btn = row.querySelector(".ytr-ovf-btn");
   if (!btn) return false;
-  const label = savedRowLabel(row.hasAttribute(SAVED_ROW_ATTR));
-  if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+  nameOvfButton(btn, row.hasAttribute(SAVED_ROW_ATTR));
   return true;
 }
 
@@ -6625,7 +6686,7 @@ function makeStarControl() {
   return wrap;
 }
 
-function buildOverflowControl(saved) {
+function buildOverflowControl(saved, title) {
   const wrap = document.createElement("span");
   wrap.className = "ytr-ovf";
   const btn = document.createElement("button");
@@ -6633,7 +6694,8 @@ function buildOverflowControl(saved) {
   btn.type = "button";
   btn.dataset.ovfBtn = "1";
   btn.textContent = "···";
-  btn.setAttribute("aria-label", savedRowLabel(saved));
+  if (title) ovfTitles.set(btn, title);
+  btn.setAttribute("aria-label", ovfButtonName(title, saved));
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   wrap.appendChild(btn);
@@ -6642,11 +6704,11 @@ function buildOverflowControl(saved) {
 
 const OVF_MENU_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]';
 
-function buildOverflowMenu(videoId) {
+function buildOverflowMenu(videoId, title) {
   const menu = document.createElement("div");
   menu.className = "ytr-ovf-menu";
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Row actions");
+  menu.setAttribute("aria-label", ovfMenuName(title));
 
   const saveLabel = document.createElement("div");
   saveLabel.className = "ytr-ovf-section";
@@ -6726,10 +6788,12 @@ function closeOverflowMenuIn(row) {
 function openOverflowMenu(wrap, focusFirstItem) {
   if (savedToast && wrap.contains(savedToast.el)) removeSavedToast();
   const row = wrap.closest("[data-ytr-vid]");
-  const menu = buildOverflowMenu(row && row.getAttribute("data-ytr-vid"));
+  const btn = wrap.querySelector(".ytr-ovf-btn");
+  if (btn && wrap.parentElement) titleOvfButton(btn, wrap.parentElement, inSavedRow(btn));
+  const title = btn ? ovfTitles.get(btn) : null;
+  const menu = buildOverflowMenu(row && row.getAttribute("data-ytr-vid"), title);
   wrap.appendChild(menu);
   wrap.classList.add("is-open");
-  const btn = wrap.querySelector(".ytr-ovf-btn");
   if (btn) btn.setAttribute("aria-expanded", "true");
   document.addEventListener("click", onOverflowOutside, true);
   document.addEventListener("focusin", onOverflowFocusIn, true);

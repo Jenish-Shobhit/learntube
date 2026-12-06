@@ -41,7 +41,9 @@ install steps, see the [README](../README.md).
   short line at the foot of the page confirms "Saved to <topic>" or "Removed
   from <topic>" (with **Undo**), and a saved row keeps a small dot on its
   **···** button. A topic holds up to 50 saved videos; past that LearnTube
-  says so and saves nothing.
+  says so and saves nothing. To a screen reader each **···** button and its
+  menu name their video ("Actions for <title>", plus "(saved)" on a saved
+  row).
   **Archive**, at the foot of the same menu, takes a video out of your inbox
   for good, like archiving a mail: the row disappears and stays hidden, here
   and in your other tabs. The same line at the foot of the page says
