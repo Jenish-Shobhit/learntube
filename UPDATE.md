@@ -218,6 +218,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.64** (6 December 2026; merged, not uploaded or tagged) — The popup tells a screen reader
+  what the speed-key buttons are doing, and its section titles are headings. Pressing "Speed up key"
+  or "Slow down key" showed "press a key…" but nothing was announced and the button's name did not
+  change. The name now says "press a key now. Escape cancels.", and a hidden status line says the
+  same, then says the new key or that nothing changed. A capture also ends when focus leaves the
+  button; before, it stayed armed. "While LearnTube is on" and "Blocked" are now real headings, so a
+  screen-reader user can jump between the sections. Nothing looks different: the popup's pixels are
+  unchanged in light and dark.
 - **v1.2.63** (6 December 2026; merged, not uploaded or tagged) — A page left with nothing but
   Shorts now says so and stops loading. With Hide Shorts on, a search with YouTube's Shorts filter,
   a hashtag's Shorts page and a channel's Shorts tab were blank, and YouTube kept loading Shorts
