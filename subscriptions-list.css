@@ -422,6 +422,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[dat
   opacity: 0.55 !important;
 }
 
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:hover,
+html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hover,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:has(.ytr-ovf.is-open, :focus-visible),
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:has(.ytr-ovf.is-open, :focus-visible) {
   opacity: 1 !important;
