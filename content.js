@@ -4109,7 +4109,10 @@ function decorateHome() {
   let changed = restampChangedHomeRows(browse);
   let pending = false;
   const rows = browse.querySelectorAll("ytd-rich-item-renderer");
-  const keys = Array.from(rows, (row) => {
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
+  rows.forEach((row) => {
     let ck = row.getAttribute("data-ytr-chan");
     if (!ck) {
       ck = subsRowChannelKey(row);
@@ -4122,12 +4125,9 @@ function decorateHome() {
         pending = true;
       }
     }
-    return ck;
-  });
-  askRowChannels(rows, keys);
-  rows.forEach((row, i) => {
-    const shouldBlock = rowBlockedBy(row, keys[i]);
-    if (shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
+    let shouldBlock = !!(ck && blockedCache[ck]);
+    if (!shouldBlock && forms.ask && !linkCoversBlocked(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
+    if (shouldBlock !== null && shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
       row.toggleAttribute("data-ytr-blocked", shouldBlock);
       changed = true;
     }
@@ -4143,6 +4143,7 @@ function decorateHome() {
       if (listView) applyReadState(row, row.getAttribute("data-ytr-vid"));
     }
   });
+  if (stampWaitingRows(asks, waiting)) changed = true;
 
   return !changed && !pending;
 }
@@ -4258,12 +4259,10 @@ let blockedForms = null;
 function blockedNameForms() {
   if (blockedFormsOf !== blockedCache) {
     const keys = Object.keys(blockedCache);
+    const handle = keys.some((k) => k[0] === "@");
+    const id = keys.some((k) => k.startsWith("UC"));
     blockedFormsOf = blockedCache;
-    blockedForms = {
-      any: keys.length > 0,
-      handle: keys.some((k) => k[0] === "@"),
-      id: keys.some((k) => k.startsWith("UC")),
-    };
+    blockedForms = { any: keys.length > 0, handle, id, ask: handle || id };
   }
   return blockedForms;
 }
@@ -4318,24 +4317,30 @@ function blockAskAllowed(lockup) {
   return togglesCache.hideWatchSuggestions === false || !lockup.closest("ytd-watch-flexy");
 }
 
-function askRowChannels(rows, keys) {
-  if (!reworkEnabled) return;
-  const forms = blockedNameForms();
-  if (!forms.handle && !forms.id) return;
-  const asks = [];
-  const seen = new Set();
-  rows.forEach((row, i) => {
-    const key = keys ? keys[i] : row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
-    if (linkCoversBlocked(key, forms)) return;
-    const lockup = blockRowLockup(row);
-    if (!lockup || seen.has(lockup)) return;
-    seen.add(lockup);
-    const vid = subsRowVideoId(lockup);
-    const answer = vid && channelAnswers.get(lockup);
-    if (!vid || (answer && answer.vid === vid) || !blockAskAllowed(lockup)) return;
-    asks.push([lockup, vid]);
-  });
+function dataBlocked(row, asks, waiting) {
+  const lockup = blockRowLockup(row);
+  const vid = lockup && subsRowVideoId(lockup);
+  if (!vid) return false;
+  const answer = channelAnswers.get(lockup);
+  if (answer && answer.vid === vid) return answer.names.some((name) => !!blockedCache[name]);
+  if (!blockAskAllowed(lockup)) return false;
+  if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
+  waiting.push(row);
+  return null;
+}
+
+function stampWaitingRows(asks, waiting) {
+  if (!asks.length) return false;
   askChannelNames(asks);
+  let changed = false;
+  for (const row of waiting) {
+    const blocked = answerBlocks(row);
+    if (blocked !== row.hasAttribute("data-ytr-blocked")) {
+      row.toggleAttribute("data-ytr-blocked", blocked);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function askMenuRowChannel(row) {
@@ -4347,12 +4352,16 @@ function askMenuRowChannel(row) {
   if (!answer || answer.vid !== vid) askChannelNames([[lockup, vid]]);
 }
 
+function answerBlocks(row) {
+  const answer = currentAnswer(row);
+  return !!answer && answer.names.some((name) => !!blockedCache[name]);
+}
+
 function rowBlockedBy(row, key) {
   if (key && blockedCache[key]) return true;
   const forms = blockedNameForms();
-  if (!forms.any || linkCoversBlocked(key, forms)) return false;
-  const answer = currentAnswer(row);
-  return !!answer && answer.names.some((name) => !!blockedCache[name]);
+  if (!forms.ask || linkCoversBlocked(key, forms)) return false;
+  return answerBlocks(row);
 }
 
 function menuChannelKey(row, key) {
@@ -4362,14 +4371,15 @@ function menuChannelKey(row, key) {
   return key === answer.id && answer.handle ? answer.handle : key;
 }
 
-function stampBlockedRows(rows) {
-  if (!reworkEnabled || !blockedNameForms().any) {
-    for (const row of rows) row.removeAttribute("data-ytr-blocked");
+function stampBlockedRow(row, forms, asks, waiting) {
+  if (!reworkEnabled || !forms.any) {
+    row.removeAttribute("data-ytr-blocked");
     return;
   }
-  const keys = rows.map((row) => row.getAttribute("data-ytr-chan") || blockRowChannelKey(row));
-  askRowChannels(rows, keys);
-  rows.forEach((row, i) => row.toggleAttribute("data-ytr-blocked", rowBlockedBy(row, keys[i])));
+  const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
+  let blocked = !!(ck && blockedCache[ck]);
+  if (!blocked && forms.ask && !linkCoversBlocked(ck, forms)) blocked = dataBlocked(row, asks, waiting);
+  if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
 function blockRowExcluded(row) {
@@ -4383,16 +4393,20 @@ function restampBlocked() {
   if (onSearchRoute()) return;
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
-  const rows = hb && !homeLeft ? Array.from(hb.querySelectorAll("ytd-rich-item-renderer")) : [];
-  document.querySelectorAll(BLOCK_SWEEP_ROWS).forEach((row) => {
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
+  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting));
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
     if (blockRowExcluded(row)) {
       row.removeAttribute("data-ytr-blocked");
       return;
     }
     if (homeLeft && hb.contains(row)) return;
-    rows.push(row);
+    stampBlockedRow(row, forms, asks, waiting);
   });
-  stampBlockedRows(rows);
+  stampWaitingRows(asks, waiting);
 }
 
 const RESTAMP_INPUT_ATTRIBUTES = [
@@ -4452,7 +4466,7 @@ function watchLateBlockedRows() {
 
 function stampLateBlockedRows(records) {
   if (onSearchRoute()) return;
-  const rich = location.pathname !== "/watch";
+  const rich = location.pathname !== "/watch" && location.pathname !== "/";
   const selector = rich ? BLOCK_SWEEP_ROWS : BLOCK_STAMP_ROWS;
   const rows = new Set();
   let lastTarget = null;
@@ -4473,13 +4487,15 @@ function stampLateBlockedRows(records) {
         for (const row of node.querySelectorAll(selector)) rows.add(row);
     }
   }
-  const live = [];
+  const forms = blockedNameForms();
+  const asks = [];
+  const waiting = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
     if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else live.push(row);
+    else stampBlockedRow(row, forms, asks, waiting);
   }
-  stampBlockedRows(live);
+  stampWaitingRows(asks, waiting);
 }
 
 function stopBlockedSweep() {
