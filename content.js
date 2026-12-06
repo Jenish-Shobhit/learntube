@@ -4575,16 +4575,19 @@ window.addEventListener("popstate", reapplyBlockedSweep);
 window.addEventListener("yt-navigate-finish", reapplyBlockedSweep);
 
 let lastBlockDebug = "";
+let blockDebugLoud = false;
 function blockDebug(reason) {
   if (reason === lastBlockDebug) return;
   lastBlockDebug = reason;
   try {
-    let loud = false;
-    try {
-      loud = localStorage.getItem("ytrDebug") === "1";
-    } catch (_) {
-    }
-    (loud ? console.log : console.debug)("[LearnTube] block-menu:", reason);
+    (blockDebugLoud ? console.log : console.debug)("[LearnTube] block-menu:", reason);
+  } catch (_) {
+  }
+}
+
+function readBlockDebugSwitch() {
+  try {
+    blockDebugLoud = localStorage.getItem("ytrDebug") === "1";
   } catch (_) {
   }
 }
@@ -4659,6 +4662,7 @@ function rememberMenuTrigger(e) {
   if (isTrigger) askMenuRowChannel(row);
   if (row) {
     lastBlockDebug = "";
+    readBlockDebugSwitch();
     blockDebug(
       isTrigger
         ? "armed row <" +
