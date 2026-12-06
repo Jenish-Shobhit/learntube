@@ -15,6 +15,17 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer {
 html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer > #content {
   width: 100% !important;
 }
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-ghost-grid-renderer .ghost-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 0 8px !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-ghost-grid-renderer .rich-thumbnail {
+  display: none !important;
+}
+html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-ghost-grid-renderer .details-text-shell {
+  max-width: 520px !important;
+}
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-thumbnail,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] ytd-playlist-thumbnail,
@@ -196,18 +207,20 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
 }
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-stars {
-  margin-left: 4px !important;
+  margin-left: 0 !important;
   display: inline-flex !important;
-  gap: 3px !important;
+  gap: 0 !important;
   flex: 0 0 auto !important;
   align-self: center !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-star {
   all: unset !important;
+  min-width: 24px !important;
+  margin: -2px 0 !important;
   cursor: pointer !important;
-  font-size: 1.15rem !important;
-  line-height: 1 !important;
-  padding: 0 1px !important;
+  font-size: 1.3rem !important;
+  line-height: 24px !important;
+  text-align: center !important;
   color: var(--lt-text) !important;
   opacity: var(--ytr-kbd-star, 0) !important;
   transition: opacity 140ms ease, color 140ms ease, transform 110ms ease !important;
@@ -222,7 +235,7 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:hov
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .ytr-star:focus-visible {
   opacity: 1 !important;
   outline: 2px solid var(--lt-accent-strong) !important;
-  outline-offset: 2px !important;
+  outline-offset: -1px !important;
   border-radius: 3px !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-star.is-filled {
@@ -248,7 +261,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .yt
 html.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model .ytLockupMetadataViewModelMenuButton,
 :root.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model ytd-menu-renderer,
 :root.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model yt-icon-button,
-:root.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model button-view-model {
+:root.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model button-view-model,
+:root.yt-rework ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model lockup-attachments-view-model {
   display: none !important;
 }
 
@@ -256,11 +270,13 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf {
   position: relative !important;
   flex: 0 0 auto !important;
   align-self: center !important;
-  margin-left: var(--lt-space-1) !important;
+  margin: -1.5px 0 -1.5px var(--lt-space-1) !important;
   display: inline-flex !important;
 }
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytr-ovf-btn {
   all: unset !important;
+  box-sizing: border-box !important;
+  min-height: 24px !important;
   cursor: pointer !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -1989,6 +2005,17 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-rich-item-renderer > #content {
   width: 100% !important;
+}
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-ghost-grid-renderer .ghost-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 0 8px !important;
+}
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-ghost-grid-renderer .rich-thumbnail {
+  display: none !important;
+}
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-ghost-grid-renderer .details-text-shell {
+  max-width: 520px !important;
 }
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] ytd-thumbnail,
 html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] #thumbnail,
