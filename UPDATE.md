@@ -218,6 +218,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.61** (5 December 2026; merged, not uploaded or tagged) — The ★ VIP filter on Subscriptions
+  no longer makes YouTube load the whole feed. The filter hides every row from a creator with fewer
+  than 4 stars, so YouTube's loader stayed on screen and kept fetching: on the real page 206 rows
+  became 1,007 within seconds, with nothing shown. With no creator rated 4 or 5, the page now says
+  so and loads nothing. Otherwise, once 300 more videos have loaded without you scrolling, loading
+  pauses and a line at the end says how many videos were looked through, with a Load more button.
+  Scrolling down a list of VIP videos loads more as before.
 - **v1.2.60** (5 December 2026; merged, not uploaded or tagged) — Three layout flaws in the
   Subscriptions list, found by testing on the real, signed-in page. YouTube's loading placeholders
   at the end of the list are now the size of a row; they were full-width slabs 739 px tall, 4,700 px
