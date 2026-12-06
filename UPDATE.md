@@ -218,6 +218,18 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.67** (6 December 2026; merged, not uploaded or tagged) — Blocking a channel now works on
+  the watch-page sidebar and on hashtag pages as YouTube draws them today. On the real page 59 of 60
+  sidebar rows carry no link to their channel, only its name as text, so a blocked channel's videos
+  stayed and "Block this channel" was not offered on them; and on a hashtag page the menu item was
+  offered and saved the block, but the rows stayed. For rows with no channel link, LearnTube's
+  in-page script now reads which channel the row belongs to from YouTube's own data for that row,
+  only when asked: when at least one channel is blocked, or when a row's menu is opened. Hashtag
+  pages and other browse pages are read like Home. A channel is matched by its @handle or its id,
+  whichever a row gives. On the real page a blocked channel's sidebar rows went from 0 of 14 hidden
+  to 15 of 15, later-loaded rows included. One gap is left and written down: a hashtag page names a
+  channel only by its id, so a channel blocked elsewhere can still show there until it is blocked
+  once from a hashtag row.
 - **v1.2.66** (6 December 2026; merged, not uploaded or tagged) — Faint text and focus marks now
   meet the WCAG AA contrast minimum. A measurement of everything LearnTube draws found 153 pieces of
   text and 9 keyboard-focus marks below it: the faint grey used for counts, labels and placeholders
