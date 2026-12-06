@@ -4225,33 +4225,33 @@ const BLOCK_CONTEXT_EXCLUDE_SELECTOR = [
   'ytd-browse[page-subtype="playlist"]',
 ].join(",");
 
+const BLOCK_STAMP_ROWS = "ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model";
+
+function stampBlockedRow(row) {
+  const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
+  row.toggleAttribute("data-ytr-blocked", reworkEnabled && !!(ck && blockedCache[ck]));
+}
+
+function blockRowExcluded(row) {
+  return !!(
+    row.closest('ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"]') ||
+    row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR)
+  );
+}
+
 function restampBlocked() {
   if (onSearchRoute()) return;
-  const on = reworkEnabled;
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
-  if (hb && !homeLeft) {
-    hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => {
-      const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
-      row.toggleAttribute("data-ytr-blocked", on && !!(ck && blockedCache[ck]));
-    });
-  }
-  document
-    .querySelectorAll(
-      "ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model"
-    )
-    .forEach((row) => {
-      if (
-        row.closest('ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"]') ||
-        row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR)
-      ) {
-        row.removeAttribute("data-ytr-blocked");
-        return;
-      }
-      if (homeLeft && hb.contains(row)) return;
-      const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
-      row.toggleAttribute("data-ytr-blocked", on && !!(ck && blockedCache[ck]));
-    });
+  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach(stampBlockedRow);
+  document.querySelectorAll(BLOCK_STAMP_ROWS).forEach((row) => {
+    if (blockRowExcluded(row)) {
+      row.removeAttribute("data-ytr-blocked");
+      return;
+    }
+    if (homeLeft && hb.contains(row)) return;
+    stampBlockedRow(row);
+  });
 }
 
 const RESTAMP_INPUT_ATTRIBUTES = [
@@ -4290,10 +4290,54 @@ function restampInputsChanged() {
   );
 }
 
+const LATE_ROW_OPTIONS = { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] };
+const LATE_ROW_BROWSE =
+  'ytd-browse:not([hidden]):not([page-subtype="home"]):not([page-subtype="subscriptions"]):not([page-subtype="channels"]):not([page-subtype="playlist"])';
+let lateRowObserver = null;
+
+function lateRowRoots() {
+  if (location.pathname !== "/watch") return document.querySelectorAll(LATE_ROW_BROWSE);
+  if (togglesCache.hideWatchSuggestions !== false) return [];
+  return document.querySelectorAll("#related, ytd-watch-next-secondary-results-renderer");
+}
+
+function watchLateBlockedRows() {
+  if (!reworkEnabled || isEmptyKind(blockedCache) || onSearchRoute()) return;
+  const roots = lateRowRoots();
+  if (!roots.length) return;
+  if (!lateRowObserver) lateRowObserver = new MutationObserver(stampLateBlockedRows);
+  for (const root of roots) lateRowObserver.observe(root, LATE_ROW_OPTIONS);
+}
+
+function stampLateBlockedRows(records) {
+  if (onSearchRoute()) return;
+  const rows = new Set();
+  let lastTarget = null;
+  for (const record of records) {
+    if (record.target !== lastTarget) {
+      lastTarget = record.target;
+      const row = lastTarget.closest(BLOCK_STAMP_ROWS);
+      if (row) rows.add(row);
+    }
+    for (const node of record.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches(BLOCK_STAMP_ROWS)) rows.add(node);
+      else if (node.firstElementChild)
+        for (const row of node.querySelectorAll(BLOCK_STAMP_ROWS)) rows.add(row);
+    }
+  }
+  for (const row of rows) {
+    if (!row.isConnected) continue;
+    if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
+    else stampBlockedRow(row);
+  }
+}
+
 function stopBlockedSweep() {
   if (blockedSweepTimer) clearInterval(blockedSweepTimer);
   blockedSweepTimer = null;
   restampInputObserver.disconnect();
+  if (lateRowObserver) lateRowObserver.disconnect();
 }
 
 function reapplyBlockedSweep() {
@@ -4313,7 +4357,10 @@ function reapplyBlockedSweep() {
       restampBlocked();
       watchRestampInputs();
     }
-    if (++ticks >= 12) stopBlockedSweep();
+    if (++ticks >= 12) {
+      stopBlockedSweep();
+      watchLateBlockedRows();
+    }
   }, 400);
 }
 
@@ -6506,7 +6553,7 @@ function removeVipStatus() {
 function showVipStatus(browse, v) {
   let el = document.getElementById(VIP_STATUS_ID);
   if (!el) {
-    el = makeEl("div", { attrs: { id: VIP_STATUS_ID, role: "status" } });
+    el = makeEl("div", { className: "ytr-status-line", attrs: { id: VIP_STATUS_ID, role: "status" } });
     const fill = (v.fill = {});
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -6569,6 +6616,184 @@ function focusBeforeVipStatus(browse) {
     if (btns[i].getClientRects().length) return focusInView(btns[i]);
   const toggle = document.getElementById("ytr-vip-toggle");
   if (toggle) focusInView(toggle);
+}
+
+const SHORTS_HOLD = "data-ytr-shorts-hold";
+const SHORTS_STATUS_ID = "ytr-shorts-status";
+const SHORTS_ONLY_TEXT =
+  "Everything here is a Short, and Hide Shorts is on. Turn it off in the LearnTube popup to see them.";
+const SHORTS_SETTLE_MS = 400;
+const SHORTS_SKIP_PATHS = ["/", SUBS_PATH, "/watch", "/playlist"];
+const SHORTS_LIST = "ytd-rich-grid-renderer > #contents, ytd-section-list-renderer > #contents";
+const SHORTS_MARKS =
+  'ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer, ytd-reel-shelf-renderer, ytm-reel-shelf-renderer, [is-shorts], a[href^="/shorts/"]';
+let shortsWatch = null;
+let shortsNavigating = false;
+let shortsListening = false;
+
+function shortsOnlyOn() {
+  return reworkEnabled && togglesCache.hideShorts !== false;
+}
+
+function shortsOnlyWanted() {
+  const p = location.pathname;
+  return shortsOnlyOn() && !SHORTS_SKIP_PATHS.includes(p) && !isShortsPath(p);
+}
+
+function shortsOnlyList() {
+  for (const page of document.querySelectorAll(onSearchRoute() ? "ytd-search" : "ytd-browse")) {
+    const kind = page.getAttribute("page-subtype");
+    if (page.hasAttribute("hidden") || kind === "home" || kind === "subscriptions") continue;
+    const list = page.querySelector(SHORTS_LIST);
+    if (list) return list;
+  }
+  return null;
+}
+
+const watchShortsOnlyWithRetry = makeBoundedRetry(
+  () => {
+    if (!shortsOnlyWanted()) {
+      stopShortsOnly();
+      return true;
+    }
+    if (shortsNavigating) return false;
+    const list = shortsOnlyList();
+    if (shortsWatch && shortsWatch.list === list) return true;
+    stopShortsOnly();
+    if (!list) return false;
+    const w = (shortsWatch = {
+      list,
+      seen: null,
+      held: false,
+      timer: 0,
+      frame: 0,
+      rows: new MutationObserver(noteShortsRows),
+      size: new ResizeObserver(noteShortsSize),
+    });
+    w.rows.observe(list, { childList: true });
+    w.size.observe(list);
+    return true;
+  },
+  300,
+  6000
+);
+
+function noteShortsRows() {
+  const w = shortsWatch;
+  if (!w || w.frame || (w.seen && w.seen.parentNode === w.list)) return;
+  w.frame = requestAnimationFrame(checkShortsOnly);
+}
+
+function noteShortsSize() {
+  const w = shortsWatch;
+  if (!w) return;
+  if (!w.held) checkShortsOnly();
+  else if (!w.frame) w.frame = requestAnimationFrame(checkShortsOnly);
+}
+
+function checkShortsOnly() {
+  const w = shortsWatch;
+  if (!w) return;
+  cancelAnimationFrame(w.frame);
+  w.frame = 0;
+  if (!w.list.isConnected) {
+    stopShortsOnly();
+    watchShortsOnlyWithRetry();
+    return;
+  }
+  if (!shortsOnlyNow(w)) {
+    clearTimeout(w.timer);
+    w.timer = 0;
+    if (w.held) releaseShortsHold(w);
+  } else if (w.held) showShortsStatus(w);
+  else if (!w.timer) w.timer = setTimeout(settleShortsOnly, SHORTS_SETTLE_MS);
+}
+
+function settleShortsOnly() {
+  const w = shortsWatch;
+  if (!w) return;
+  w.timer = 0;
+  if (w.held || !shortsOnlyNow(w)) return;
+  w.held = true;
+  document.documentElement.setAttribute(SHORTS_HOLD, "");
+  showShortsStatus(w);
+}
+
+function shortsOnlyNow(w) {
+  const list = w.list;
+  w.seen = null;
+  for (const el of list.children) {
+    if (el.localName === "ytd-continuation-item-renderer" || !el.offsetHeight) continue;
+    w.seen = el;
+    return false;
+  }
+  return list.getClientRects().length > 0 && !!list.querySelector(SHORTS_MARKS);
+}
+
+function showShortsStatus(w) {
+  let el = document.getElementById(SHORTS_STATUS_ID);
+  if (!el) {
+    el = makeEl("div", { className: "ytr-status-line", attrs: { id: SHORTS_STATUS_ID, role: "status" } });
+    el.addEventListener("click", stopShortsClick);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (el.isConnected) el.textContent = SHORTS_ONLY_TEXT;
+      })
+    );
+  }
+  const owner = w.list.parentElement;
+  if (el.previousElementSibling !== owner) owner.after(el);
+}
+
+function stopShortsClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+function releaseShortsHold(w) {
+  w.held = false;
+  document.documentElement.removeAttribute(SHORTS_HOLD);
+  const el = document.getElementById(SHORTS_STATUS_ID);
+  if (el) el.remove();
+}
+
+function stopShortsOnly() {
+  const w = shortsWatch;
+  if (!w) return;
+  shortsWatch = null;
+  w.rows.disconnect();
+  w.size.disconnect();
+  clearTimeout(w.timer);
+  cancelAnimationFrame(w.frame);
+  if (w.held) releaseShortsHold(w);
+}
+
+function rewatchShortsOnly() {
+  const on = shortsOnlyOn();
+  if (on !== shortsListening) {
+    shortsListening = on;
+    shortsNavigating = false;
+    const method = on ? "addEventListener" : "removeEventListener";
+    window[method]("yt-navigate-start", onShortsNavStart);
+    window[method]("yt-navigate-finish", onShortsNavFinish);
+    window[method]("popstate", onShortsPopstate);
+  }
+  if (shortsWatch || shortsOnlyWanted()) watchShortsOnlyWithRetry();
+}
+
+function onShortsNavStart() {
+  shortsNavigating = true;
+  stopShortsOnly();
+}
+
+function onShortsNavFinish() {
+  shortsNavigating = false;
+  rewatchShortsOnly();
+}
+
+function onShortsPopstate() {
+  stopShortsOnly();
+  rewatchShortsOnly();
 }
 
 const SUBS_HEADER_ID = "ytr-subs-header";
@@ -6822,6 +7047,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
     return;
   }
   redirectShorts();
+  rewatchShortsOnly();
   mountLearningHomeWithRetry();
   decorateSubscriptionsWithRetry();
   decorateHomeWithRetry();
@@ -6922,6 +7148,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       if (reworkEnabled)
         document.documentElement.setAttribute("data-ytr-peek-view", peekView);
       redirectShorts();
+      rewatchShortsOnly();
       if (!reworkEnabled) {
         removeSubsHeader();
         setVipFilter(false);
@@ -6961,12 +7188,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
     if (togglesChanged) {
       redirectShorts();
+      rewatchShortsOnly();
       if (peekOn && (togglesCache.replaceHome === false || togglesCache.showFeed === false))
         setPeek(false);
       mountLearningHomeWithRetry();
       renderLearningHome();
       roomTickWithRetry();
       decorateHomeWithRetry();
+      const suggestionsShown = (t) => t.hideWatchSuggestions === false;
+      if (
+        reworkEnabled &&
+        !isEmptyKind(blockedCache) &&
+        suggestionsShown(readToggles(prev)) !== suggestionsShown(togglesCache)
+      )
+        reapplyBlockedSweep();
     }
     if (blockedChanged) {
       reapplyBlockedSweep();

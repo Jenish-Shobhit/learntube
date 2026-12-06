@@ -218,14 +218,28 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.2.61** (5 December 2026; merged, not uploaded or tagged) — The ★ VIP filter on Subscriptions
+- **v1.2.63** (6 December 2026; merged, not uploaded or tagged) — A page left with nothing but
+  Shorts now says so and stops loading. With Hide Shorts on, a search with YouTube's Shorts filter,
+  a hashtag's Shorts page and a channel's Shorts tab were blank, and YouTube kept loading Shorts
+  nobody could see: on the real search page 80 hidden Shorts became 638 in ten seconds. One line now
+  says "Everything here is a Short, and Hide Shorts is on. Turn it off in the LearnTube popup to see
+  them.", and loading pauses. The line goes as soon as anything else is there to show, when you
+  leave the page, or when Hide Shorts or LearnTube is switched off. A page with anything else on it
+  is not touched.
+- **v1.2.62** (6 December 2026; merged, not uploaded or tagged) — A blocked channel's videos stay
+  hidden when YouTube adds them later. Rows were read for about 5 seconds after a page opened or the
+  Blocked list changed, and anything YouTube added after that was shown: every "load more" of the
+  watch-page sidebar when suggestions are switched on, and of grid pages. LearnTube now reads each
+  new batch of rows as it arrives, and reads a row again when YouTube reuses it for another channel.
+  With nothing blocked, or with the sidebar hidden, nothing extra runs.
+- **v1.2.61** (6 December 2026; merged, not uploaded or tagged) — The ★ VIP filter on Subscriptions
   no longer makes YouTube load the whole feed. The filter hides every row from a creator with fewer
   than 4 stars, so YouTube's loader stayed on screen and kept fetching: on the real page 206 rows
   became 1,007 within seconds, with nothing shown. With no creator rated 4 or 5, the page now says
   so and loads nothing. Otherwise, once 300 more videos have loaded without you scrolling, loading
   pauses and a line at the end says how many videos were looked through, with a Load more button.
   Scrolling down a list of VIP videos loads more as before.
-- **v1.2.60** (5 December 2026; merged, not uploaded or tagged) — Three layout flaws in the
+- **v1.2.60** (6 December 2026; merged, not uploaded or tagged) — Three layout flaws in the
   Subscriptions list, found by testing on the real, signed-in page. YouTube's loading placeholders
   at the end of the list are now the size of a row; they were full-width slabs 739 px tall, 4,700 px
   of grey in all. The Home feed's list view gets the same fix. A row for a scheduled live stream is
