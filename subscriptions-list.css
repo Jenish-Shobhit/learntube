@@ -504,20 +504,20 @@ html.yt-rework:not([data-ytr-show-home]) ytd-app > #content:has(> ytd-page-manag
 html.yt-rework {
   --lt-text: #1d1d1f;
   --lt-text-2: #515154;
-  --lt-text-3: #86868b;
+  --lt-text-3: #707075;
   --lt-text-4: rgba(29, 29, 31, 0.2);
   --lt-surface: #ffffff;
   --lt-surface-2: rgba(0, 0, 0, 0.04);
   --lt-hairline: rgba(0, 0, 0, 0.08);
   --lt-track: rgba(0, 0, 0, 0.10);
   --lt-ring-track: rgba(0, 0, 0, 0.13);
-  --lt-accent: #1e9e50;
+  --lt-accent: #16763c;
   --lt-accent-soft: rgba(30, 158, 80, 0.12);
   --lt-accent-soft-2: rgba(30, 158, 80, 0.20);
   --lt-on-accent: #ffffff;
-  --lt-accent-strong: #178040;
+  --lt-accent-strong: #16763c;
   --lt-gold: #ffd60a;
-  --lt-danger: #e0352b;
+  --lt-danger: #dc3027;
   --lt-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.07);
   --lt-lift: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --lt-focus-ring: 0 0 0 2px var(--lt-surface), 0 0 0 4px var(--lt-accent-strong);
@@ -566,8 +566,8 @@ html.yt-rework {
 html.yt-rework[dark],
 html.yt-rework ytd-masthead[dark] {
   --lt-text: #f5f5f7;
-  --lt-text-2: rgba(235, 235, 245, 0.62);
-  --lt-text-3: rgba(235, 235, 245, 0.34);
+  --lt-text-2: rgba(235, 235, 245, 0.68);
+  --lt-text-3: rgba(235, 235, 245, 0.52);
   --lt-text-4: rgba(235, 235, 245, 0.2);
   --lt-surface: #161619;
   --lt-surface-2: #232328;
@@ -1112,7 +1112,7 @@ html.yt-rework #yt-rework-learning .ytr-grip {
 }
 html.yt-rework #yt-rework-learning .ytr-card:hover .ytr-grip,
 html.yt-rework #yt-rework-learning .ytr-card:focus-within .ytr-grip {
-  opacity: 0.5;
+  opacity: 0.8;
 }
 html.yt-rework #yt-rework-learning .ytr-grip:hover {
   opacity: 1;
@@ -2211,6 +2211,10 @@ html.yt-rework ytd-popup-container .ytr-native-block:focus-visible {
   background: var(--yt-spec-additive-background, rgba(128, 128, 128, 0.2)) !important;
   outline: none !important;
 }
+html.yt-rework ytd-popup-container .ytr-native-block:focus-visible {
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: -2px !important;
+}
 html.yt-rework ytd-popup-container .ytr-native-block-label {
   overflow: hidden !important;
   text-overflow: ellipsis !important;
@@ -2250,6 +2254,10 @@ html.yt-rework .ytr-native-block.ytr-native-block--wiz:hover,
 html.yt-rework .ytr-native-block.ytr-native-block--wiz:focus-visible {
   background: var(--yt-spec-additive-background, rgba(128, 128, 128, 0.2)) !important;
   outline: none !important;
+}
+html.yt-rework .ytr-native-block.ytr-native-block--wiz:focus-visible {
+  outline: 2px solid var(--lt-accent-strong) !important;
+  outline-offset: -2px !important;
 }
 html.yt-rework .ytr-native-block-icon {
   flex: 0 0 24px !important;
@@ -2310,7 +2318,7 @@ html.yt-rework .ytr-pl-add-btn {
   transition: opacity var(--lt-dur-fast) var(--lt-ease) !important;
 }
 html.yt-rework .ytr-pl-add-btn:hover {
-  opacity: 0.86 !important;
+  opacity: 0.9 !important;
 }
 html.yt-rework .ytr-pl-add-btn:focus-visible {
   outline: none !important;
@@ -2434,6 +2442,9 @@ html.yt-rework .ytr-pl-item:focus-visible {
   background: var(--yt-spec-additive-background, rgba(128, 128, 128, 0.2)) !important;
   outline: none !important;
 }
+html.yt-rework .ytr-pl-item:focus-visible {
+  box-shadow: var(--lt-focus-ring) !important;
+}
 html.yt-rework .ytr-pl-in {
   cursor: default !important;
   color: var(--yt-spec-text-secondary, #606060) !important;
@@ -2483,6 +2494,10 @@ html.yt-rework .ytr-pl-input {
 html.yt-rework .ytr-pl-input:focus {
   outline: none !important;
   border-color: var(--lt-accent) !important;
+  box-shadow: var(--lt-focus-ring) !important;
+}
+html.yt-rework[dark] .ytr-pl-input::placeholder {
+  color: var(--yt-spec-text-secondary, #aaa) !important;
 }
 html.yt-rework .ytr-pl-ok {
   flex: 0 0 auto !important;
@@ -2498,7 +2513,11 @@ html.yt-rework .ytr-pl-ok {
   cursor: pointer !important;
 }
 html.yt-rework .ytr-pl-ok:hover {
-  opacity: 0.86 !important;
+  opacity: 0.9 !important;
+}
+html.yt-rework .ytr-pl-ok:focus-visible {
+  outline: none !important;
+  box-shadow: var(--lt-focus-ring) !important;
 }
 html.yt-rework .ytr-pl-ok:disabled,
 html.yt-rework .ytr-pl-ok[aria-disabled="true"] {
