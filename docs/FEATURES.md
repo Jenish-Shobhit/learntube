@@ -114,7 +114,8 @@ install steps, see the [README](../README.md).
   and a **← Previous lecture** pill sits alongside it so you can step back
   without leaving the focus strip — and the masthead is reclaimed down to
   [LearnTube wordmark · menu button · search with voice search · account].
-  Chapters, the transcript, the full description, Ask, and live chat still open when you ask for them — beside the player, the
+  Chapters, the transcript, the full description, Ask, and live chat still
+  open when you ask for them — beside the player, the
   way YouTube draws them; close the panel and the player centers again. While
   one is open, the side column shows only that panel (the suggestions, the
   playlist panel and the column's ad slots stay hidden, as before). Hiding
