@@ -166,11 +166,23 @@
     line-height: 1.4;
   }
   .sync-error[hidden] { display: none; }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
 </style>
 </head>
 <body>
   <h1>LearnTube</h1>
   <p class="sync-error" id="sync-error" role="status" hidden></p>
+  <p class="visually-hidden" id="capture-status" role="status" aria-live="polite"></p>
   <div class="panel">
     <div class="row master">
       <span class="label" id="name-master">Master switch</span>
@@ -179,7 +191,7 @@
         <span class="track"></span>
       </label>
     </div>
-    <div class="section-title">While LearnTube is on</div>
+    <h2 class="section-title">While LearnTube is on</h2>
     <div class="row">
       <span class="label" id="name-hideShorts">Hide Shorts</span>
       <label class="switch"><input type="checkbox" data-toggle="hideShorts" aria-labelledby="name-hideShorts" /><span class="track"></span></label>
@@ -233,7 +245,7 @@
     </div>
   </div>
   <div class="panel">
-    <div class="panel-title">Blocked</div>
+    <h2 class="panel-title">Blocked</h2>
     <div id="blocked-list"></div>
     <p class="hint" id="blocked-empty" tabindex="-1">No channels blocked. Open a video’s ⋮ menu on YouTube and pick “🚫 Block this channel”.</p>
   </div>
