@@ -4061,6 +4061,16 @@ function setPeek(on) {
   if (pill) pill.setAttribute("aria-pressed", peekOn ? "true" : "false");
 }
 
+function markPeekViewButtons() {
+  const root = document.getElementById(LEARNING_ROOT_ID);
+  if (!root) return;
+  root.querySelectorAll('[data-action="peek-view"]').forEach((b) => {
+    const on = b.dataset.view === peekView;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
 function mutatePeekView(view, done) {
   writeSync(
     SETTINGS_KEY,
@@ -6964,6 +6974,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       peekView = nextView;
       if (reworkEnabled)
         document.documentElement.setAttribute("data-ytr-peek-view", peekView);
+      markPeekViewButtons();
       decorateHomeWithRetry();
     }
 
