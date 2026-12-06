@@ -3,8 +3,9 @@
 The detailed list of everything LearnTube does. For the short version and the
 install steps, see the [README](../README.md).
 
-- **One master switch.** Click the toolbar icon to toggle the entire rework on
-  or off. Off means plain, untouched YouTube — instantly.
+- **One master switch.** Click the toolbar icon to open the popup; its first
+  switch toggles the entire rework on or off. Off means plain, untouched
+  YouTube — instantly.
 - **A switchboard of nine switches.** Under the master switch, the popup gives
   you a switch per distraction — **Hide Shorts**, **Hide watch suggestions**,
   **Hide comments**, **Hide end screens & cards**, **Simplify the top bar**,
@@ -17,7 +18,9 @@ install steps, see the [README](../README.md).
 - **Shorts, gone.** Shorts shelves, tiles, the sidebar entry, and a channel's
   Shorts tab are hidden site-wide, whatever language YouTube is set to, and a
   link to a Short opens that video in the normal player (Back won't bounce you
-  into a Short). Flip **Hide Shorts** off and Shorts return.
+  into a Short). Flip **Hide Shorts** off and Shorts return, except that the
+  compact Subscriptions list hides every shelf, so a Shorts shelf stays hidden
+  there; single Shorts rows come back.
   A page that holds nothing but Shorts (a search with YouTube's Shorts filter,
   a hashtag's Shorts, a channel's Shorts tab reached by a link) would be blank
   and keep loading Shorts nobody can see. Instead one line says that
@@ -60,7 +63,8 @@ install steps, see the [README](../README.md).
   playlist's link into the Library, or press the **＋ Add to LearnTube**
   button LearnTube adds to the playlist page's own header — and LearnTube
   tracks how far through each one you are, with a quiet "Continue where you
-  left off" row and a per-course lecture checklist. Adding a topic hydrates it right away with a background
+  left off" row (the first partly watched lecture in your Library's order, not
+  the one you watched last) and a per-course lecture checklist. Adding a topic hydrates it right away with a background
   fetch of the playlist's own page, so the title, lecture count, and order show
   up immediately; that first fetch only reads the playlist's initial batch of
   lectures (typically the first ten to seventeen), so a long course fills in
@@ -109,8 +113,8 @@ install steps, see the [README](../README.md).
   **Up next ▾** pill brings back just the coming lectures' titles on demand,
   and a **← Previous lecture** pill sits alongside it so you can step back
   without leaving the focus strip — and the masthead is reclaimed down to
-  [logo · search · account]. Chapters, the transcript, the full description,
-  Ask, and live chat still open when you ask for them — beside the player, the
+  [LearnTube wordmark · menu button · search with voice search · account].
+  Chapters, the transcript, the full description, Ask, and live chat still open when you ask for them — beside the player, the
   way YouTube draws them; close the panel and the player centers again. While
   one is open, the side column shows only that panel (the suggestions, the
   playlist panel and the column's ad slots stay hidden, as before). Hiding
@@ -127,9 +131,10 @@ install steps, see the [README](../README.md).
   popup (0.25×, 0.5×, or 1×), across a 0.25×–4× range that reaches beyond
   YouTube's own 2× ceiling; click the readout to snap straight back to 1×.
   Your chosen speed sticks for the session and follows you from video to
-  video, but only while you're on a watch page — leave it (back to search,
-  the Library, or another tab) and the playing video, including a
-  miniplayer, returns to normal speed until you're back on a watch page. A
+  video, but only while you're on a watch page — leave it (back to search
+  or the Library) and the playing video, including a miniplayer, returns to
+  normal speed until you're back on a watch page. A reload or a new tab
+  starts at 1×; switching to another browser tab and back changes nothing. A
   popup switch, **Speed buttons on videos**, hides the control entirely.
   The same two steps are on the keyboard — **[** slower, **]** faster by
   default, both rebindable in the popup (click a key box, press the key you
@@ -152,9 +157,10 @@ install steps, see the [README](../README.md).
   touched. Blocked channels can still appear there.
 - **No silent failures.** If Chrome refuses a change you make — LearnTube's
   synced storage is full, or sync is rate-limiting — one calm line at the foot
-  of the page says what wasn't saved (the popup says so inline; click the line
-  to dismiss it), and whatever you typed into the Library stays in its box. An
-  Archive that can't be saved says so the same way, and the row stays. On
+  of the page says what wasn't saved (the popup says so inline, and that line
+  stays until your next save that works; click the line on the page to dismiss
+  it), and whatever you typed into the Library stays in its box. An Archive
+  that can't be saved says so the same way, and the row stays. On
   a video it sits at the top instead, clear of the player's controls while the
   page is scrolled to the top. Each kind of synced data
   (switches, topics, stars, blocks) has its own room, so a big Library can't

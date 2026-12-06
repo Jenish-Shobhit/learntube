@@ -14,9 +14,9 @@ switch, with a per-surface switch for any piece you want handed back.
 
 ## What it does
 
-- **Master switch and nine switches.** The toolbar icon turns the whole rework
-  on or off; off is plain YouTube. The popup has a switch per piece, so you can
-  hand back any one of them.
+- **Master switch and nine switches.** The toolbar icon opens the popup, and
+  its first switch turns the whole rework on or off; off is plain YouTube. The
+  popup has a switch per piece, so you can hand back any one of them.
 - **Shorts, gone.** Shelves, tiles, the sidebar entry and a channel's Shorts
   tab are hidden, in any language. A link to a Short opens the normal player.
   A page with nothing but Shorts on it says so in one line instead of going
@@ -37,8 +37,9 @@ switch, with a per-surface switch for any piece you want handed back.
   rows with no channel link included. Blocks sync across your devices and are
   undone from the popup.
 - **A calmer watch page.** Suggestions, comments and end screens are removed,
-  the top bar is reduced to logo, search and account, and chapters, transcript
-  and description still open on request.
+  the top bar is reduced to a LearnTube wordmark, the menu button, search
+  (voice search included) and account, and chapters, transcript and
+  description still open on request.
 - **Speed control.** A **− speed +** pill (0.25× to 4×) plus two keys, **[**
   and **]** by default, that you can rebind in the popup. One switch turns it
   all off, and it never speeds up an ad.
@@ -66,7 +67,8 @@ To run it from source, load it unpacked:
 4. Click **Load unpacked** and select the folder containing `manifest.json`.
 5. Open <https://www.youtube.com/feed/subscriptions> and you're set.
 
-Click the toolbar icon any time to flip the master switch.
+Click the toolbar icon any time to open the popup; the master switch is its
+first control.
 
 ## Privacy
 
