@@ -153,9 +153,12 @@ function shell({ title, page, guide = true }) {
     `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PAGE_CSS}</style></head><body>` +
     `<ytd-app${guide ? " guide-persistent-and-visible" : ""}><div id="content" class="style-scope ytd-app">${masthead}<div id="frosted-glass" class="with-chipbar style-scope ytd-app"></div>${guideHtml}${mini}` +
     `<ytd-page-manager id="page-manager" class="style-scope ytd-app">${page}</ytd-page-manager></div>` +
-    `<ytd-popup-container class="style-scope ytd-app"></ytd-popup-container></ytd-app></body></html>`
+    `<ytd-popup-container class="style-scope ytd-app"></ytd-popup-container></ytd-app>${NAVIGATE_FINISH}</body></html>`
   );
 }
+
+const NAVIGATE_FINISH =
+  '<script>document.querySelector("ytd-app").dispatchEvent(new CustomEvent("yt-navigate-finish", { bubbles: true, composed: true }));</script>';
 
 const PAGE_CSS = `
 html{font-size:10px;font-family:Roboto,Arial,sans-serif;background:#fff;color:#0f0f0f}
@@ -413,6 +416,7 @@ export const SCENARIOS = {
   subscriptions: {
     path: "/feed/subscriptions",
     about: "Subscriptions inbox: 300 rows (lockups, a Shorts shelf, collab and ad rows); +50 rows per batch",
+    expect: ["#ytr-subs-header", 'ytd-browse[page-subtype="subscriptions"] [data-ytr-mailrow]'],
     rows: 300,
     batchSize: 50,
     batches: 4,
@@ -430,6 +434,7 @@ export const SCENARIOS = {
   home: {
     path: "/",
     about: "Home: the Library over a 48-row feed (hidden), chips, Shorts shelf; 8 topics, 18 playlists; +24 rows per batch into the hidden feed",
+    expect: ["#yt-rework-learning"],
     rows: 48,
     batchSize: 24,
     batches: 4,
@@ -446,6 +451,7 @@ export const SCENARIOS = {
   watch: {
     path: `/watch?v=${courseVideos()[NOW_WATCHED].id}&list=${COURSE}&index=${NOW_WATCHED + 1}`,
     about: "Watch: lecture 41 of a tracked 500-video course — player, 100-row playlist panel, 20 comments, 20 related; +20 related per batch (LearnTube hides them)",
+    expect: ["#yt-rework-focus-strip"],
     rows: 20,
     relatedRows: 20,
     batchSize: 20,
@@ -459,6 +465,7 @@ export const SCENARIOS = {
   playlist: {
     path: `/playlist?list=${COURSE}`,
     about: "Playlist: a tracked 500-video course, first 100 rows rendered; +100 rows per batch (YouTube's page size)",
+    expect: ["#ytr-pl-add"],
     rows: 100,
     batchSize: 100,
     batches: 4,
@@ -472,6 +479,7 @@ export const SCENARIOS = {
   "home-feed": {
     path: "/",
     about: "Home with 'Replace Home' off: the native 48-row feed, block stamps on every row; +24 rows per batch",
+    expect: ['ytd-browse[page-subtype="home"] ytd-rich-item-renderer[data-ytr-chan]'],
     rows: 48,
     batchSize: 24,
     batches: 4,
