@@ -218,6 +218,11 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.65** (6 December 2026; merged, not uploaded or tagged) — Two small Library fixes. In an
+  empty Library, a double-click or a second Enter on Add in the "Paste a YouTube playlist link" box
+  created two identical topics; it now creates one. And with Home open in two tabs, choosing List in
+  one switched the other tab's feed to a list but left its Grid button shown as pressed, and since
+  v1.2.54 clicking List there did nothing; the two buttons now follow the view in every tab.
 - **v1.2.64** (6 December 2026; merged, not uploaded or tagged) — The popup tells a screen reader
   what the speed-key buttons are doing, and its section titles are headings. Pressing "Speed up key"
   or "Slow down key" showed "press a key…" but nothing was announced and the button's name did not

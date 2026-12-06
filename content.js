@@ -3205,7 +3205,10 @@ function handleAction(action, el, e) {
       showErr(el, "Couldn't read a playlist id");
       return;
     }
+    if (creatingTopic) return;
+    creatingTopic = true;
     createTopicWithPlaylist("", id, (ok) => {
+      creatingTopic = false;
       if (ok && input) input.value = "";
     });
     showErr(el, "");
@@ -4056,6 +4059,16 @@ function setPeek(on) {
   document.documentElement.toggleAttribute("data-ytr-peek", peekOn);
   const pill = document.getElementById("ytr-peek-pill");
   if (pill) pill.setAttribute("aria-pressed", peekOn ? "true" : "false");
+}
+
+function markPeekViewButtons() {
+  const root = document.getElementById(LEARNING_ROOT_ID);
+  if (!root) return;
+  root.querySelectorAll('[data-action="peek-view"]').forEach((b) => {
+    const on = b.dataset.view === peekView;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
 }
 
 function mutatePeekView(view, done) {
@@ -7140,6 +7153,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       peekView = nextView;
       if (reworkEnabled)
         document.documentElement.setAttribute("data-ytr-peek-view", peekView);
+      markPeekViewButtons();
       decorateHomeWithRetry();
     }
 
