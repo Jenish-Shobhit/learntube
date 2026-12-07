@@ -645,6 +645,11 @@ const SYNC_FRESH_MS = 100;
 const SYNC_FRESH_TRIES = 4;
 const BACKGROUND_WRITE = "background";
 
+function sameAsRead(key, value, read) {
+  if (key !== SETTINGS_KEY) return canonJSON(value) === canonJSON(read);
+  return !!read && canonJSON(withoutFrom(value)) === canonJSON(withoutFrom(read));
+}
+
 function writeSync(key, fn, done, quiet) {
   const background = quiet === BACKGROUND_WRITE;
   const orphanedWrite = () => {
@@ -673,11 +678,7 @@ function writeSync(key, fn, done, quiet) {
           if (done) done(false);
           return;
         }
-        if (
-          background &&
-          Object.keys(rest.items).length === 1 &&
-          canonJSON(rest.items[key]) === canonJSON(res[key])
-        ) {
+        if (background && Object.keys(rest.items).every((k) => sameAsRead(k, rest.items[k], res[k]))) {
           release();
           if (!rest.stuck) dropExtras(extras);
           if (done) done(true);
