@@ -37,6 +37,48 @@ const SUBS_STUB = stubPage(
     "</div></ytd-rich-grid-renderer></div></ytd-browse>"
 );
 const HOME_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary"></div></ytd-browse>');
+const smokeChannel = (name) => ({ handle: `@smoke${name}`, id: `UCsmoke${name}`.padEnd(24, "0") });
+const BOTH = smokeChannel("both");
+const OLD = smokeChannel("old");
+const PAIR = smokeChannel("pair");
+const NUM = smokeChannel("num");
+const LINK = smokeChannel("link");
+const NEWCAP = smokeChannel("newcap");
+const ROOM = smokeChannel("room");
+const MOVED = smokeChannel("moved");
+const FOO = smokeChannel("foo");
+const BAR = smokeChannel("bar");
+const POP = smokeChannel("pop");
+const itemBytes = (b) =>
+  9 + Object.entries(b).reduce((n, [k, v], i) => n + (i ? 1 : 0) + k.length + 3 + (typeof v === "number" ? v.toExponential().length : v.length + 2), 0);
+const pairedFill = (prefix, count, from) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`@${prefix}${String(i).padStart(6, "0")}`, `${from + i * 7919} UC${prefix}${String(i).padStart(20 - prefix.length, "0")}`]));
+const OTHER = smokeChannel("other");
+const ROW_DATA_SCRIPT =
+  "<script>Object.defineProperty(HTMLElement.prototype, 'rawProps', { get() { const d = this.dataset;" +
+  " if (!d.chid) return undefined; const browseEndpoint = d.base ? { browseId: d.chid, canonicalBaseUrl: d.base } : { browseId: d.chid };" +
+  " return { data: () => ({ contentId: d.vid, metadata: { lockupMetadataViewModel: { image: { decoratedAvatarViewModel:" +
+  " { rendererContext: { commandContext: { onTap: { innertubeCommand: { browseEndpoint } } } } } } } } }) }; } });" +
+  "window.asked = []; document.addEventListener('yt-rework:channels', () => { document.querySelectorAll('[data-ytr-ask]').forEach((l) => window.asked.push(l.dataset.vid)); });" +
+  "document.addEventListener('click', (e) => { if (!e.target.closest('button.menu')) return;" +
+  " document.querySelector('ytd-popup-container').innerHTML = '<tp-yt-iron-dropdown style=\"display:block;position:fixed;top:0;left:0;width:240px;height:60px\">" +
+  "<ytd-menu-popup-renderer><div id=\"items\"><ytd-menu-service-item-renderer>Not interested</ytd-menu-service-item-renderer></div></ytd-menu-popup-renderer></tp-yt-iron-dropdown>'; });</script>";
+const channelRow = (vid, channel, kind, noData) => {
+  const href = kind === "id" ? `/channel/${channel.id}` : `/${channel.handle}`;
+  const link = kind === "none" ? "" : `<a href="${href}">${channel.handle}</a>`;
+  const base = kind === "id" ? "" : ` data-base="/${channel.handle}"`;
+  const data = noData ? "" : ` data-chid="${channel.id}"${base}`;
+  return (
+    `<ytd-rich-item-renderer data-row="${vid}"><div id="content"><yt-lockup-view-model data-vid="${vid}"${data}>` +
+    `<div class="yt-lockup-view-model"><a class="yt-lockup-view-model__content-image" href="/watch?v=${vid}">thumbnail</a>` +
+    `<div class="yt-lockup-view-model__metadata"><div class="yt-lockup-metadata-view-model__metadata">${link}</div>` +
+    '<button class="menu" aria-label="More actions">⋮</button></div></div></yt-lockup-view-model></div></ytd-rich-item-renderer>'
+  );
+};
+const hashtagStub = (rows) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>stub</title>${ROW_DATA_SCRIPT}</head><body><ytd-app>` +
+  `<ytd-browse page-subtype="hashtag"><ytd-rich-grid-renderer><div id="contents">${rows.join("")}</div></ytd-rich-grid-renderer></ytd-browse>` +
+  "</ytd-app><ytd-popup-container></ytd-popup-container></body></html>";
 const MASTER_CLASS = "yt-rework";
 const MASTER_TOGGLE = "#master-toggle";
 const TIMEOUT = 15_000;
@@ -299,6 +341,245 @@ async function run() {
     await tab.unroute(`${ORIGIN}/`);
     await store.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("saved")])).catch(() => {});
     await store.close();
+  }
+
+  const keeper = await context.newPage();
+  watch(keeper, "the popup");
+  let hashtagRows = [];
+  try {
+    await keeper.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await tab.route(`${ORIGIN}/hashtag/smoke`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: hashtagStub(hashtagRows) })
+    );
+    const readBlocked = () => keeper.evaluate(async () => (await chrome.storage.sync.get("blocked")).blocked || {});
+    const blockedWrites = () => keeper.evaluate(() => globalThis.blockedWrites);
+    const setBlocked = async (blocked) => {
+      await keeper.evaluate(async (b) => {
+        const { settings } = await chrome.storage.sync.get("settings");
+        const plain = Object.assign({}, settings);
+        ["blockedCreators", "stars", "topics", "mirrorTag", "mirrorFrom"].forEach((k) => delete plain[k]);
+        await chrome.storage.sync.remove(["blocked", "stars", "topics"]);
+        await chrome.storage.sync.set(b ? { settings: plain, blocked: b } : { settings: plain });
+      }, blocked);
+      await keeper.waitForTimeout(200);
+      await keeper.evaluate(() => {
+        globalThis.blockedWrites = 0;
+        if (globalThis.countingWrites) return;
+        globalThis.countingWrites = true;
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === "sync" && changes.blocked) globalThis.blockedWrites++;
+        });
+      });
+    };
+    const pollBlocked = async (done) => {
+      let b = await readBlocked();
+      for (let i = 0; i < 60 && !done(b); i++) {
+        await keeper.waitForTimeout(100);
+        b = await readBlocked();
+      }
+      return b;
+    };
+    const openHashtag = async (rows) => {
+      hashtagRows = rows;
+      await tab.goto(`${ORIGIN}/hashtag/smoke`);
+      await tab.evaluate(() => globalThis.dispatchEvent(new Event("yt-navigate-finish")));
+    };
+    const rowStates = () =>
+      tab.evaluate(() =>
+        JSON.stringify(
+          Object.fromEntries(
+            [...document.querySelectorAll("ytd-rich-item-renderer")].map((r) => [r.dataset.row, document.defaultView.getComputedStyle(r).display === "none" ? "hidden" : "shown"])
+          )
+        )
+      );
+    const rowsAre = (want) =>
+      tab
+        .waitForFunction(
+          (expected) =>
+            Object.entries(expected).every(([vid, hidden]) => {
+              const row = document.querySelector(`ytd-rich-item-renderer[data-row="${vid}"]`);
+              return !!row && (document.defaultView.getComputedStyle(row).display === "none") === hidden;
+            }),
+          want,
+          { timeout: 5000 }
+        )
+        .then(
+          () => true,
+          () => false
+        );
+    const exactly = (b, want) => JSON.stringify(b) === JSON.stringify(want);
+    const sameEntries = (b, want) => Object.keys(b).length === Object.keys(want).length && Object.keys(want).every((k) => b[k] === want[k]);
+
+    await setBlocked(null);
+    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    await tab.click('[data-row="smkboth0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    let stored = await pollBlocked((b) => !!b[BOTH.handle]);
+    if (Object.keys(stored).length === 1 && new RegExp(`^\\d{13} ${BOTH.id}$`).test(stored[BOTH.handle]))
+      ok("block: blocking from a row that gives both names stores one entry carrying the @handle and the id");
+    else problem(`block: after blocking from a both-names row, storage holds ${JSON.stringify(stored)}`);
+    if (await rowsAre({ smkboth0001: true, smkboth0002: true, smkothr0001: false }))
+      ok("block: a row that names the channel only by its id is hidden at once, other channels stay");
+    else problem(`block: after blocking, the rows are ${await rowStates()}`);
+    await openHashtag([channelRow("smkboth0002", BOTH, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (await rowsAre({ smkboth0002: true, smkothr0001: false }))
+      ok("block: on a fresh hashtag-style page the id-only row of that channel is hidden");
+    else problem(`block: on a fresh hashtag-style page the rows are ${await rowStates()}`);
+
+    await setBlocked({ [OLD.handle]: 1700000000000 });
+    await openHashtag([channelRow("smkoldx0001", OLD, "none"), channelRow("smkoldx0002", OLD, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => typeof b[OLD.handle] === "string");
+    await keeper.waitForTimeout(1500);
+    stored = await readBlocked();
+    let writes = await blockedWrites();
+    if (exactly(stored, { [OLD.handle]: `1700000000000 ${OLD.id}` }) && writes === 1)
+      ok("block: an old one-name entry gains the id from a row that gives both names, in one write");
+    else problem(`block: an old one-name entry became ${JSON.stringify(stored)} after ${writes} write(s)`);
+    if (await rowsAre({ smkoldx0001: true, smkoldx0002: true, smkothr0001: false }))
+      ok("block: after that, the id-only row of the old entry's channel is hidden");
+    else problem(`block: after the old entry learned its id, the rows are ${await rowStates()}`);
+
+    await setBlocked({ [LINK.handle]: 1700000000000 });
+    await openHashtag([channelRow("smklink0001", LINK, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => typeof b[LINK.handle] === "string");
+    await keeper.waitForTimeout(1500);
+    stored = await readBlocked();
+    writes = await blockedWrites();
+    if (exactly(stored, { [LINK.handle]: `1700000000000 ${LINK.id}` }) && writes === 1)
+      ok("block: an old @handle-only entry gains the id, in one write, from a row that links the @handle and whose data gives both names");
+    else problem(`block: an old @handle-only entry with a row linking its @handle became ${JSON.stringify(stored)} after ${writes} write(s)`);
+    await openHashtag([channelRow("smklink0001", LINK, "handle"), channelRow("smklink0002", LINK, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (await rowsAre({ smklink0001: true, smklink0002: true, smkothr0001: false }))
+      ok("block: after that, a row naming that channel only by its id is hidden");
+    else problem(`block: after the @handle-only entry learned its id from a linked row, the rows are ${await rowStates()}`);
+
+    await setBlocked({ [PAIR.handle]: 1700000000001, [PAIR.id]: 1700000000005 });
+    await openHashtag([channelRow("smkpair0001", PAIR, "none"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => Object.keys(b).length === 1);
+    await keeper.waitForTimeout(500);
+    writes = await blockedWrites();
+    if (exactly(await readBlocked(), { [PAIR.handle]: `1700000000005 ${PAIR.id}` }) && writes === 1)
+      ok("block: two old entries for one channel become one, keeping the newer time, in one write");
+    else problem(`block: two old entries for one channel became ${JSON.stringify(stored)} after ${writes} write(s)`);
+
+    await setBlocked({ [BOTH.handle]: `1700000000010 ${BOTH.id}`, [BOTH.id]: 1700000000002, [NUM.handle]: 1700000000003 });
+    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smknumx0001", NUM, "handle", true)]);
+    const shownBefore = await rowsAre({ smkboth0001: true, smkboth0002: true, smknumx0001: true });
+    const list = await context.newPage();
+    watch(list, "the popup");
+    await list.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await list.locator(`button[data-unblock="${BOTH.handle}"]`).waitFor();
+    const listed = await list.locator(".blocked-key").allTextContents();
+    if (shownBefore && listed.join() === `${BOTH.handle},${NUM.handle}`)
+      ok("popup: a channel held under both names is listed once, by its @handle, newest first");
+    else problem(`popup: the blocked list reads [${listed}] (rows ${await rowStates()})`);
+    await list.click(`button[data-unblock="${BOTH.handle}"]`);
+    stored = await pollBlocked((b) => !b[BOTH.handle]);
+    if (exactly(stored, { [NUM.handle]: 1700000000003 }) && (await rowsAre({ smkboth0001: false, smkboth0002: false, smknumx0001: true })))
+      ok("popup: Unblock removes every entry for the channel and its rows come back");
+    else problem(`popup: after Unblock storage holds ${JSON.stringify(stored)} and the rows are ${await rowStates()}`);
+    await list.close();
+
+    await setBlocked({ [NUM.handle]: 1700000000003 });
+    await openHashtag([channelRow("smknumh0001", NUM, "handle", true), channelRow("smknumx0002", NUM, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    const sameAsBefore = await rowsAre({ smknumh0001: true, smknumx0002: false, smkothr0001: false });
+    const more = [];
+    for (let n = 2; n <= 7; n++) {
+      more.push(`smknumh000${n}`);
+      await tab.evaluate((html) => document.querySelector("#contents").insertAdjacentHTML("beforeend", html), channelRow(`smknumh000${n}`, NUM, "handle", true));
+      await tab.waitForTimeout(n < 5 ? 700 : 1500);
+    }
+    const stillHidden = await rowsAre(Object.fromEntries(more.map((vid) => [vid, true])));
+    stored = await readBlocked();
+    writes = await blockedWrites();
+    if (sameAsBefore && stillHidden && exactly(stored, { [NUM.handle]: 1700000000003 }) && writes === 0)
+      ok("block: an old list of plain times blocks by its names as before and is not rewritten when no row gives the second name");
+    else problem(`block: with an old-shape list the rows are ${await rowStates()}, storage ${JSON.stringify(stored)}, ${writes} write(s)`);
+    const asked = (await tab.evaluate(() => document.defaultView.asked)).filter((vid) => vid.startsWith("smknumh"));
+    if (asked.length === 3 && new Set(asked).size === 3)
+      ok("block: a one-name block whose rows never give the second name is asked about 3 different rows in the tab, then no more");
+    else problem(`block: rows of a one-name block that never gives its second name were asked ${asked.length} time(s): ${asked.join(", ")}`);
+
+    const newCost = NEWCAP.handle.length + 44;
+    let capList = pairedFill("capfill", 1, 1700000000011);
+    for (let n = 2; itemBytes(pairedFill("capfill", n, 1700000000011)) <= 8192; n++) capList = pairedFill("capfill", n, 1700000000011);
+    const padLength = () => 8192 - itemBytes(capList) - 44 - (newCost - 10);
+    while (padLength() < 2) delete capList[Object.keys(capList).pop()];
+    capList["@p" + "x".repeat(padLength() - 2)] = `1790000000001 UCcappad${"0".repeat(16)}`;
+    const oldest = Object.keys(capList)[0];
+    await setBlocked(capList);
+    await openHashtag([channelRow("smkncap0001", NEWCAP, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    await tab.click('[data-row="smkncap0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    stored = await pollBlocked((b) => !!b[NEWCAP.handle]);
+    await keeper.waitForTimeout(500);
+    stored = await readBlocked();
+    const changed = Object.keys(capList).filter((k) => stored[k] !== capList[k]);
+    if (
+      new RegExp(`^\\d{13} ${NEWCAP.id}$`).test(stored[NEWCAP.handle] || "") &&
+      changed.length === 1 && changed[0] === oldest && stored[oldest] === parseInt(capList[oldest], 10) &&
+      Object.keys(stored).length === Object.keys(capList).length + 1 && itemBytes(stored) <= 8192
+    )
+      ok("block: on a list at the size limit a new block is saved, and only the oldest entry loses its second name to make room");
+    else problem(`block: at the size limit the new block is ${JSON.stringify(stored[NEWCAP.handle])}, changed entries ${JSON.stringify(changed)}, ${itemBytes(stored)} bytes`);
+
+    const roomList = Object.assign({ [ROOM.handle]: 1700000000003 }, pairedFill("roomfill", 1, 1700000000021));
+    for (let n = 2; itemBytes(Object.assign({ [ROOM.handle]: 1700000000003 }, pairedFill("roomfill", n, 1700000000021))) <= 8192 - 300; n++)
+      Object.assign(roomList, pairedFill("roomfill", n, 1700000000021));
+    await setBlocked(roomList);
+    await openHashtag([channelRow("smkroom0001", ROOM, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    const roomHidden = await rowsAre({ smkroom0001: true, smkothr0001: false });
+    await keeper.waitForTimeout(2500);
+    writes = await blockedWrites();
+    const roomAsked = (await tab.evaluate(() => document.defaultView.asked)).filter((vid) => vid === "smkroom0001");
+    if (roomHidden && roomAsked.length === 0 && writes === 0 && sameEntries(await readBlocked(), roomList))
+      ok("block: with less than 512 bytes of room left, a row of a one-name block is not asked about and nothing is written");
+    else problem(`block: near the size limit the row was asked ${roomAsked.length} time(s), ${writes} write(s), hidden ${roomHidden}`);
+
+    await setBlocked({ [MOVED.id]: `1700000000005 @smokeoldname` });
+    await openHashtag([channelRow("smkmove0001", MOVED, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    const movedShown = await rowsAre({ smkmove0001: false });
+    await tab.click('[data-row="smkmove0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    stored = await pollBlocked((b) => b[MOVED.id] !== "1700000000005 @smokeoldname");
+    await openHashtag([channelRow("smkmove0001", MOVED, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (movedShown && exactly(stored, { [MOVED.id]: `1700000000005 ${MOVED.handle}` }) && (await rowsAre({ smkmove0001: true, smkothr0001: false })))
+      ok("block: blocking a channel whose @handle changed replaces the old @handle in its entry, and the block holds after a reload");
+    else problem(`block: after blocking a channel with a new @handle storage holds ${JSON.stringify(stored)}, rows ${await rowStates()}`);
+
+    const fooList = { [FOO.id]: `1700000000001 ${FOO.handle}`, [BAR.id]: 1700000000007 };
+    await setBlocked(fooList);
+    await openHashtag([channelRow("smktakn0001", { handle: FOO.handle, id: BAR.id }, "none"), channelRow("smkothr0001", OTHER, "handle")]);
+    const takenHidden = await rowsAre({ smktakn0001: true, smkothr0001: false });
+    await keeper.waitForTimeout(2500);
+    writes = await blockedWrites();
+    const takenAsked = (await tab.evaluate(() => document.defaultView.asked)).includes("smktakn0001");
+    if (takenHidden && takenAsked && writes === 0 && sameEntries(await readBlocked(), fooList))
+      ok("block: a @handle already attached to another channel's entry is not attached a second time");
+    else problem(`block: a taken @handle (row asked ${takenAsked}) left storage ${JSON.stringify(await readBlocked())} after ${writes} write(s)`);
+
+    await setBlocked({ [POP.handle]: `1700000000005 ${POP.id}` });
+    const pop = await context.newPage();
+    watch(pop, "the popup");
+    await pop.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await pop.locator(`button[data-unblock="${POP.handle}"]`).waitFor();
+    await pop.evaluate((stale) => {
+      const button = document.createElement("button");
+      button.dataset.unblock = stale;
+      document.getElementById("blocked-list").appendChild(button);
+      button.click();
+    }, POP.id);
+    stored = await pollBlocked((b) => !b[POP.handle]);
+    if (exactly(stored, {}))
+      ok("popup: Unblock on a row whose key became the other name of a joined entry removes that entry");
+    else problem(`popup: Unblock by a joined entry's other name left ${JSON.stringify(stored)}`);
+    await pop.close();
+  } catch (e) {
+    problem(`two-name block check: ${e.message.split("\n")[0]}`);
+  } finally {
+    await tab.unroute(`${ORIGIN}/hashtag/smoke`).catch(() => {});
+    await keeper.evaluate(() => chrome.storage.sync.remove("blocked")).catch(() => {});
+    await keeper.close();
   }
 
   if (offOrigin.length) {

@@ -218,6 +218,27 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.70** (7 December 2026; merged, not uploaded or tagged) — Blocking a channel now holds on
+  every page. A channel goes by two names, its @handle and its id (UC…), and a block was saved under
+  one of them. So a hashtag page, which names channels only by id, still showed a channel blocked
+  anywhere else, and the popup could list one channel twice. A new block now saves both names when
+  the row gives them. A block saved before this keeps working by the name it has and gains the other
+  name the first time LearnTube sees one of that channel's videos on a page that gives both (Home, a
+  browse page, the watch sidebar); to learn it, LearnTube asks YouTube's in-page data about that
+  row, each row once and at most three rows per tab for each such block. That save is made in the
+  background, at most once every 10 seconds per tab, with no message and no network request, and it
+  always leaves room for new blocks. On the real site, a channel blocked from a lecture's sidebar
+  went from 7 of 7 videos still showing on a hashtag page to 0 of 7, and a block saved the old way
+  did the same after one lecture page was opened. Older LearnTube versions on other devices keep
+  reading the list and block by the name in each key. The popup lists a channel once (twice only
+  until its two old blocks have become one) and Unblock removes it under both names. A block with
+  both names takes more room: about 138 channels fit with both names (15-character handles); past
+  that, a new block drops the second name of the oldest ones, so the list still holds about 221 as
+  before. Blocking a channel again after it changed its @handle now saves the new one. Two gaps are
+  left and written down: a hashtag page still shows a channel saved only by its @handle until one of
+  its videos has been seen on another page, and a channel blocked only from a hashtag row is not
+  matched on sidebar playlist and course rows until its @handle has been seen once. Read rows in the
+  inbox stay dimmed by the owner's choice (#107), which FEATURES.md now says.
 - **v1.2.69** (7 December 2026; merged, not uploaded or tagged) — A small cost is gone from every
   page load. The "Block this channel" menu keeps a debug log, and to decide how loudly to log it
   read YouTube's stored settings (localStorage) while each page was still loading. When LearnTube

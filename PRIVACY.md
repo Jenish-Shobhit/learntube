@@ -30,7 +30,8 @@ the browser's standard `chrome.storage` API:
     YouTube video ids (only the ids, at most 50 per topic) of any videos you
     save to them;
   - `stars` — your per-creator star ratings;
-  - `blocked` — the list of channels you have blocked.
+  - `blocked` — the list of channels you have blocked, each by its @handle,
+    its id (`UC…`), or both, with the time you blocked it.
 
   So that a device still running an older LearnTube (before 1.2.22, when all
   of this lived in `settings`) keeps seeing your Library, `settings` also
@@ -93,8 +94,10 @@ The same script answers one more question, for blocking, and only when
 LearnTube asks it: which channel a video row belongs to. Most rows in the
 watch-page sidebar show the channel's name as plain text with no link, so the
 row itself does not say. LearnTube asks only when you have blocked at least
-one channel (and then only about rows whose own links don't already tell), or
-when you open a video's **⋮** menu. For each row it asks about, the script
+one channel (and then only about rows whose own links don't already tell,
+plus, for each channel you blocked under one name only, up to three rows in a
+tab that link it, to learn its other name), or when you open a video's **⋮**
+menu. For each row it asks about, the script
 reads YouTube's own data for that row inside the page: the video's id, to make
 sure the row still shows the video LearnTube asked about, and the channel's id
 (`UC…`) and @handle from the row's channel picture (if YouTube has moved
@@ -103,9 +106,13 @@ first link to a channel). It writes the names it finds onto the row;
 LearnTube reads them, removes them at once, and compares them with your
 blocked list on your device. The script never runs on its own and watches
 nothing; it stores nothing and sends nothing. LearnTube keeps the answer only
-in memory, for as long as the page keeps that row, and if you block the
-channel from that row it saves the @handle (or the id, if YouTube gave no
-usable @handle) in your blocked list like any other block.
+in memory, for as long as the page keeps that row. If you block the channel
+from that row, it saves both the @handle and the id in your blocked list. If
+it does not know both, or the row links an older /c/ or /user/ address, it
+saves just the name the row links (or, for a row with no link, the one it
+learned). If the answer names a channel you have already
+blocked under one of its names, LearnTube adds the other name to that block,
+so it is matched on every page.
 
 All other network activity on the page is YouTube's own — exactly as it would
 be without the extension installed.

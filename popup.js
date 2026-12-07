@@ -87,6 +87,17 @@ function hasOwn(obj, key) {
   return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
 }
 
+function blockTime(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" ? parseInt(value, 10) || 0 : 0;
+}
+
+function blockOther(value) {
+  if (typeof value !== "string") return null;
+  const space = value.indexOf(" ");
+  return space > 0 && space < value.length - 1 ? value.slice(space + 1) : null;
+}
+
 function syncValue(res, key) {
   const s = res[SETTINGS_KEY] && typeof res[SETTINGS_KEY] === "object" ? res[SETTINGS_KEY] : {};
   const v = res[key] !== undefined ? res[key] : s[LEGACY_FIELD[key]];
@@ -222,7 +233,7 @@ function writeItems(res, key, mutate) {
     let value = Object.assign({}, plain);
     if (res[key] !== undefined && foreign && leg && typeof leg === "object")
       Object.keys(leg).forEach((k) => {
-        if (!hasOwn(value, k) || leg[k] > value[k]) value[k] = leg[k];
+        if (!hasOwn(value, k) || blockTime(leg[k]) > blockTime(value[k])) value[k] = leg[k];
       });
     mutate(value);
     if (syncBytes(key, value) > ITEM_CAP) {
@@ -287,7 +298,7 @@ function holds(key, own, field) {
     });
   const o = own && typeof own === "object" ? own : {};
   return Object.keys(field && typeof field === "object" ? field : {}).every(
-    (k) => hasOwn(o, k) && !(key === "blocked" && field[k] > o[k])
+    (k) => hasOwn(o, k) && !(key === "blocked" && blockTime(field[k]) > blockTime(o[k]))
   );
 }
 
@@ -426,27 +437,60 @@ function focusTargetAfterRender(previousKeys, nextKeys) {
   return "";
 }
 
+function blockedChannels(blocked) {
+  const groupOf = new Map();
+  const groups = new Set();
+  Object.keys(blocked).forEach((key) => {
+    const other = blockOther(blocked[key]);
+    const names = other ? [key, other] : [key];
+    const group = { keys: [key], names: new Set(names), time: blockTime(blocked[key]) };
+    names.forEach((name) => {
+      const met = groupOf.get(name);
+      if (!met || !groups.has(met)) return;
+      groups.delete(met);
+      met.keys.forEach((k) => group.keys.push(k));
+      met.names.forEach((n) => group.names.add(n));
+      group.time = Math.max(group.time, met.time);
+    });
+    group.names.forEach((name) => groupOf.set(name, group));
+    groups.add(group);
+  });
+  return Array.from(groups, (group) => {
+    const handle = Array.from(group.names).find((name) => name[0] === "@");
+    return {
+      key: group.keys.find((k) => k[0] === "@") || group.keys[0],
+      keys: group.keys,
+      names: Array.from(group.names),
+      label: displayChannelKey(handle || group.keys[0]),
+      time: group.time,
+    };
+  }).sort((a, b) => b.time - a.time);
+}
+
 function renderBlocked(blocked) {
-  const keys = Object.keys(blocked || {});
-  keys.sort((a, b) => (blocked[b] || 0) - (blocked[a] || 0));
+  const channels = blockedChannels(blocked || {});
+  const keys = channels.map((c) => c.key);
+  const labels = channels.map((c) => c.label);
   const previousKeys = renderedBlockedKeys();
-  if (previousKeys.length === keys.length && previousKeys.every((k, i) => k === keys[i])) return;
+  const previousLabels = Array.from(blockedList.querySelectorAll(".blocked-key"), (el) => el.textContent);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (same(previousKeys, keys) && same(previousLabels, labels)) return;
   const focusKey = focusTargetAfterRender(previousKeys, keys);
   blockedList.textContent = "";
   blockedEmpty.style.display = keys.length ? "none" : "";
-  keys.forEach((key) => {
+  channels.forEach((channel) => {
     const row = document.createElement("div");
     row.className = "blocked-row";
     const label = document.createElement("span");
     label.className = "blocked-key";
-    label.textContent = displayChannelKey(key);
+    label.textContent = channel.label;
     row.appendChild(label);
     const x = document.createElement("button");
     x.className = "blocked-x";
     x.type = "button";
-    x.dataset.unblock = key;
+    x.dataset.unblock = channel.key;
     x.textContent = "✕";
-    x.setAttribute("aria-label", "Unblock " + displayChannelKey(key));
+    x.setAttribute("aria-label", "Unblock " + channel.label);
     row.appendChild(x);
     blockedList.appendChild(row);
   });
@@ -554,7 +598,8 @@ blockedList.addEventListener("click", (e) => {
   if (!btn) return;
   const key = btn.dataset.unblock;
   writeSync(BLOCKED_KEY, (b) => {
-    delete b[key];
+    const channel = blockedChannels(b).find((c) => c.names.indexOf(key) >= 0);
+    (channel ? channel.keys : [key]).forEach((k) => delete b[k]);
   });
 });
 

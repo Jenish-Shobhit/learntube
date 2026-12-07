@@ -284,6 +284,17 @@ function hasOwn(obj, key) {
   return !!obj && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
 }
 
+function blockTime(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" ? parseInt(value, 10) || 0 : 0;
+}
+
+function blockOther(value) {
+  if (typeof value !== "string") return null;
+  const space = value.indexOf(" ");
+  return space > 0 && space < value.length - 1 ? value.slice(space + 1) : null;
+}
+
 function syncSettingsOf(raw) {
   const s = raw[SETTINGS_KEY];
   return s && typeof s === "object" ? s : DEFAULT_SETTINGS;
@@ -462,7 +473,7 @@ function foldLegacy(key, own, legacy) {
   Object.keys(from).forEach((k) => {
     const add =
       key === BLOCKED_KEY
-        ? !hasOwn(out, k) || from[k] > out[k]
+        ? !hasOwn(out, k) || blockTime(from[k]) > blockTime(out[k])
         : !hasOwn(out, k);
     if (add) {
       out[k] = from[k];
@@ -632,8 +643,15 @@ function withLock(name, job, lost) {
 
 const SYNC_FRESH_MS = 100;
 const SYNC_FRESH_TRIES = 4;
+const BACKGROUND_WRITE = "background";
+
+function sameAsRead(key, value, read) {
+  if (key !== SETTINGS_KEY) return canonJSON(value) === canonJSON(read);
+  return !!read && canonJSON(withoutFrom(value)) === canonJSON(withoutFrom(read));
+}
 
 function writeSync(key, fn, done, quiet) {
+  const background = quiet === BACKGROUND_WRITE;
   const orphanedWrite = () => {
     if (!quiet) showUpdatedNotice();
     if (done) done(false);
@@ -656,8 +674,14 @@ function writeSync(key, fn, done, quiet) {
           rest = restItems(res, key, fn, extras);
         } catch (e) {
           release();
-          console.warn("[yt-rework] " + key + " write not attempted:", e && e.message);
+          if (!background) console.warn("[yt-rework] " + key + " write not attempted:", e && e.message);
           if (done) done(false);
+          return;
+        }
+        if (background && Object.keys(rest.items).every((k) => sameAsRead(k, rest.items[k], res[k]))) {
+          release();
+          if (!rest.stuck) dropExtras(extras);
+          if (done) done(true);
           return;
         }
         chrome.storage.sync.set(rest.items, () => {
@@ -665,7 +689,7 @@ function writeSync(key, fn, done, quiet) {
           release();
           if (!err && !rest.stuck) dropExtras(extras);
           if (err) {
-            console.warn("[yt-rework] " + key + " write failed:", err.message);
+            if (!background) console.warn("[yt-rework] " + key + " write failed:", err.message);
             if (!quiet) showSyncNotice(syncFailureText(key, err));
           }
           if (done) done(!err);
@@ -4154,21 +4178,23 @@ function decorateHome() {
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
+  const teach = [];
   rows.forEach((row) => {
     let ck = row.getAttribute("data-ytr-chan");
     if (!ck) {
       ck = subsRowChannelKey(row);
       if (ck) {
         row.setAttribute("data-ytr-chan", ck);
-        if (blockedCache[ck] || row.querySelector(BLOCKED_LOCKUP)) restampLockupsBlocked(row);
+        if (forms.names.has(ck) || row.querySelector(BLOCKED_LOCKUP)) restampLockupsBlocked(row);
         homeRowWatcher.watch(row);
         changed = true;
       } else if (!homeRowHasNoChannel(row)) {
         pending = true;
       }
     }
-    let shouldBlock = !!(ck && blockedCache[ck]);
-    if (!shouldBlock && forms.ask && !linkCoversBlocked(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
+    let shouldBlock = !!ck && forms.names.has(ck);
+    if (shouldBlock) askForPair(row, ck, forms, asks, teach);
+    else if (linkLeavesDoubt(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
     if (shouldBlock !== null && shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
       row.toggleAttribute("data-ytr-blocked", shouldBlock);
       changed = true;
@@ -4185,7 +4211,7 @@ function decorateHome() {
       if (listView) applyReadState(row, row.getAttribute("data-ytr-vid"));
     }
   });
-  if (stampWaitingRows(asks, waiting)) changed = true;
+  if (stampWaitingRows(asks, waiting, teach)) changed = true;
 
   return !changed && !pending;
 }
@@ -4260,13 +4286,40 @@ function mutateBlocked(fn, done) {
   writeSync(BLOCKED_KEY, fn, done);
 }
 
-function blockCreator(key) {
-  if (!key || blockedCache[key]) return;
-  blockedCache = Object.assign({}, blockedCache, { [key]: Date.now() });
+function placeBlock(b, key, other, at) {
+  if (!other) {
+    if (!b[key]) b[key] = at;
+  } else if (b[key]) joinBlockedNames(b, key, other);
+  else if (b[other]) b[other] = blockTime(b[other]) + " " + key;
+  else b[key] = at + " " + other;
+}
+
+function fitBlock(b, key, other, at) {
+  const was = Object.assign({}, b);
+  const attempt = (name) => {
+    for (const k of Object.keys(b)) delete b[k];
+    Object.assign(b, was);
+    placeBlock(b, key, name, at);
+    const older = Object.keys(b)
+      .filter((k) => k !== key && k !== other && blockOther(b[k]))
+      .sort((x, y) => blockTime(b[x]) - blockTime(b[y]));
+    for (const k of older) {
+      if (syncBytes(BLOCKED_KEY, b) <= ITEM_CAP) return true;
+      b[k] = blockTime(b[k]);
+    }
+    return syncBytes(BLOCKED_KEY, b) <= ITEM_CAP;
+  };
+  if (!attempt(other) && other && !was[other]) attempt(null);
+}
+
+function blockCreator(key, other) {
+  if (!key || blockedName(key)) return;
+  const at = Date.now();
+  const next = Object.assign({}, blockedCache);
+  placeBlock(next, key, other, at);
+  blockedCache = next;
   mutateBlocked(
-    (b) => {
-      if (!b[key]) b[key] = Date.now();
-    },
+    (b) => fitBlock(b, key, other, at),
     (ok) => {
       if (ok) return;
       blockedCache = syncValue(syncRaw, BLOCKED_KEY);
@@ -4297,20 +4350,135 @@ const ANSWER_HANDLE = /^\/@[\p{L}\p{N}\p{M}._%-]{1,100}$/u;
 const channelAnswers = new WeakMap();
 let blockedFormsOf = null;
 let blockedForms = null;
+const LEARN_HEADROOM = 512;
+const ID_ATTACH_BYTES = 22;
 
 function blockedNameForms() {
   if (blockedFormsOf !== blockedCache) {
-    const keys = Object.keys(blockedCache);
-    const handle = keys.some((k) => k[0] === "@");
-    const id = keys.some((k) => k.startsWith("UC"));
+    const names = new Set();
+    const paired = new Set();
+    const single = [];
+    const channelName = (name) => name[0] === "@" || name.startsWith("UC");
+    let ask = false;
+    for (const key of Object.keys(blockedCache)) {
+      if (!blockedCache[key]) continue;
+      const other = blockOther(blockedCache[key]);
+      names.add(key);
+      if (channelName(key) || (other && channelName(other))) ask = true;
+      if (other) {
+        names.add(other);
+        paired.add(key);
+        paired.add(other);
+      } else single.push(key);
+    }
+    const lacking = (prefix) => single.some((key) => key.startsWith(prefix) && !paired.has(key));
+    const room = syncBytes(BLOCKED_KEY, blockedCache) + ID_ATTACH_BYTES <= ITEM_CAP - LEARN_HEADROOM;
+    const lone = new Set(room ? single.filter((key) => channelName(key) && !paired.has(key)) : []);
     blockedFormsOf = blockedCache;
-    blockedForms = { any: keys.length > 0, handle, id, ask: handle || id };
+    blockedForms = { any: names.size > 0, names, ask, lone, idOnly: lacking("UC"), handleOnly: lacking("@") };
   }
   return blockedForms;
 }
 
-function linkCoversBlocked(key, forms) {
-  return !!key && (!forms.handle || key[0] === "@") && (!forms.id || key.startsWith("UC"));
+function blockedName(name) {
+  return !!name && blockedNameForms().names.has(name);
+}
+
+function linkLeavesDoubt(key, forms) {
+  if (!key) return forms.ask;
+  if (key[0] === "@") return forms.idOnly;
+  return key.startsWith("UC") ? forms.handleOnly : forms.ask;
+}
+
+function blockedPairWork(b, handle, id) {
+  const onHandle = b[handle];
+  const onId = b[id];
+  const handleOther = blockOther(onHandle);
+  const idOther = blockOther(onId);
+  if ((handleOther && handleOther !== id) || (idOther && idOther !== handle)) return false;
+  if (onHandle && onId) return true;
+  if (onHandle ? handleOther : !onId || idOther) return false;
+  const joining = onHandle ? id : handle;
+  const owner = onHandle ? handle : id;
+  return !Object.keys(b).some((k) => k !== owner && blockOther(b[k]) === joining);
+}
+
+function joinBlockedNames(b, handle, id) {
+  if (!blockedPairWork(b, handle, id)) return false;
+  const onHandle = b[handle];
+  const onId = b[id];
+  if (onHandle && onId) {
+    b[handle] = Math.max(blockTime(onHandle), blockTime(onId)) + " " + id;
+    delete b[id];
+  } else if (onHandle) b[handle] = blockTime(onHandle) + " " + id;
+  else b[id] = blockTime(onId) + " " + handle;
+  return true;
+}
+
+const LEARN_SETTLE_MS = 1000;
+const LEARN_GAP_MS = 10000;
+const learnedPairs = new Map();
+const refusedPairs = new Set();
+const settledNames = new Set();
+const pairAsks = new Map();
+const pairAskedRows = new WeakMap();
+const PAIR_ASK_MAX = 3;
+let learnTimer = 0;
+let learnBusy = false;
+let learnWroteAt = 0;
+
+function learnBlockedPair(handle, id) {
+  const pair = handle + " " + id;
+  if (!reworkEnabled || learnedPairs.has(pair) || refusedPairs.has(pair)) return;
+  if (!blockedPairWork(blockedCache, handle, id)) {
+    if (blockOther(blockedCache[handle]) === id || blockOther(blockedCache[id]) === handle) return;
+    refusedPairs.add(pair);
+    settledNames.add(handle);
+    settledNames.add(id);
+    return;
+  }
+  learnedPairs.set(pair, [handle, id]);
+  settledNames.add(handle);
+  settledNames.add(id);
+  scheduleLearnedWrite();
+}
+
+function scheduleLearnedWrite() {
+  if (learnTimer || learnBusy || !learnedPairs.size) return;
+  const wait = Math.max(LEARN_SETTLE_MS, learnWroteAt + LEARN_GAP_MS - Date.now());
+  learnTimer = setTimeout(writeLearnedPairs, wait);
+}
+
+function writeLearnedPairs() {
+  learnTimer = 0;
+  const pairs = [...learnedPairs.values()].filter(([h, i]) => blockedPairWork(blockedCache, h, i));
+  learnedPairs.clear();
+  if (!reworkEnabled || !pairs.length) return;
+  learnBusy = true;
+  learnWroteAt = Date.now();
+  let skipped = [];
+  writeSync(
+    BLOCKED_KEY,
+    (b) => {
+      skipped = [];
+      const merges = pairs.filter(([h, i]) => b[h] && b[i]);
+      for (const [h, i] of merges.concat(pairs.filter((p) => merges.indexOf(p) < 0))) {
+        const was = [b[h], b[i]];
+        if (!joinBlockedNames(b, h, i) || (was[0] && was[1]) || syncBytes(BLOCKED_KEY, b) <= ITEM_CAP - LEARN_HEADROOM) continue;
+        [h, i].forEach((name, n) => {
+          if (was[n] === undefined) delete b[name];
+          else b[name] = was[n];
+        });
+        skipped.push(h + " " + i);
+      }
+    },
+    (ok) => {
+      learnBusy = false;
+      (ok ? skipped : pairs.map(([h, i]) => h + " " + i)).forEach((pair) => refusedPairs.add(pair));
+      scheduleLearnedWrite();
+    },
+    BACKGROUND_WRITE
+  );
 }
 
 function blockRowLockup(row) {
@@ -4364,16 +4532,41 @@ function dataBlocked(row, asks, waiting) {
   const vid = lockup && subsRowVideoId(lockup);
   if (!vid) return false;
   const answer = channelAnswers.get(lockup);
-  if (answer && answer.vid === vid) return answer.names.some((name) => !!blockedCache[name]);
+  if (answer && answer.vid === vid) return answerNamesBlocked(answer);
   if (!blockAskAllowed(lockup)) return false;
   if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
   waiting.push(row);
   return null;
 }
 
-function stampWaitingRows(asks, waiting) {
+function askForPair(row, key, forms, asks, teach) {
+  if (!forms.lone.has(key) || settledNames.has(key) || (pairAsks.get(key) || 0) >= PAIR_ASK_MAX) return;
+  if (teach.some((t) => t[1] === key)) return;
+  const lockup = blockRowLockup(row);
+  const vid = lockup && subsRowVideoId(lockup);
+  if (!vid) return;
+  const answer = channelAnswers.get(lockup);
+  if (answer && answer.vid === vid) return teachPair(answer, key);
+  if (pairAskedRows.get(lockup) === vid || !blockAskAllowed(lockup)) return;
+  if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
+  teach.push([lockup, key, vid]);
+}
+
+function teachPair(answer, key) {
+  if (answer.handle && answer.id && answer.names.indexOf(key) >= 0) learnBlockedPair(answer.handle, answer.id);
+}
+
+function stampWaitingRows(asks, waiting, teach) {
   if (!asks.length) return false;
+  for (const [lockup, key, vid] of teach) {
+    pairAsks.set(key, (pairAsks.get(key) || 0) + 1);
+    pairAskedRows.set(lockup, vid);
+  }
   askChannelNames(asks);
+  for (const [lockup, key] of teach) {
+    const answer = channelAnswers.get(lockup);
+    if (answer) teachPair(answer, key);
+  }
   let changed = false;
   for (const row of waiting) {
     const blocked = answerBlocks(row);
@@ -4394,15 +4587,22 @@ function askMenuRowChannel(row) {
   if (!answer || answer.vid !== vid) askChannelNames([[lockup, vid]]);
 }
 
+function answerNamesBlocked(answer) {
+  const names = blockedNameForms().names;
+  if (!answer.names.some((name) => names.has(name))) return false;
+  if (answer.handle && answer.id) learnBlockedPair(answer.handle, answer.id);
+  return true;
+}
+
 function answerBlocks(row) {
   const answer = currentAnswer(row);
-  return !!answer && answer.names.some((name) => !!blockedCache[name]);
+  return !!answer && answerNamesBlocked(answer);
 }
 
 function rowBlockedBy(row, key) {
-  if (key && blockedCache[key]) return true;
   const forms = blockedNameForms();
-  if (!forms.ask || linkCoversBlocked(key, forms)) return false;
+  if (key && forms.names.has(key)) return true;
+  if (!linkLeavesDoubt(key, forms)) return false;
   return answerBlocks(row);
 }
 
@@ -4413,14 +4613,20 @@ function menuChannelKey(row, key) {
   return key === answer.id && answer.handle ? answer.handle : key;
 }
 
-function stampBlockedRow(row, forms, asks, waiting) {
+function menuOtherName(row, key) {
+  const answer = currentAnswer(row);
+  return answer && answer.id && answer.handle === key ? answer.id : null;
+}
+
+function stampBlockedRow(row, forms, asks, waiting, teach) {
   if (!reworkEnabled || !forms.any) {
     row.removeAttribute("data-ytr-blocked");
     return;
   }
   const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
-  let blocked = !!(ck && blockedCache[ck]);
-  if (!blocked && forms.ask && !linkCoversBlocked(ck, forms)) blocked = dataBlocked(row, asks, waiting);
+  let blocked = !!ck && forms.names.has(ck);
+  if (blocked) askForPair(row, ck, forms, asks, teach);
+  else if (linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
   if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
@@ -4431,14 +4637,15 @@ function blockRowExcluded(row) {
   );
 }
 
-function restampBlocked() {
+function restampBlocked(quiet) {
   if (onSearchRoute()) return;
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
-  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting));
+  const teach = [];
+  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting, teach));
   const plain = location.pathname === "/" || location.pathname === "/watch";
   document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
     if (blockRowExcluded(row)) {
@@ -4446,9 +4653,35 @@ function restampBlocked() {
       return;
     }
     if (homeLeft && hb.contains(row)) return;
-    stampBlockedRow(row, forms, asks, waiting);
+    stampBlockedRow(row, forms, asks, waiting, teach);
   });
-  stampWaitingRows(asks, waiting);
+  if (!quiet) stampWaitingRows(asks, waiting, teach);
+}
+
+function blockedOnlyJoined(prev) {
+  const before = new Set();
+  for (const key of Object.keys(prev)) {
+    if (!prev[key]) continue;
+    before.add(key);
+    const other = blockOther(prev[key]);
+    if (other) before.add(other);
+  }
+  const after = blockedNameForms().names;
+  for (const name of before) if (!after.has(name)) return false;
+  return Object.keys(blockedCache).every((key) => !blockedCache[key] || before.has(key));
+}
+
+function restampJoinedNames() {
+  if (!blockedSweepTimer) return restampBlocked(true);
+  const pending =
+    pageChangedSinceRestamp ||
+    restampInputObserver.takeRecords().length > 0 ||
+    restampedPath !== location.pathname ||
+    restampedEnabled !== reworkEnabled;
+  restampInputObserver.disconnect();
+  restampBlocked(true);
+  watchRestampInputs();
+  pageChangedSinceRestamp = pending;
 }
 
 const RESTAMP_INPUT_ATTRIBUTES = [
@@ -4532,12 +4765,13 @@ function stampLateBlockedRows(records) {
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
+  const teach = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
     if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else stampBlockedRow(row, forms, asks, waiting);
+    else stampBlockedRow(row, forms, asks, waiting, teach);
   }
-  stampWaitingRows(asks, waiting);
+  stampWaitingRows(asks, waiting, teach);
 }
 
 function stopBlockedSweep() {
@@ -4784,7 +5018,7 @@ function onNativeBlockActivate(e) {
     removeNativeBlockItem();
     return;
   }
-  blockCreator(ck);
+  blockCreator(ck, menuOtherName(lastMenuRow, ck));
   closeNativeMenu();
   removeNativeBlockItem();
 }
@@ -4867,7 +5101,7 @@ function injectNativeBlockItem() {
     blockDebug("no channel link or channel answer for <" + row.tagName.toLowerCase() + ">");
     return dropOurs();
   }
-  if (blockedCache[ck] || rowBlockedBy(row, linked)) {
+  if (blockedName(ck) || rowBlockedBy(row, linked)) {
     blockDebug(ck + " is already blocked — nothing to offer");
     return dropOurs();
   }
@@ -7617,7 +7851,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
         reapplyBlockedSweep();
     }
     if (blockedChanged) {
-      reapplyBlockedSweep();
+      if (blockedOnlyJoined(syncValue(prevRaw, BLOCKED_KEY))) restampJoinedNames();
+      else reapplyBlockedSweep();
     }
     if (topicsChanged) {
       pruneOrphanProgress();

@@ -31,8 +31,11 @@ install steps, see the [README](../README.md).
   two-line text list (channel name above, title below). Videos you've opened
   dim like read mail, you can star creators, filter to your VIPs, and save a
   video to a learning topic — all without leaving the page, including on rows
-  that load as you scroll. A collab video shared by several channels has no
-  one creator to star, so it shows no star (its **···** menu still works).
+  that load as you scroll. Read rows are dimmed on purpose, below the usual
+  contrast minimum, and come to full strength on keyboard focus, under the
+  pointer and while the row's menu is open. A collab video shared by several
+  channels has no one creator to star, so it shows no star (its **···** menu
+  still works).
   **★ VIP** shows only creators you've rated 4 or 5 stars. If you haven't
   rated any yet, the page says so instead of going blank. The filter isn't
   remembered: reloading the page, or turning LearnTube off, switches it off
@@ -102,12 +105,25 @@ install steps, see the [README](../README.md).
   pages. Most sidebar rows show the channel's name with no link, so for those
   LearnTube asks YouTube's own data for the row, inside the page, which channel
   it is (see PRIVACY.md). A channel goes by two names, its @handle and its id
-  (`UC…`), and LearnTube matches a row by either one it can learn. One gap
-  remains: hashtag pages name a channel only by its id, so a channel you
-  blocked anywhere else can still show there until you block it once from a
-  hashtag row too. Blocks sync across your devices;
-  unblock from the popup's Blocked list. Blocking is context-aware, so it
-  never hides rows inside a playlist or course, on the watch-page queue, on
+  (`UC…`). LearnTube saves both when the row gives them, so one block works on
+  every page, hashtag pages included, and a row is matched by either name. A
+  block saved under one name, as all blocks were before, gains the other name
+  the first time LearnTube reads a row of that channel that gives both. A row
+  that links the blocked name is asked about for this too, at most three times
+  in a tab for each such block, and stays hidden whatever the answer; two
+  blocks of the same channel become one then. Until that happens, such a block
+  still works by the name it has, and a hashtag page, which names a channel
+  only by its id and whose rows never give the other name, can still show a
+  channel saved only by its @handle. One gap is left on purpose:
+  a channel blocked only from a hashtag row is saved by its id alone, so it can
+  still show on sidebar playlist and course rows, which link by @handle and
+  carry no channel data, until its @handle has been seen once on a row that
+  gives both. If a channel changes its @handle, rows that link the new @handle
+  show again until you block it once more; blocking it again saves the new
+  @handle with its id. Blocks sync across your devices; unblock from the
+  popup's Blocked list, which lists each channel once, though a channel blocked
+  under each of its names is listed twice until those two blocks become one.
+  Blocking is context-aware, so it never hides rows inside a playlist or course, on the watch-page queue, on
   your own Subscriptions feed, or on a channel's own page — those are always
   left alone, and the search results page is left alone too (see below).
 - **Fewer distractions everywhere.** Watch-page "up next" suggestions, comments,

@@ -95,7 +95,8 @@ Full policy: [PRIVACY.md](PRIVACY.md).
   can be reached, and hands LearnTube's links to it. When LearnTube asks, it
   also reads which channel a video row belongs to (its id and @handle) from
   YouTube's own data for that row, because most watch-page sidebar rows have no
-  channel link. It stores and sends nothing. (On **‹ Back to <topic>** it
+  channel link, and to learn the other name of a channel blocked under one name
+  only. It stores and sends nothing. (On **‹ Back to <topic>** it
   briefly sets one YouTube in-page flag,
   `web_watch_disable_playlist_auto_miniplayer`; see PRIVACY.md.)
 - `subscriptions-list.css` does the visual work, with page-scoped and
