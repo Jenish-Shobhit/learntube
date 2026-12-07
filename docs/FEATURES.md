@@ -118,9 +118,12 @@ install steps, see the [README](../README.md).
   a channel blocked only from a hashtag row is saved by its id alone, so it can
   still show on sidebar playlist and course rows, which link by @handle and
   carry no channel data, until its @handle has been seen once on a row that
-  gives both. Blocks sync across your devices; unblock from the popup's Blocked
-  list, which lists each channel once. Blocking is context-aware, so it
-  never hides rows inside a playlist or course, on the watch-page queue, on
+  gives both. If a channel changes its @handle, rows that link the new @handle
+  show again until you block it once more; blocking it again saves the new
+  @handle with its id. Blocks sync across your devices; unblock from the
+  popup's Blocked list, which lists each channel once, though a channel blocked
+  under each of its names is listed twice until those two blocks become one.
+  Blocking is context-aware, so it never hides rows inside a playlist or course, on the watch-page queue, on
   your own Subscriptions feed, or on a channel's own page — those are always
   left alone, and the search results page is left alone too (see below).
 - **Fewer distractions everywhere.** Watch-page "up next" suggestions, comments,

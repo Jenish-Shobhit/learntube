@@ -107,8 +107,10 @@ LearnTube reads them, removes them at once, and compares them with your
 blocked list on your device. The script never runs on its own and watches
 nothing; it stores nothing and sends nothing. LearnTube keeps the answer only
 in memory, for as long as the page keeps that row. If you block the channel
-from that row, it saves both the @handle and the id in your blocked list (or
-just the one it could learn). If the answer names a channel you have already
+from that row, it saves both the @handle and the id in your blocked list. If
+it does not know both, or the row links an older /c/ or /user/ address, it
+saves just the name the row links (or, for a row with no link, the one it
+learned). If the answer names a channel you have already
 blocked under one of its names, LearnTube adds the other name to that block,
 so it is matched on every page.
 
