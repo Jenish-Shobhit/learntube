@@ -94,8 +94,10 @@ The same script answers one more question, for blocking, and only when
 LearnTube asks it: which channel a video row belongs to. Most rows in the
 watch-page sidebar show the channel's name as plain text with no link, so the
 row itself does not say. LearnTube asks only when you have blocked at least
-one channel (and then only about rows whose own links don't already tell), or
-when you open a video's **⋮** menu. For each row it asks about, the script
+one channel (and then only about rows whose own links don't already tell,
+plus, for each channel you blocked under one name only, up to three rows in a
+tab that link it, to learn its other name), or when you open a video's **⋮**
+menu. For each row it asks about, the script
 reads YouTube's own data for that row inside the page: the video's id, to make
 sure the row still shows the video LearnTube asked about, and the channel's id
 (`UC…`) and @handle from the row's channel picture (if YouTube has moved

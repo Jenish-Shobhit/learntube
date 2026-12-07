@@ -108,10 +108,13 @@ install steps, see the [README](../README.md).
   (`UC…`). LearnTube saves both when the row gives them, so one block works on
   every page, hashtag pages included, and a row is matched by either name. A
   block saved under one name, as all blocks were before, gains the other name
-  the first time LearnTube reads a row that gives both; two blocks of the same
-  channel become one then. Until that happens, such a block still works by the
-  name it has, and a hashtag page, which names a channel only by its id, can
-  still show a channel saved only by its @handle. One gap is left on purpose:
+  the first time LearnTube reads a row of that channel that gives both. A row
+  that links the blocked name is asked about for this too, at most three times
+  in a tab for each such block, and stays hidden whatever the answer; two
+  blocks of the same channel become one then. Until that happens, such a block
+  still works by the name it has, and a hashtag page, which names a channel
+  only by its id and whose rows never give the other name, can still show a
+  channel saved only by its @handle. One gap is left on purpose:
   a channel blocked only from a hashtag row is saved by its id alone, so it can
   still show on sidebar playlist and course rows, which link by @handle and
   carry no channel data, until its @handle has been seen once on a row that
