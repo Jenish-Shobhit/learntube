@@ -45,7 +45,7 @@ const TITLE_FORMS = [
 
 export const CHANNELS = Array.from({ length: 80 }, (_, i) => {
   const name = `${WORDS_A[i % WORDS_A.length]} ${WORDS_B[(i * 7) % WORDS_B.length]}${i >= 12 ? " " + i : ""}`;
-  return { name, handle: "@" + name.toLowerCase().replace(/[^a-z0-9]+/g, "") };
+  return { name, handle: "@" + name.toLowerCase().replace(/[^a-z0-9]+/g, ""), id: "UCbenchchannel" + String(i).padStart(10, "0") };
 });
 const SUBSCRIBED = 60;
 const BLOCKED_CHANNELS = [61, 64, 67, 70, 73];
@@ -82,7 +82,7 @@ function lockup(v, { href, horizontal = false, progress = 0, channelLink = true,
     ? `<a class="yt-core-attributed-string__link yt-core-attributed-string__link--call-to-action-color yt-core-attributed-string--link-inherit-color" tabindex="0" href="/${esc(v.channel.handle)}" force-new-state="true">${esc(v.channel.name)}</a>`
     : `${esc(v.channel.name)} and 2 more`;
   return (
-    `<yt-lockup-view-model class="ytd-rich-item-renderer lockup"><div class="yt-lockup-view-model yt-lockup-view-model--${horizontal ? "horizontal" : "vertical"} content-id-${v.id}">` +
+    `<yt-lockup-view-model class="ytd-rich-item-renderer lockup" data-vid="${v.id}" data-chid="${v.channel.id}" data-base="/${esc(v.channel.handle)}"><div class="yt-lockup-view-model yt-lockup-view-model--${horizontal ? "horizontal" : "vertical"} content-id-${v.id}">` +
     `<a href="${esc(href)}" class="yt-lockup-view-model__content-image" aria-hidden="true" tabindex="-1"><yt-thumbnail-view-model class="ytThumbnailViewModelAspectRatio16By9 ytThumbnailViewModelLarge"><div class="ytThumbnailViewModelImage"><img class="ytCoreImageHost ytCoreImageFillParentHeight ytCoreImageFillParentWidth ytCoreImageContentModeScaleAspectFill ytCoreImageLoaded" alt=""></div>` +
     `<yt-thumbnail-overlay-badge-view-model class="ytThumbnailOverlayBadgeViewModelHost ytThumbnailOverlayBadgeViewModelBottomEnd"><yt-thumbnail-badge-view-model class="ytThumbnailBadgeViewModelHost"><badge-shape class="ytBadgeShapeHost ytBadgeShapeThumbnailDefault ytBadgeShapeThumbnailBadge" role="img" aria-label="${v.duration}"><div class="ytBadgeShapeText">${v.duration}</div></badge-shape></yt-thumbnail-badge-view-model></yt-thumbnail-overlay-badge-view-model>${bar}</yt-thumbnail-view-model></a>` +
     `<div class="yt-lockup-view-model__metadata"><yt-lockup-metadata-view-model class="yt-lockup-metadata-view-model yt-lockup-metadata-view-model--${horizontal ? "standard" : "vertical"}">` +
@@ -150,12 +150,18 @@ function shell({ title, page, guide = true }) {
     `<div id="end" class="style-scope ytd-masthead"><div id="buttons" class="style-scope ytd-masthead"><ytd-button-renderer class="style-scope ytd-masthead"><yt-button-shape><button class="yt-spec-button-shape-next yt-spec-button-shape-next--tonal" aria-label="Create"><div class="yt-spec-button-shape-next__icon">${icon(CREATE_PATH)}</div><div class="yt-spec-button-shape-next__button-text-content">Create</div></button></yt-button-shape></ytd-button-renderer><ytd-notification-topbar-button-renderer class="style-scope ytd-masthead"><yt-icon-button id="button"><button aria-label="Notifications">${icon(KEBAB_PATH)}</button></yt-icon-button></ytd-notification-topbar-button-renderer><ytd-topbar-menu-button-renderer class="style-scope ytd-masthead"><button id="avatar-btn" aria-label="Account menu"><img alt="" width="32"></button></ytd-topbar-menu-button-renderer></div></div>` +
     `</div></ytd-masthead></div>`;
   return (
-    `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PAGE_CSS}</style></head><body>` +
+    `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PAGE_CSS}</style>${ROW_DATA}</head><body>` +
     `<ytd-app${guide ? " guide-persistent-and-visible" : ""}><div id="content" class="style-scope ytd-app">${masthead}<div id="frosted-glass" class="with-chipbar style-scope ytd-app"></div>${guideHtml}${mini}` +
     `<ytd-page-manager id="page-manager" class="style-scope ytd-app">${page}</ytd-page-manager></div>` +
     `<ytd-popup-container class="style-scope ytd-app"></ytd-popup-container></ytd-app>${NAVIGATE_FINISH}</body></html>`
   );
 }
+
+const ROW_DATA =
+  "<script>Object.defineProperty(HTMLElement.prototype, 'rawProps', { configurable: true, get() { const d = this.dataset;" +
+  " if (!d.chid) return undefined; const browseEndpoint = { browseId: d.chid, canonicalBaseUrl: d.base };" +
+  " return { data: () => ({ contentId: d.vid, metadata: { lockupMetadataViewModel: { image: { decoratedAvatarViewModel:" +
+  " { rendererContext: { commandContext: { onTap: { innertubeCommand: { browseEndpoint } } } } } } } } }) }; } });</script>";
 
 const NAVIGATE_FINISH =
   '<script>document.querySelector("ytd-app").dispatchEvent(new CustomEvent("yt-navigate-finish", { bubbles: true, composed: true }));</script>';
