@@ -339,6 +339,7 @@ async function run() {
   } finally {
     await tab.unroute(`${ORIGIN}/feed/subscriptions`);
     await tab.unroute(`${ORIGIN}/`);
+    await tab.goto("about:blank").catch(() => {});
     await store.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("saved")])).catch(() => {});
     await store.close();
   }
@@ -354,14 +355,33 @@ async function run() {
     const readBlocked = () => keeper.evaluate(async () => (await chrome.storage.sync.get("blocked")).blocked || {});
     const blockedWrites = () => keeper.evaluate(() => globalThis.blockedWrites);
     const setBlocked = async (blocked) => {
-      await keeper.evaluate(async (b) => {
-        const { settings } = await chrome.storage.sync.get("settings");
-        const plain = Object.assign({}, settings);
-        ["blockedCreators", "stars", "topics", "mirrorTag", "mirrorFrom"].forEach((k) => delete plain[k]);
-        await chrome.storage.sync.remove(["blocked", "stars", "topics"]);
-        await chrome.storage.sync.set(b ? { settings: plain, blocked: b } : { settings: plain });
-      }, blocked);
-      await keeper.waitForTimeout(200);
+      await tab.goto("about:blank");
+      let held = false;
+      for (let i = 0; i < 10 && !held; i++) {
+        await keeper.evaluate(async (b) => {
+          const { settings } = await chrome.storage.sync.get("settings");
+          const plain = Object.assign({}, settings);
+          ["blockedCreators", "stars", "topics", "mirrorTag", "mirrorFrom"].forEach((k) => delete plain[k]);
+          await chrome.storage.sync.remove(["blocked", "stars", "topics"]);
+          await chrome.storage.sync.set(b ? { settings: plain, blocked: b } : { settings: plain });
+        }, blocked);
+        await keeper.waitForTimeout(200);
+        held = await keeper.evaluate(async (b) => {
+          const now = await chrome.storage.sync.get(["settings", "blocked", "stars", "topics"]);
+          const settings = now.settings || {};
+          const want = b || {};
+          const have = now.blocked || {};
+          return (
+            ["blockedCreators", "stars", "topics", "mirrorTag", "mirrorFrom"].every((k) => !(k in settings)) &&
+            now.stars === undefined &&
+            now.topics === undefined &&
+            (b ? now.blocked !== undefined : now.blocked === undefined) &&
+            Object.keys(have).length === Object.keys(want).length &&
+            Object.keys(want).every((k) => have[k] === want[k])
+          );
+        }, blocked);
+      }
+      if (!held) problem("block checks: another write kept replacing the blocked list the test had just set");
       await keeper.evaluate(() => {
         globalThis.blockedWrites = 0;
         if (globalThis.countingWrites) return;
