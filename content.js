@@ -4177,6 +4177,7 @@ function decorateHome() {
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
+  const teach = [];
   rows.forEach((row) => {
     let ck = row.getAttribute("data-ytr-chan");
     if (!ck) {
@@ -4191,7 +4192,8 @@ function decorateHome() {
       }
     }
     let shouldBlock = !!ck && forms.names.has(ck);
-    if (!shouldBlock && linkLeavesDoubt(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
+    if (shouldBlock) askForPair(row, ck, forms, asks, teach);
+    else if (linkLeavesDoubt(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
     if (shouldBlock !== null && shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
       row.toggleAttribute("data-ytr-blocked", shouldBlock);
       changed = true;
@@ -4208,7 +4210,7 @@ function decorateHome() {
       if (listView) applyReadState(row, row.getAttribute("data-ytr-vid"));
     }
   });
-  if (stampWaitingRows(asks, waiting)) changed = true;
+  if (stampWaitingRows(asks, waiting, teach)) changed = true;
 
   return !changed && !pending;
 }
@@ -4348,8 +4350,9 @@ function blockedNameForms() {
       } else single.push(key);
     }
     const lacking = (prefix) => single.some((key) => key.startsWith(prefix) && !paired.has(key));
+    const lone = new Set(single.filter((key) => channelName(key) && !paired.has(key)));
     blockedFormsOf = blockedCache;
-    blockedForms = { any: names.size > 0, names, ask, idOnly: lacking("UC"), handleOnly: lacking("@") };
+    blockedForms = { any: names.size > 0, names, ask, lone, idOnly: lacking("UC"), handleOnly: lacking("@") };
   }
   return blockedForms;
 }
@@ -4390,6 +4393,9 @@ const LEARN_SETTLE_MS = 1000;
 const LEARN_GAP_MS = 10000;
 const learnedPairs = new Map();
 const refusedPairs = new Set();
+const settledNames = new Set();
+const pairAsks = new Map();
+const PAIR_ASK_MAX = 3;
 let learnTimer = 0;
 let learnBusy = false;
 let learnWroteAt = 0;
@@ -4399,6 +4405,8 @@ function learnBlockedPair(handle, id) {
   if (!reworkEnabled || learnedPairs.has(pair) || refusedPairs.has(pair)) return;
   if (!blockedPairWork(blockedCache, handle, id)) return;
   learnedPairs.set(pair, [handle, id]);
+  settledNames.add(handle);
+  settledNames.add(id);
   scheduleLearnedWrite();
 }
 
@@ -4498,9 +4506,31 @@ function dataBlocked(row, asks, waiting) {
   return null;
 }
 
-function stampWaitingRows(asks, waiting) {
+function askForPair(row, key, forms, asks, teach) {
+  if (!forms.lone.has(key) || settledNames.has(key) || (pairAsks.get(key) || 0) >= PAIR_ASK_MAX) return;
+  if (teach.some((t) => t[1] === key)) return;
+  const lockup = blockRowLockup(row);
+  const vid = lockup && subsRowVideoId(lockup);
+  if (!vid) return;
+  const answer = channelAnswers.get(lockup);
+  if (answer && answer.vid === vid) return teachPair(answer, key);
+  if (!blockAskAllowed(lockup)) return;
+  if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
+  teach.push([lockup, key]);
+}
+
+function teachPair(answer, key) {
+  if (answer.handle && answer.id && answer.names.indexOf(key) >= 0) learnBlockedPair(answer.handle, answer.id);
+}
+
+function stampWaitingRows(asks, waiting, teach) {
   if (!asks.length) return false;
+  for (const [, key] of teach) pairAsks.set(key, (pairAsks.get(key) || 0) + 1);
   askChannelNames(asks);
+  for (const [lockup, key] of teach) {
+    const answer = channelAnswers.get(lockup);
+    if (answer) teachPair(answer, key);
+  }
   let changed = false;
   for (const row of waiting) {
     const blocked = answerBlocks(row);
@@ -4552,14 +4582,15 @@ function menuOtherName(row, key) {
   return answer && answer.id && answer.handle === key ? answer.id : null;
 }
 
-function stampBlockedRow(row, forms, asks, waiting) {
+function stampBlockedRow(row, forms, asks, waiting, teach) {
   if (!reworkEnabled || !forms.any) {
     row.removeAttribute("data-ytr-blocked");
     return;
   }
   const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
   let blocked = !!ck && forms.names.has(ck);
-  if (!blocked && linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
+  if (blocked) askForPair(row, ck, forms, asks, teach);
+  else if (linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
   if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
@@ -4577,7 +4608,8 @@ function restampBlocked(quiet) {
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
-  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting));
+  const teach = [];
+  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting, teach));
   const plain = location.pathname === "/" || location.pathname === "/watch";
   document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
     if (blockRowExcluded(row)) {
@@ -4585,9 +4617,9 @@ function restampBlocked(quiet) {
       return;
     }
     if (homeLeft && hb.contains(row)) return;
-    stampBlockedRow(row, forms, asks, waiting);
+    stampBlockedRow(row, forms, asks, waiting, teach);
   });
-  if (!quiet) stampWaitingRows(asks, waiting);
+  if (!quiet) stampWaitingRows(asks, waiting, teach);
 }
 
 function blockedOnlyJoined(prev) {
@@ -4697,12 +4729,13 @@ function stampLateBlockedRows(records) {
   const forms = blockedNameForms();
   const asks = [];
   const waiting = [];
+  const teach = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
     if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else stampBlockedRow(row, forms, asks, waiting);
+    else stampBlockedRow(row, forms, asks, waiting, teach);
   }
-  stampWaitingRows(asks, waiting);
+  stampWaitingRows(asks, waiting, teach);
 }
 
 function stopBlockedSweep() {

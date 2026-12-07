@@ -42,21 +42,24 @@ const BOTH = smokeChannel("both");
 const OLD = smokeChannel("old");
 const PAIR = smokeChannel("pair");
 const NUM = smokeChannel("num");
+const LINK = smokeChannel("link");
 const OTHER = smokeChannel("other");
 const ROW_DATA_SCRIPT =
   "<script>Object.defineProperty(HTMLElement.prototype, 'rawProps', { get() { const d = this.dataset;" +
   " if (!d.chid) return undefined; const browseEndpoint = d.base ? { browseId: d.chid, canonicalBaseUrl: d.base } : { browseId: d.chid };" +
   " return { data: () => ({ contentId: d.vid, metadata: { lockupMetadataViewModel: { image: { decoratedAvatarViewModel:" +
   " { rendererContext: { commandContext: { onTap: { innertubeCommand: { browseEndpoint } } } } } } } } }) }; } });" +
+  "window.asked = []; document.addEventListener('yt-rework:channels', () => { document.querySelectorAll('[data-ytr-ask]').forEach((l) => window.asked.push(l.dataset.vid)); });" +
   "document.addEventListener('click', (e) => { if (!e.target.closest('button.menu')) return;" +
   " document.querySelector('ytd-popup-container').innerHTML = '<tp-yt-iron-dropdown style=\"display:block;position:fixed;top:0;left:0;width:240px;height:60px\">" +
   "<ytd-menu-popup-renderer><div id=\"items\"><ytd-menu-service-item-renderer>Not interested</ytd-menu-service-item-renderer></div></ytd-menu-popup-renderer></tp-yt-iron-dropdown>'; });</script>";
-const channelRow = (vid, channel, kind) => {
+const channelRow = (vid, channel, kind, noData) => {
   const href = kind === "id" ? `/channel/${channel.id}` : `/${channel.handle}`;
   const link = kind === "none" ? "" : `<a href="${href}">${channel.handle}</a>`;
   const base = kind === "id" ? "" : ` data-base="/${channel.handle}"`;
+  const data = noData ? "" : ` data-chid="${channel.id}"${base}`;
   return (
-    `<ytd-rich-item-renderer data-row="${vid}"><div id="content"><yt-lockup-view-model data-vid="${vid}" data-chid="${channel.id}"${base}>` +
+    `<ytd-rich-item-renderer data-row="${vid}"><div id="content"><yt-lockup-view-model data-vid="${vid}"${data}>` +
     `<div class="yt-lockup-view-model"><a class="yt-lockup-view-model__content-image" href="/watch?v=${vid}">thumbnail</a>` +
     `<div class="yt-lockup-view-model__metadata"><div class="yt-lockup-metadata-view-model__metadata">${link}</div>` +
     '<button class="menu" aria-label="More actions">⋮</button></div></div></yt-lockup-view-model></div></ytd-rich-item-renderer>'
@@ -425,6 +428,20 @@ async function run() {
       ok("block: after that, the id-only row of the old entry's channel is hidden");
     else problem(`block: after the old entry learned its id, the rows are ${await rowStates()}`);
 
+    await setBlocked({ [LINK.handle]: 1700000000000 });
+    await openHashtag([channelRow("smklink0001", LINK, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => typeof b[LINK.handle] === "string");
+    await keeper.waitForTimeout(1500);
+    stored = await readBlocked();
+    writes = await blockedWrites();
+    if (exactly(stored, { [LINK.handle]: `1700000000000 ${LINK.id}` }) && writes === 1)
+      ok("block: an old @handle-only entry gains the id, in one write, from a row that links the @handle and whose data gives both names");
+    else problem(`block: an old @handle-only entry with a row linking its @handle became ${JSON.stringify(stored)} after ${writes} write(s)`);
+    await openHashtag([channelRow("smklink0001", LINK, "handle"), channelRow("smklink0002", LINK, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (await rowsAre({ smklink0001: true, smklink0002: true, smkothr0001: false }))
+      ok("block: after that, a row naming that channel only by its id is hidden");
+    else problem(`block: after the @handle-only entry learned its id from a linked row, the rows are ${await rowStates()}`);
+
     await setBlocked({ [PAIR.handle]: 1700000000001, [PAIR.id]: 1700000000005 });
     await openHashtag([channelRow("smkpair0001", PAIR, "none"), channelRow("smkothr0001", OTHER, "handle")]);
     stored = await pollBlocked((b) => Object.keys(b).length === 1);
@@ -435,7 +452,7 @@ async function run() {
     else problem(`block: two old entries for one channel became ${JSON.stringify(stored)} after ${writes} write(s)`);
 
     await setBlocked({ [BOTH.handle]: `1700000000010 ${BOTH.id}`, [BOTH.id]: 1700000000002, [NUM.handle]: 1700000000003 });
-    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smknumx0001", NUM, "handle")]);
+    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smknumx0001", NUM, "handle", true)]);
     const shownBefore = await rowsAre({ smkboth0001: true, smkboth0002: true, smknumx0001: true });
     const list = await context.newPage();
     watch(list, "the popup");
@@ -453,14 +470,24 @@ async function run() {
     await list.close();
 
     await setBlocked({ [NUM.handle]: 1700000000003 });
-    await openHashtag([channelRow("smknumx0001", NUM, "handle"), channelRow("smknumx0002", NUM, "id"), channelRow("smkothr0001", OTHER, "handle")]);
-    const sameAsBefore = await rowsAre({ smknumx0001: true, smknumx0002: false, smkothr0001: false });
-    await keeper.waitForTimeout(1500);
+    await openHashtag([channelRow("smknumh0001", NUM, "handle", true), channelRow("smknumx0002", NUM, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    const sameAsBefore = await rowsAre({ smknumh0001: true, smknumx0002: false, smkothr0001: false });
+    const more = [];
+    for (let n = 2; n <= 7; n++) {
+      more.push(`smknumh000${n}`);
+      await tab.evaluate((html) => document.querySelector("#contents").insertAdjacentHTML("beforeend", html), channelRow(`smknumh000${n}`, NUM, "handle", true));
+      await tab.waitForTimeout(n < 5 ? 700 : 1500);
+    }
+    const stillHidden = await rowsAre(Object.fromEntries(more.map((vid) => [vid, true])));
     stored = await readBlocked();
     writes = await blockedWrites();
-    if (sameAsBefore && exactly(stored, { [NUM.handle]: 1700000000003 }) && writes === 0)
-      ok("block: an old list of plain times blocks by its names as before and is not rewritten");
+    if (sameAsBefore && stillHidden && exactly(stored, { [NUM.handle]: 1700000000003 }) && writes === 0)
+      ok("block: an old list of plain times blocks by its names as before and is not rewritten when no row gives the second name");
     else problem(`block: with an old-shape list the rows are ${await rowStates()}, storage ${JSON.stringify(stored)}, ${writes} write(s)`);
+    const asked = (await tab.evaluate(() => document.defaultView.asked)).filter((vid) => vid.startsWith("smknumh"));
+    if (asked.length === 3)
+      ok("block: a one-name block whose rows never give the second name is asked about 3 times in the tab, then no more");
+    else problem(`block: rows of a one-name block that never gives its second name were asked ${asked.length} time(s): ${asked.join(", ")}`);
   } catch (e) {
     problem(`two-name block check: ${e.message.split("\n")[0]}`);
   } finally {
