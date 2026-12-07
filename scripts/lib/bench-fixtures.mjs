@@ -292,7 +292,7 @@ export function storageSeed(scenario) {
   const stars = {};
   for (const [c, rating] of STARRED) stars[CHANNELS[c].handle] = rating;
   const blocked = {};
-  BLOCKED_CHANNELS.forEach((c, i) => (blocked[CHANNELS[c].handle] = 1760000000000 + i));
+  BLOCKED_CHANNELS.forEach((c, i) => (blocked[CHANNELS[c].handle] = 1760000000000 + i + " " + CHANNELS[c].id));
   const read = {};
   const archived = {};
   const feed = subsFeed(800);
