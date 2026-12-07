@@ -4570,7 +4570,7 @@ function blockRowExcluded(row) {
   );
 }
 
-function restampBlocked() {
+function restampBlocked(quiet) {
   if (onSearchRoute()) return;
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
@@ -4587,7 +4587,33 @@ function restampBlocked() {
     if (homeLeft && hb.contains(row)) return;
     stampBlockedRow(row, forms, asks, waiting);
   });
-  stampWaitingRows(asks, waiting);
+  if (!quiet) stampWaitingRows(asks, waiting);
+}
+
+function blockedOnlyJoined(prev) {
+  const before = new Set();
+  for (const key of Object.keys(prev)) {
+    if (!prev[key]) continue;
+    before.add(key);
+    const other = blockOther(prev[key]);
+    if (other) before.add(other);
+  }
+  const after = blockedNameForms().names;
+  for (const name of before) if (!after.has(name)) return false;
+  return Object.keys(blockedCache).every((key) => !blockedCache[key] || before.has(key));
+}
+
+function restampJoinedNames() {
+  if (!blockedSweepTimer) return restampBlocked(true);
+  const pending =
+    pageChangedSinceRestamp ||
+    restampInputObserver.takeRecords().length > 0 ||
+    restampedPath !== location.pathname ||
+    restampedEnabled !== reworkEnabled;
+  restampInputObserver.disconnect();
+  restampBlocked(true);
+  watchRestampInputs();
+  pageChangedSinceRestamp = pending;
 }
 
 const RESTAMP_INPUT_ATTRIBUTES = [
@@ -7756,7 +7782,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
         reapplyBlockedSweep();
     }
     if (blockedChanged) {
-      reapplyBlockedSweep();
+      if (blockedOnlyJoined(syncValue(prevRaw, BLOCKED_KEY))) restampJoinedNames();
+      else reapplyBlockedSweep();
     }
     if (topicsChanged) {
       pruneOrphanProgress();
