@@ -4431,6 +4431,7 @@ function learnBlockedPair(handle, id) {
   const pair = handle + " " + id;
   if (!reworkEnabled || learnedPairs.has(pair) || refusedPairs.has(pair)) return;
   if (!blockedPairWork(blockedCache, handle, id)) {
+    if (blockOther(blockedCache[handle]) === id || blockOther(blockedCache[id]) === handle) return;
     refusedPairs.add(pair);
     settledNames.add(handle);
     settledNames.add(id);
