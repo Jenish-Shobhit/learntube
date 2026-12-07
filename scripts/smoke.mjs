@@ -43,6 +43,16 @@ const OLD = smokeChannel("old");
 const PAIR = smokeChannel("pair");
 const NUM = smokeChannel("num");
 const LINK = smokeChannel("link");
+const NEWCAP = smokeChannel("newcap");
+const ROOM = smokeChannel("room");
+const MOVED = smokeChannel("moved");
+const FOO = smokeChannel("foo");
+const BAR = smokeChannel("bar");
+const POP = smokeChannel("pop");
+const itemBytes = (b) =>
+  9 + Object.entries(b).reduce((n, [k, v], i) => n + (i ? 1 : 0) + k.length + 3 + (typeof v === "number" ? v.toExponential().length : v.length + 2), 0);
+const pairedFill = (prefix, count, from) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`@${prefix}${String(i).padStart(6, "0")}`, `${from + i * 7919} UC${prefix}${String(i).padStart(20 - prefix.length, "0")}`]));
 const OTHER = smokeChannel("other");
 const ROW_DATA_SCRIPT =
   "<script>Object.defineProperty(HTMLElement.prototype, 'rawProps', { get() { const d = this.dataset;" +
@@ -398,6 +408,7 @@ async function run() {
           () => false
         );
     const exactly = (b, want) => JSON.stringify(b) === JSON.stringify(want);
+    const sameEntries = (b, want) => Object.keys(b).length === Object.keys(want).length && Object.keys(want).every((k) => b[k] === want[k]);
 
     await setBlocked(null);
     await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smkothr0001", OTHER, "handle")]);
@@ -488,6 +499,81 @@ async function run() {
     if (asked.length === 3 && new Set(asked).size === 3)
       ok("block: a one-name block whose rows never give the second name is asked about 3 different rows in the tab, then no more");
     else problem(`block: rows of a one-name block that never gives its second name were asked ${asked.length} time(s): ${asked.join(", ")}`);
+
+    const newCost = NEWCAP.handle.length + 44;
+    let capList = pairedFill("capfill", 1, 1700000000011);
+    for (let n = 2; itemBytes(pairedFill("capfill", n, 1700000000011)) <= 8192; n++) capList = pairedFill("capfill", n, 1700000000011);
+    const padLength = () => 8192 - itemBytes(capList) - 44 - (newCost - 10);
+    while (padLength() < 2) delete capList[Object.keys(capList).pop()];
+    capList["@p" + "x".repeat(padLength() - 2)] = `1790000000001 UCcappad${"0".repeat(16)}`;
+    const oldest = Object.keys(capList)[0];
+    await setBlocked(capList);
+    await openHashtag([channelRow("smkncap0001", NEWCAP, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    await tab.click('[data-row="smkncap0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    stored = await pollBlocked((b) => !!b[NEWCAP.handle]);
+    await keeper.waitForTimeout(500);
+    stored = await readBlocked();
+    const changed = Object.keys(capList).filter((k) => stored[k] !== capList[k]);
+    if (
+      new RegExp(`^\\d{13} ${NEWCAP.id}$`).test(stored[NEWCAP.handle] || "") &&
+      changed.length === 1 && changed[0] === oldest && stored[oldest] === parseInt(capList[oldest], 10) &&
+      Object.keys(stored).length === Object.keys(capList).length + 1 && itemBytes(stored) <= 8192
+    )
+      ok("block: on a list at the size limit a new block is saved, and only the oldest entry loses its second name to make room");
+    else problem(`block: at the size limit the new block is ${JSON.stringify(stored[NEWCAP.handle])}, changed entries ${JSON.stringify(changed)}, ${itemBytes(stored)} bytes`);
+
+    const roomList = Object.assign({ [ROOM.handle]: 1700000000003 }, pairedFill("roomfill", 1, 1700000000021));
+    for (let n = 2; itemBytes(Object.assign({ [ROOM.handle]: 1700000000003 }, pairedFill("roomfill", n, 1700000000021))) <= 8192 - 300; n++)
+      Object.assign(roomList, pairedFill("roomfill", n, 1700000000021));
+    await setBlocked(roomList);
+    await openHashtag([channelRow("smkroom0001", ROOM, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    const roomHidden = await rowsAre({ smkroom0001: true, smkothr0001: false });
+    await keeper.waitForTimeout(2500);
+    writes = await blockedWrites();
+    const roomAsked = (await tab.evaluate(() => document.defaultView.asked)).filter((vid) => vid === "smkroom0001");
+    if (roomHidden && roomAsked.length === 0 && writes === 0 && sameEntries(await readBlocked(), roomList))
+      ok("block: with less than 512 bytes of room left, a row of a one-name block is not asked about and nothing is written");
+    else problem(`block: near the size limit the row was asked ${roomAsked.length} time(s), ${writes} write(s), hidden ${roomHidden}`);
+
+    await setBlocked({ [MOVED.id]: `1700000000005 @smokeoldname` });
+    await openHashtag([channelRow("smkmove0001", MOVED, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    const movedShown = await rowsAre({ smkmove0001: false });
+    await tab.click('[data-row="smkmove0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    stored = await pollBlocked((b) => b[MOVED.id] !== "1700000000005 @smokeoldname");
+    await openHashtag([channelRow("smkmove0001", MOVED, "handle"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (movedShown && exactly(stored, { [MOVED.id]: `1700000000005 ${MOVED.handle}` }) && (await rowsAre({ smkmove0001: true, smkothr0001: false })))
+      ok("block: blocking a channel whose @handle changed replaces the old @handle in its entry, and the block holds after a reload");
+    else problem(`block: after blocking a channel with a new @handle storage holds ${JSON.stringify(stored)}, rows ${await rowStates()}`);
+
+    const fooList = { [FOO.id]: `1700000000001 ${FOO.handle}`, [BAR.id]: 1700000000007 };
+    await setBlocked(fooList);
+    await openHashtag([channelRow("smktakn0001", { handle: FOO.handle, id: BAR.id }, "none"), channelRow("smkothr0001", OTHER, "handle")]);
+    const takenHidden = await rowsAre({ smktakn0001: true, smkothr0001: false });
+    await keeper.waitForTimeout(2500);
+    writes = await blockedWrites();
+    const takenAsked = (await tab.evaluate(() => document.defaultView.asked)).includes("smktakn0001");
+    if (takenHidden && takenAsked && writes === 0 && sameEntries(await readBlocked(), fooList))
+      ok("block: a @handle already attached to another channel's entry is not attached a second time");
+    else problem(`block: a taken @handle (row asked ${takenAsked}) left storage ${JSON.stringify(await readBlocked())} after ${writes} write(s)`);
+
+    await setBlocked({ [POP.handle]: `1700000000005 ${POP.id}` });
+    const pop = await context.newPage();
+    watch(pop, "the popup");
+    await pop.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await pop.locator(`button[data-unblock="${POP.handle}"]`).waitFor();
+    await pop.evaluate((stale) => {
+      const button = document.createElement("button");
+      button.dataset.unblock = stale;
+      document.getElementById("blocked-list").appendChild(button);
+      button.click();
+    }, POP.id);
+    stored = await pollBlocked((b) => !b[POP.handle]);
+    if (exactly(stored, {}))
+      ok("popup: Unblock on a row whose key became the other name of a joined entry removes that entry");
+    else problem(`popup: Unblock by a joined entry's other name left ${JSON.stringify(stored)}`);
+    await pop.close();
   } catch (e) {
     problem(`two-name block check: ${e.message.split("\n")[0]}`);
   } finally {

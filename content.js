@@ -4286,21 +4286,40 @@ function mutateBlocked(fn, done) {
   writeSync(BLOCKED_KEY, fn, done);
 }
 
+function placeBlock(b, key, other, at) {
+  if (!other) {
+    if (!b[key]) b[key] = at;
+  } else if (b[key]) joinBlockedNames(b, key, other);
+  else if (b[other]) b[other] = blockTime(b[other]) + " " + key;
+  else b[key] = at + " " + other;
+}
+
+function fitBlock(b, key, other, at) {
+  const was = Object.assign({}, b);
+  const attempt = (name) => {
+    for (const k of Object.keys(b)) delete b[k];
+    Object.assign(b, was);
+    placeBlock(b, key, name, at);
+    const older = Object.keys(b)
+      .filter((k) => k !== key && k !== other && blockOther(b[k]))
+      .sort((x, y) => blockTime(b[x]) - blockTime(b[y]));
+    for (const k of older) {
+      if (syncBytes(BLOCKED_KEY, b) <= ITEM_CAP) return true;
+      b[k] = blockTime(b[k]);
+    }
+    return syncBytes(BLOCKED_KEY, b) <= ITEM_CAP;
+  };
+  if (!attempt(other) && other && !was[other]) attempt(null);
+}
+
 function blockCreator(key, other) {
   if (!key || blockedName(key)) return;
   const at = Date.now();
-  blockedCache = Object.assign({}, blockedCache, { [key]: other ? at + " " + other : at });
+  const next = Object.assign({}, blockedCache);
+  placeBlock(next, key, other, at);
+  blockedCache = next;
   mutateBlocked(
-    (b) => {
-      if (!other) {
-        if (!b[key]) b[key] = at;
-      } else if (b[key] || b[other]) {
-        joinBlockedNames(b, key, other);
-      } else {
-        b[key] = at + " " + other;
-        if (syncBytes(BLOCKED_KEY, b) > ITEM_CAP) b[key] = at;
-      }
-    },
+    (b) => fitBlock(b, key, other, at),
     (ok) => {
       if (ok) return;
       blockedCache = syncValue(syncRaw, BLOCKED_KEY);
@@ -4331,6 +4350,8 @@ const ANSWER_HANDLE = /^\/@[\p{L}\p{N}\p{M}._%-]{1,100}$/u;
 const channelAnswers = new WeakMap();
 let blockedFormsOf = null;
 let blockedForms = null;
+const LEARN_HEADROOM = 512;
+const ID_ATTACH_BYTES = 22;
 
 function blockedNameForms() {
   if (blockedFormsOf !== blockedCache) {
@@ -4351,7 +4372,8 @@ function blockedNameForms() {
       } else single.push(key);
     }
     const lacking = (prefix) => single.some((key) => key.startsWith(prefix) && !paired.has(key));
-    const lone = new Set(single.filter((key) => channelName(key) && !paired.has(key)));
+    const room = syncBytes(BLOCKED_KEY, blockedCache) + ID_ATTACH_BYTES <= ITEM_CAP - LEARN_HEADROOM;
+    const lone = new Set(room ? single.filter((key) => channelName(key) && !paired.has(key)) : []);
     blockedFormsOf = blockedCache;
     blockedForms = { any: names.size > 0, names, ask, lone, idOnly: lacking("UC"), handleOnly: lacking("@") };
   }
@@ -4375,7 +4397,10 @@ function blockedPairWork(b, handle, id) {
   const idOther = blockOther(onId);
   if ((handleOther && handleOther !== id) || (idOther && idOther !== handle)) return false;
   if (onHandle && onId) return true;
-  return onHandle ? !handleOther : !!onId && !idOther;
+  if (onHandle ? handleOther : !onId || idOther) return false;
+  const joining = onHandle ? id : handle;
+  const owner = onHandle ? handle : id;
+  return !Object.keys(b).some((k) => k !== owner && blockOther(b[k]) === joining);
 }
 
 function joinBlockedNames(b, handle, id) {
@@ -4405,7 +4430,12 @@ let learnWroteAt = 0;
 function learnBlockedPair(handle, id) {
   const pair = handle + " " + id;
   if (!reworkEnabled || learnedPairs.has(pair) || refusedPairs.has(pair)) return;
-  if (!blockedPairWork(blockedCache, handle, id)) return;
+  if (!blockedPairWork(blockedCache, handle, id)) {
+    refusedPairs.add(pair);
+    settledNames.add(handle);
+    settledNames.add(id);
+    return;
+  }
   learnedPairs.set(pair, [handle, id]);
   settledNames.add(handle);
   settledNames.add(id);
@@ -4433,7 +4463,7 @@ function writeLearnedPairs() {
       const merges = pairs.filter(([h, i]) => b[h] && b[i]);
       for (const [h, i] of merges.concat(pairs.filter((p) => merges.indexOf(p) < 0))) {
         const was = [b[h], b[i]];
-        if (!joinBlockedNames(b, h, i) || syncBytes(BLOCKED_KEY, b) <= ITEM_CAP) continue;
+        if (!joinBlockedNames(b, h, i) || (was[0] && was[1]) || syncBytes(BLOCKED_KEY, b) <= ITEM_CAP - LEARN_HEADROOM) continue;
         [h, i].forEach((name, n) => {
           if (was[n] === undefined) delete b[name];
           else b[name] = was[n];

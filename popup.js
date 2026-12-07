@@ -460,6 +460,7 @@ function blockedChannels(blocked) {
     return {
       key: group.keys.find((k) => k[0] === "@") || group.keys[0],
       keys: group.keys,
+      names: Array.from(group.names),
       label: displayChannelKey(handle || group.keys[0]),
       time: group.time,
     };
@@ -597,7 +598,7 @@ blockedList.addEventListener("click", (e) => {
   if (!btn) return;
   const key = btn.dataset.unblock;
   writeSync(BLOCKED_KEY, (b) => {
-    const channel = blockedChannels(b).find((c) => c.keys.indexOf(key) >= 0);
+    const channel = blockedChannels(b).find((c) => c.names.indexOf(key) >= 0);
     (channel ? channel.keys : [key]).forEach((k) => delete b[k]);
   });
 });
