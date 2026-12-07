@@ -4396,6 +4396,7 @@ const learnedPairs = new Map();
 const refusedPairs = new Set();
 const settledNames = new Set();
 const pairAsks = new Map();
+const pairAskedRows = new WeakMap();
 const PAIR_ASK_MAX = 3;
 let learnTimer = 0;
 let learnBusy = false;
@@ -4515,9 +4516,9 @@ function askForPair(row, key, forms, asks, teach) {
   if (!vid) return;
   const answer = channelAnswers.get(lockup);
   if (answer && answer.vid === vid) return teachPair(answer, key);
-  if (!blockAskAllowed(lockup)) return;
+  if (pairAskedRows.get(lockup) === vid || !blockAskAllowed(lockup)) return;
   if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
-  teach.push([lockup, key]);
+  teach.push([lockup, key, vid]);
 }
 
 function teachPair(answer, key) {
@@ -4526,7 +4527,10 @@ function teachPair(answer, key) {
 
 function stampWaitingRows(asks, waiting, teach) {
   if (!asks.length) return false;
-  for (const [, key] of teach) pairAsks.set(key, (pairAsks.get(key) || 0) + 1);
+  for (const [lockup, key, vid] of teach) {
+    pairAsks.set(key, (pairAsks.get(key) || 0) + 1);
+    pairAskedRows.set(lockup, vid);
+  }
   askChannelNames(asks);
   for (const [lockup, key] of teach) {
     const answer = channelAnswers.get(lockup);

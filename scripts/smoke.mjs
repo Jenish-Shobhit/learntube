@@ -485,8 +485,8 @@ async function run() {
       ok("block: an old list of plain times blocks by its names as before and is not rewritten when no row gives the second name");
     else problem(`block: with an old-shape list the rows are ${await rowStates()}, storage ${JSON.stringify(stored)}, ${writes} write(s)`);
     const asked = (await tab.evaluate(() => document.defaultView.asked)).filter((vid) => vid.startsWith("smknumh"));
-    if (asked.length === 3)
-      ok("block: a one-name block whose rows never give the second name is asked about 3 times in the tab, then no more");
+    if (asked.length === 3 && new Set(asked).size === 3)
+      ok("block: a one-name block whose rows never give the second name is asked about 3 different rows in the tab, then no more");
     else problem(`block: rows of a one-name block that never gives its second name were asked ${asked.length} time(s): ${asked.join(", ")}`);
   } catch (e) {
     problem(`two-name block check: ${e.message.split("\n")[0]}`);
