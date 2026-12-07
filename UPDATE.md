@@ -218,7 +218,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.2.70** (7 December 2026; merged, not uploaded or tagged) — Blocking a channel now holds on
+- **v1.2.70** (7 December 2026; released as `v1.2.70`) — Blocking a channel now holds on
   every page. A channel goes by two names, its @handle and its id (UC…), and a block was saved under
   one of them. So a hashtag page, which names channels only by id, still showed a channel blocked
   anywhere else, and the popup could list one channel twice. A new block now saves both names when
@@ -239,14 +239,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   its videos has been seen on another page, and a channel blocked only from a hashtag row is not
   matched on sidebar playlist and course rows until its @handle has been seen once. Read rows in the
   inbox stay dimmed by the owner's choice (#107), which FEATURES.md now says.
-- **v1.2.69** (7 December 2026; merged, not uploaded or tagged) — A small cost is gone from every
+- **v1.2.69** (7 December 2026; released as `v1.2.70`) — A small cost is gone from every
   page load. The "Block this channel" menu keeps a debug log, and to decide how loudly to log it
   read YouTube's stored settings (localStorage) while each page was still loading. When LearnTube
   happened to be the first script to ask, the browser loaded that whole store on the spot: on the
   real Home page that took 15 to 21 ms in 2 of 8 loads. The log now looks at that setting only when
   you click inside a video row, so page load never touches it. On the real Home page LearnTube's
   script per load went from about 3 ms (slowest 16 ms) to about 1.5 ms (slowest 3 ms).
-- **v1.2.68** (7 December 2026; merged, not uploaded or tagged) — Archive in the Subscriptions inbox
+- **v1.2.68** (7 December 2026; released as `v1.2.70`) — Archive in the Subscriptions inbox
   can be undone, and each row's "···" button names its video. Archive used to hide a row at once and
   for good, with no message and no way back, so one mis-click lost the video. It now shows the line
   at the foot of the page that Save to topic uses, "Archived" with the video's title and an Undo
@@ -255,7 +255,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   cannot be saved, the row comes back and a line says so. For a screen reader, every "···" button
   used to be called "Row actions"; each is now "Actions for" and the video's title, and so is its
   menu. Naming the buttons costs about 1.3 ms when Subscriptions loads and 0.3 ms per 50 new rows.
-- **v1.2.67** (6 December 2026; merged, not uploaded or tagged) — Blocking a channel now works on
+- **v1.2.67** (6 December 2026; released as `v1.2.70`) — Blocking a channel now works on
   the watch-page sidebar and on hashtag pages as YouTube draws them today. On the real page 59 of 60
   sidebar rows carry no link to their channel, only its name as text, so a blocked channel's videos
   stayed and "Block this channel" was not offered on them; and on a hashtag page the menu item was
@@ -267,7 +267,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   to 15 of 15, later-loaded rows included. One gap is left and written down: a hashtag page names a
   channel only by its id, so a channel blocked elsewhere can still show there until it is blocked
   once from a hashtag row.
-- **v1.2.66** (6 December 2026; merged, not uploaded or tagged) — Faint text and focus marks now
+- **v1.2.66** (6 December 2026; released as `v1.2.70`) — Faint text and focus marks now
   meet the WCAG AA contrast minimum. A measurement of everything LearnTube draws found 153 pieces of
   text and 9 keyboard-focus marks below it: the faint grey used for counts, labels and placeholders
   (2.8:1 in dark, 3.3:1 in light), the light-mode green used for links and under white button text
@@ -278,12 +278,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   pointer, as it already did on keyboard focus, so its stars and "···" can be read. One thing is
   left as a choice about the look (#107): a read row is dimmed on purpose, so at rest its text stays
   below the minimum.
-- **v1.2.65** (6 December 2026; merged, not uploaded or tagged) — Two small Library fixes. In an
+- **v1.2.65** (6 December 2026; released as `v1.2.70`) — Two small Library fixes. In an
   empty Library, a double-click or a second Enter on Add in the "Paste a YouTube playlist link" box
   created two identical topics; it now creates one. And with Home open in two tabs, choosing List in
   one switched the other tab's feed to a list but left its Grid button shown as pressed, and since
   v1.2.54 clicking List there did nothing; the two buttons now follow the view in every tab.
-- **v1.2.64** (6 December 2026; merged, not uploaded or tagged) — The popup tells a screen reader
+- **v1.2.64** (6 December 2026; released as `v1.2.70`) — The popup tells a screen reader
   what the speed-key buttons are doing, and its section titles are headings. Pressing "Speed up key"
   or "Slow down key" showed "press a key…" but nothing was announced and the button's name did not
   change. The name now says "press a key now. Escape cancels.", and a hidden status line says the
@@ -291,7 +291,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   button; before, it stayed armed. "While LearnTube is on" and "Blocked" are now real headings, so a
   screen-reader user can jump between the sections. Nothing looks different: the popup's pixels are
   unchanged in light and dark.
-- **v1.2.63** (6 December 2026; merged, not uploaded or tagged) — A page left with nothing but
+- **v1.2.63** (6 December 2026; released as `v1.2.70`) — A page left with nothing but
   Shorts now says so and stops loading. With Hide Shorts on, a search with YouTube's Shorts filter,
   a hashtag's Shorts page and a channel's Shorts tab were blank, and YouTube kept loading Shorts
   nobody could see: on the real search page 80 hidden Shorts became 638 in ten seconds. One line now
@@ -299,31 +299,31 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   them.", and loading pauses. The line goes as soon as anything else is there to show, when you
   leave the page, or when Hide Shorts or LearnTube is switched off. A page with anything else on it
   is not touched.
-- **v1.2.62** (6 December 2026; merged, not uploaded or tagged) — A blocked channel's videos stay
+- **v1.2.62** (6 December 2026; released as `v1.2.70`) — A blocked channel's videos stay
   hidden when YouTube adds them later. Rows were read for about 5 seconds after a page opened or the
   Blocked list changed, and anything YouTube added after that was shown: every "load more" of the
   watch-page sidebar when suggestions are switched on, and of grid pages. LearnTube now reads each
   new batch of rows as it arrives, and reads a row again when YouTube reuses it for another channel.
   With nothing blocked, or with the sidebar hidden, nothing extra runs.
-- **v1.2.61** (6 December 2026; merged, not uploaded or tagged) — The ★ VIP filter on Subscriptions
+- **v1.2.61** (6 December 2026; released as `v1.2.70`) — The ★ VIP filter on Subscriptions
   no longer makes YouTube load the whole feed. The filter hides every row from a creator with fewer
   than 4 stars, so YouTube's loader stayed on screen and kept fetching: on the real page 206 rows
   became 1,007 within seconds, with nothing shown. With no creator rated 4 or 5, the page now says
   so and loads nothing. Otherwise, once 300 more videos have loaded without you scrolling, loading
   pauses and a line at the end says how many videos were looked through, with a Load more button.
   Scrolling down a list of VIP videos loads more as before.
-- **v1.2.60** (6 December 2026; merged, not uploaded or tagged) — Three layout flaws in the
+- **v1.2.60** (6 December 2026; released as `v1.2.70`) — Three layout flaws in the
   Subscriptions list, found by testing on the real, signed-in page. YouTube's loading placeholders
   at the end of the list are now the size of a row; they were full-width slabs 739 px tall, 4,700 px
   of grey in all. The Home feed's list view gets the same fix. A row for a scheduled live stream is
   no longer 12 px taller than the others. Each star is now a 24 × 24 px button with 24 px between
   them (they were 14 × 12 px, 16.5 px apart), and "···" is 24 px tall; row height does not change.
-- **v1.2.59** (5 December 2026; merged, not uploaded or tagged) — Keyboard focus stays clear of
+- **v1.2.59** (5 December 2026; released as `v1.2.70`) — Keyboard focus stays clear of
   YouTube's top bar. At 200% zoom with many topics, Home in a row's "···" menu could put the first
   topic under the bar, and Escape could leave the "···" button hidden there; both are now scrolled
   into view below it. In the Library, a redraw caused by another tab no longer scrolls the page to a
   focused control that is hidden under the bar.
-- **v1.2.58** (5 December 2026; merged, not uploaded or tagged) — Saved videos: six fixes from a
+- **v1.2.58** (5 December 2026; released as `v1.2.70`) — Saved videos: six fixes from a
   second review. A double-click, or two quick clicks, on Remove in the Library removes one video,
   and its Undo still works. Undo always puts the video back, in its old place with its title and
   tick, even in a topic that holds more than 50; when a topic is over the limit, the message says
@@ -332,14 +332,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   of doing nothing. After a Remove, a Library redraw no longer pulls focus back or scrolls the page
   once you have moved on. The confirmation sits after the lecture row, never inside a link, and
   stays put while the Library redraws, so a screen reader announces it once.
-- **v1.2.57** (5 December 2026; merged, not uploaded or tagged) — Subscriptions stays light while
+- **v1.2.57** (5 December 2026; released as `v1.2.70`) — Subscriptions stays light while
   you use it. Once the page has settled, a change inside one or a few rows (a thumbnail loading, a
   hover preview, a badge) used to make LearnTube go over all of the page's rows again, about 3 ms
   each time on a page of 500 rows. Now it re-reads only the rows that changed. In a test with 40
   such changes in 20 seconds, LearnTube's script time fell from about 113 ms to about 3.5 ms.
   Anything bigger, such as new rows, a change in your stars, read or saved videos, or navigation,
   still goes over the whole page as before. Nothing a user sees changes.
-- **v1.2.56** (5 December 2026; merged, not uploaded or tagged) — In the Library, a control that
+- **v1.2.56** (5 December 2026; released as `v1.2.70`) — In the Library, a control that
   gets keyboard focus after the page is redrawn is scrolled into view, clear of YouTube's top bar.
   Before, pressing "‹ Library" in a course near the end of a long list left focus on a topic card
   below the window, and opening a long course from the keyboard left focus on "‹ Library" above it.
@@ -347,7 +347,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   does not scroll the page unless the focused control was already on screen. On a lecture page, the
   "‹ Back to" link and the Up next rows now show the same focus ring as LearnTube's other controls,
   in light and dark.
-- **v1.2.55** (5 December 2026; merged, not uploaded or tagged) — Faster Subscriptions, playlist and
+- **v1.2.55** (5 December 2026; released as `v1.2.70`) — Faster Subscriptions, playlist and
   lecture pages. Three style rules that the browser had to try against every element of the feed at
   every style pass are written so it can rule most elements out at once; each Subscriptions row's
   star control is copied from one already built instead of being assembled piece by piece; and the
@@ -355,7 +355,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   inside one row, which on a lecture page (where YouTube repeats those ids in every row of the
   playlist panel) cut LearnTube's script time on load by about an eighth. Nothing a user sees
   changes.
-- **v1.2.54** (5 December 2026; merged, not uploaded or tagged) — Holding Enter on one of
+- **v1.2.54** (5 December 2026; released as `v1.2.70`) — Holding Enter on one of
   LearnTube's controls now acts once. Since v1.2.33 to v1.2.41 keyboard focus stays on, or moves
   next to, the control just used, so every repeat of a held Enter was another click: on a row's
   "···" button it saved the video to the first topic, after Archive it changed the next row's
@@ -369,7 +369,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   open on a Subscriptions page that is hidden behind another page is closed, and no longer swallows
   the first Escape. Tested on stub pages with generated key repeats, not with a physical keyboard on
   the real YouTube.
-- **v1.2.53** (5 December 2026; merged, not uploaded or tagged) — A lecture that was ticked and then
+- **v1.2.53** (5 December 2026; released as `v1.2.70`) — A lecture that was ticked and then
   unticked under v1.2.35 or earlier now completes once it is watched. Those versions stored the
   untick as "not done" even for a lecture that had not been watched, and that mark was carried
   forward for ever, so the Library kept such a lecture open after the user watched it on YouTube.
@@ -377,13 +377,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   now dropped at the moment the lecture goes from not watched to watched. A lecture the user unticks
   after watching it stays unticked, as before. Tested on stub pages, including the upgrade from
   v1.2.28 in one profile.
-- **v1.2.52** (5 December 2026; merged, not uploaded or tagged) — The check that keeps the helpers
+- **v1.2.52** (5 December 2026; released as `v1.2.70`) — The check that keeps the helpers
   shared by the popup and the content script identical now covers the list of synced keys and the
   map of legacy settings fields. Both were on the "allowed to differ" list because the popup spelled
   two keys as plain strings, so a change to one copy would have gone unreported; they decide which
   synced items each side reads. The popup now writes both exactly as the content script does.
   Nothing a user can see changes.
-- **v1.2.51** (5 December 2026; merged, not uploaded or tagged) — Videos saved from the inbox's
+- **v1.2.51** (5 December 2026; released as `v1.2.70`) — Videos saved from the inbox's
   "···" menu are now listed in the Library. Until now "Save to topic" stored the video's id in the
   topic and nothing ever showed it. A topic card counts them ("0 of 16 lectures · 2 saved"), and the
   course view has a "Saved videos" section, newest first, where each video can be opened, ticked
@@ -397,7 +397,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   last two were already so in v1.2.28). The Library side and the watch-page title were checked on
   the real YouTube, signed out; the inbox side on stub pages, with the row's title and creator
   selectors checked read-only on a real Subscriptions page.
-- **v1.2.50** (5 December 2026; merged, not uploaded or tagged) — On a playlist page, the "Add to
+- **v1.2.50** (5 December 2026; released as `v1.2.70`) — On a playlist page, the "Add to
   LearnTube" panel keeps keyboard focus where the user put it. If the topic that had focus was
   deleted in another tab, focus used to jump to the next topic in the list, so Enter filed the
   playlist under a topic the user never chose; it now goes to "+ New topic". The Add button of the
@@ -406,13 +406,13 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   pressed again. When the panel is redrawn because the topics changed elsewhere, a long list keeps
   its scroll position and the focused row stays in view; before, the list jumped back to the top
   with focus on a row that could not be seen. Tested on stub pages.
-- **v1.2.49** (4 December 2026; merged, not uploaded or tagged) — On a Mac, the speed keys now work
+- **v1.2.49** (4 December 2026; released as `v1.2.70`) — On a Mac, the speed keys now work
   when the key is typed with Option. On layouts such as German, `[` and `]` are Option+5 and
   Option+6. Chrome reports Option as Alt, and LearnTube ignored every key pressed with Alt, so the
   default speed keys did nothing and could not be set in the popup. On a Mac, a key typed with
   Option is now accepted when it produces a single character; Windows and Linux are unchanged.
   Tested with simulated key presses, not on a real German keyboard.
-- **v1.2.48** (4 December 2026; merged, not uploaded or tagged) — On Subscriptions and Home, a row
+- **v1.2.48** (4 December 2026; released as `v1.2.70`) — On Subscriptions and Home, a row
   that YouTube reuses for a different video is now read again. Until now the row kept the first
   video's read and archived marks and the first creator's stars and blocked state, and a star, Save
   or Archive click acted on the video that was no longer shown. LearnTube now watches each row it
@@ -421,7 +421,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   Save or Archive is clicked in a menu opened for the video that was just replaced, the menu closes
   and nothing is saved. Tested on stub pages only: whether the real YouTube reuses rows this way is
   not confirmed.
-- **v1.2.47** (4 December 2026; merged, not uploaded or tagged) — Performance: a tracked playlist
+- **v1.2.47** (4 December 2026; released as `v1.2.70`) — Performance: a tracked playlist
   page costs less as it grows. LearnTube reads every row again each time YouTube adds a batch of
   100, and each row took up to 14 searches and two or three parses of its link, so every batch cost
   more than the one before. A row's link is now parsed once, and on a playlist page LearnTube
@@ -430,7 +430,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   stored progress is identical. In the benchmark the extension's script time per batch on a
   500-video playlist is 40.9% lower and grows by 1.00 ms per batch instead of 3.46; on load it
   measured about 16% lower, which was within run-to-run noise in the final run.
-- **v1.2.46** (4 December 2026; merged, not uploaded or tagged) — Performance: the Subscriptions
+- **v1.2.46** (4 December 2026; released as `v1.2.70`) — Performance: the Subscriptions
   inbox does less work after a page loads. Listing the rows no longer uses a `:has()` selector, and
   on a page with a Shorts shelf the pass that decorates the rows no longer runs 15 times over four
   seconds: a Shorts row never becomes an inbox row, so the page never counted as finished. Once
@@ -438,7 +438,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   row was added, removed or given a new link. Every pass that does run happens when it did before,
   and the decorated rows are identical. In the benchmark the extension's script time on
   Subscriptions is 57.0% lower on load and 21.6% lower per batch of rows.
-- **v1.2.45** (4 December 2026; merged, not uploaded or tagged) — Performance: the blocked-channel
+- **v1.2.45** (4 December 2026; released as `v1.2.70`) — Performance: the blocked-channel
   check skips a pass when nothing it reads has changed. After a page loads LearnTube checked every
   card against the block list 13 times over five seconds, and on a page that had stopped changing 12
   of those found exactly what the one before found. A check now runs only if a node was added or
@@ -446,7 +446,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   and it runs at the moment it would have run before. In the benchmark the extension's script time
   on load is 50.5% lower on Home, 8.4% lower on Subscriptions and 11.2% lower on a lecture page; the
   real YouTube keeps changing for longer after load, so the saving there will be smaller.
-- **v1.2.44** (4 December 2026; merged, not uploaded or tagged) — Performance: twenty style rules no
+- **v1.2.44** (4 December 2026; released as `v1.2.70`) — Performance: twenty style rules no
   longer run against every element of the page. Each ended in a bare `:is(a, b, …)`, which gives
   Chrome no class, id or tag to file the rule under, so it tried the rule on every element at every
   style recalculation. They are now plain selector lists with the same declarations, order and
@@ -454,72 +454,72 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   style is unchanged. In the benchmark, style and layout work is 4.9% lower on load and 7.3% lower
   per batch of rows on Subscriptions, and 5.7% and 10.9% lower on a playlist page. `npm run lint`
   now rejects a selector that ends in a bare `:is()` or `:where()`.
-- **v1.2.43** (4 December 2026; merged, not uploaded or tagged) — On a playlist page, the Add panel
+- **v1.2.43** (4 December 2026; released as `v1.2.70`) — On a playlist page, the Add panel
   keeps keyboard focus when it is redrawn while open (the topics changed in another tab or on
   another device, or an add failed): focus stays on the same topic's row, or on the nearest row if
   that topic is gone. Until now focus dropped to the page.
-- **v1.2.42** (4 December 2026; merged, not uploaded or tagged) — On a right-to-left YouTube
+- **v1.2.42** (4 December 2026; released as `v1.2.70`) — On a right-to-left YouTube
   (Arabic, Hebrew, Persian, Urdu), LearnTube's own English labels read left to right in the Library,
   the course view, the focus strip, the speed control, the Subscriptions header and the inbox menu:
   "3 of 10 lectures" no longer shows as "of 10 lectures 3", and arrows sit on the correct side
   ("Next lecture →"). Topic, playlist and lecture names written in a right-to-left script keep their
   own order and punctuation.
-- **v1.2.41** (4 December 2026; merged, not uploaded or tagged) — The inbox row's ··· menu works
+- **v1.2.41** (4 December 2026; released as `v1.2.70`) — The inbox row's ··· menu works
   from the keyboard: opening it with Enter or Space moves focus to its first item, the arrow keys,
   Home and End move between items, Escape closes it and returns focus to ···, and it also closes
   when focus leaves it or on a click anywhere outside it. Screen readers now hear each creator's
   rating and whether the menu is open. On a playlist page, adding to a topic with the keyboard
   returns focus to the Add button. The Subscriptions page also does about a fifth less LearnTube
   script work on load, because the star refresh now skips rows whose rating has not changed.
-- **v1.2.40** (4 December 2026; merged, not uploaded or tagged) — Subscriptions no longer does about
+- **v1.2.40** (4 December 2026; released as `v1.2.70`) — Subscriptions no longer does about
   five times the style work each time more rows load. v1.2.32's rules that show a row's stars and
   ··· to keyboard users made the browser restyle far more than the new rows on every append (about
   47 ms per 50 rows instead of 9 ms); they are rewritten so that cost is gone. Keyboard behaviour is
   the same, and a rated creator's filled stars no longer dim while their row has keyboard focus.
-- **v1.2.39** (4 December 2026; merged, not uploaded or tagged) — Two writes to the same local list
+- **v1.2.39** (4 December 2026; released as `v1.2.70`) — Two writes to the same local list
   no longer overwrite each other. A manual tick, a playlist's freshly loaded lectures, a read mark
   or an archived row could be lost when two writes overlapped, in one tab or across tabs. The
   progress, read and archived maps are now each changed under a lock shared by every YouTube tab,
   starting from a fresh read; the pruning of deleted playlists' progress does the same instead of
   writing the tab's cached copy.
-- **v1.2.38** (4 December 2026; merged, not uploaded or tagged) — A "‹ Back to topic" click that the
+- **v1.2.38** (4 December 2026; released as `v1.2.70`) — A "‹ Back to topic" click that the
   page swallows no longer arms the open-course hint, so Home no longer opens a course the user never
   went back to; and a double-click or double Enter on Add creates one topic, in the playlist page's
   panel and in the Library's + New topic box.
-- **v1.2.37** (4 December 2026; merged, not uploaded or tagged) — The focus ring shared by the
+- **v1.2.37** (4 December 2026; released as `v1.2.70`) — The focus ring shared by the
   Library, the course view and the focus strip is now clearly visible: a solid green ring with a
   gap, instead of a pale halo.
-- **v1.2.36** (4 December 2026; merged, not uploaded or tagged) — Un-ticking a lecture you have not
+- **v1.2.36** (4 December 2026; released as `v1.2.70`) — Un-ticking a lecture you have not
   watched hands it back to automatic tracking instead of marking it "not done" for good, and a
   temporary server error while loading a playlist's lectures is retried on the next page load
   instead of being skipped for 7 days.
-- **v1.2.35** (4 December 2026; merged, not uploaded or tagged) — Popup: the Blocked list keeps
+- **v1.2.35** (4 December 2026; released as `v1.2.70`) — Popup: the Blocked list keeps
   keyboard focus when a synced change arrives and moves it to the next row after an unblock, and
   channels with non-Latin handles are listed by their readable name instead of a percent-encoded
   key.
-- **v1.2.34** (4 December 2026; merged, not uploaded or tagged) — Switching the speed feature (or
+- **v1.2.34** (4 December 2026; released as `v1.2.70`) — Switching the speed feature (or
   LearnTube) off on a page that is not a video now also forgets the chosen speed, so it no longer
   comes back on the next video or when the feature is switched on again.
-- **v1.2.33** (4 December 2026; merged, not uploaded or tagged) — The Library works from the
+- **v1.2.33** (4 December 2026; released as `v1.2.70`) — The Library works from the
   keyboard: each topic card and the + New topic tile is a tab stop that opens with Enter or Space,
   Escape closes a card's ··· menu, and keyboard focus stays on the same control when the Library
   re-renders. Enter or Escape pressed to finish an input-method conversion no longer submits or
   closes the New topic box.
-- **v1.2.32** (4 December 2026; merged, not uploaded or tagged) — Keyboard focus is visible on
+- **v1.2.32** (4 December 2026; released as `v1.2.70`) — Keyboard focus is visible on
   the inbox stars, the row ··· button and its menu items, ★ VIP, Peek's List/Grid switch and the
   speed control. A row's stars and ··· appear while keyboard focus is in the row, and an opened
   row is shown at full strength while it has keyboard focus.
-- **v1.2.31** (4 December 2026; merged, not uploaded or tagged) — Subscriptions inbox: an opened
+- **v1.2.31** (4 December 2026; released as `v1.2.70`) — Subscriptions inbox: an opened
   row is dimmed once (55%) instead of twice (30%), and a row's ··· menu is opaque and clickable
   when the rows around it are dimmed.
-- **v1.2.30** (4 December 2026; merged, not uploaded or tagged) — popup accessibility: a visible
+- **v1.2.30** (4 December 2026; released as `v1.2.70`) — popup accessibility: a visible
   keyboard focus ring on the ten switches and the ✕ unblock buttons, an accessible name on every
   switch and on the Speed step menu, and a lighter empty-Blocked hint that passes contrast.
-- **v1.2.29** (4 December 2026; merged, not uploaded or tagged) — removes every comment from the
+- **v1.2.29** (4 December 2026; released as `v1.2.70`) — removes every comment from the
   code (the scripts, the stylesheet, the popup, the lint configs and the dev scripts), with no
   behaviour change; lint now fails on any new comment.
-- **v1.2.13 – v1.2.28** (7–10 October 2026; pushed and tagged `v1.2.28` on 11 October 2026, not yet
-  uploaded):
+- **v1.2.13 – v1.2.28** (7–10 October 2026; pushed and tagged `v1.2.28` on 11 October 2026; live in
+  the Chrome Web Store):
   - **1.2.13** — the popup drops its intro line and the long speed-keys explainer.
   - **1.2.14** — course progress reads YouTube's current playlist page again (it had silently stopped),
     every row of a very long list included, and never mixes in another playlist's videos; records
