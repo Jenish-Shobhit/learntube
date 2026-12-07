@@ -32,6 +32,8 @@ export const SHARED_HELPERS = [
   "readSpeedStep",
   "readSpeedKey",
   "hasOwn",
+  "blockTime",
+  "blockOther",
 ];
 
 export const ALLOWED_TO_DIFFER = [

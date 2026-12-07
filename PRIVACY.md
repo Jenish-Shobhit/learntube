@@ -30,7 +30,8 @@ the browser's standard `chrome.storage` API:
     YouTube video ids (only the ids, at most 50 per topic) of any videos you
     save to them;
   - `stars` — your per-creator star ratings;
-  - `blocked` — the list of channels you have blocked.
+  - `blocked` — the list of channels you have blocked, each by its @handle,
+    its id (`UC…`), or both, with the time you blocked it.
 
   So that a device still running an older LearnTube (before 1.2.22, when all
   of this lived in `settings`) keeps seeing your Library, `settings` also
@@ -103,9 +104,11 @@ first link to a channel). It writes the names it finds onto the row;
 LearnTube reads them, removes them at once, and compares them with your
 blocked list on your device. The script never runs on its own and watches
 nothing; it stores nothing and sends nothing. LearnTube keeps the answer only
-in memory, for as long as the page keeps that row, and if you block the
-channel from that row it saves the @handle (or the id, if YouTube gave no
-usable @handle) in your blocked list like any other block.
+in memory, for as long as the page keeps that row. If you block the channel
+from that row, it saves both the @handle and the id in your blocked list (or
+just the one it could learn). If the answer names a channel you have already
+blocked under one of its names, LearnTube adds the other name to that block,
+so it is matched on every page.
 
 All other network activity on the page is YouTube's own — exactly as it would
 be without the extension installed.

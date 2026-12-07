@@ -37,6 +37,35 @@ const SUBS_STUB = stubPage(
     "</div></ytd-rich-grid-renderer></div></ytd-browse>"
 );
 const HOME_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary"></div></ytd-browse>');
+const smokeChannel = (name) => ({ handle: `@smoke${name}`, id: `UCsmoke${name}`.padEnd(24, "0") });
+const BOTH = smokeChannel("both");
+const OLD = smokeChannel("old");
+const PAIR = smokeChannel("pair");
+const NUM = smokeChannel("num");
+const OTHER = smokeChannel("other");
+const ROW_DATA_SCRIPT =
+  "<script>Object.defineProperty(HTMLElement.prototype, 'rawProps', { get() { const d = this.dataset;" +
+  " if (!d.chid) return undefined; const browseEndpoint = d.base ? { browseId: d.chid, canonicalBaseUrl: d.base } : { browseId: d.chid };" +
+  " return { data: () => ({ contentId: d.vid, metadata: { lockupMetadataViewModel: { image: { decoratedAvatarViewModel:" +
+  " { rendererContext: { commandContext: { onTap: { innertubeCommand: { browseEndpoint } } } } } } } } }) }; } });" +
+  "document.addEventListener('click', (e) => { if (!e.target.closest('button.menu')) return;" +
+  " document.querySelector('ytd-popup-container').innerHTML = '<tp-yt-iron-dropdown style=\"display:block;position:fixed;top:0;left:0;width:240px;height:60px\">" +
+  "<ytd-menu-popup-renderer><div id=\"items\"><ytd-menu-service-item-renderer>Not interested</ytd-menu-service-item-renderer></div></ytd-menu-popup-renderer></tp-yt-iron-dropdown>'; });</script>";
+const channelRow = (vid, channel, kind) => {
+  const href = kind === "id" ? `/channel/${channel.id}` : `/${channel.handle}`;
+  const link = kind === "none" ? "" : `<a href="${href}">${channel.handle}</a>`;
+  const base = kind === "id" ? "" : ` data-base="/${channel.handle}"`;
+  return (
+    `<ytd-rich-item-renderer data-row="${vid}"><div id="content"><yt-lockup-view-model data-vid="${vid}" data-chid="${channel.id}"${base}>` +
+    `<div class="yt-lockup-view-model"><a class="yt-lockup-view-model__content-image" href="/watch?v=${vid}">thumbnail</a>` +
+    `<div class="yt-lockup-view-model__metadata"><div class="yt-lockup-metadata-view-model__metadata">${link}</div>` +
+    '<button class="menu" aria-label="More actions">⋮</button></div></div></yt-lockup-view-model></div></ytd-rich-item-renderer>'
+  );
+};
+const hashtagStub = (rows) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>stub</title>${ROW_DATA_SCRIPT}</head><body><ytd-app>` +
+  `<ytd-browse page-subtype="hashtag"><ytd-rich-grid-renderer><div id="contents">${rows.join("")}</div></ytd-rich-grid-renderer></ytd-browse>` +
+  "</ytd-app><ytd-popup-container></ytd-popup-container></body></html>";
 const MASTER_CLASS = "yt-rework";
 const MASTER_TOGGLE = "#master-toggle";
 const TIMEOUT = 15_000;
@@ -299,6 +328,145 @@ async function run() {
     await tab.unroute(`${ORIGIN}/`);
     await store.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("saved")])).catch(() => {});
     await store.close();
+  }
+
+  const keeper = await context.newPage();
+  watch(keeper, "the popup");
+  let hashtagRows = [];
+  try {
+    await keeper.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await tab.route(`${ORIGIN}/hashtag/smoke`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: hashtagStub(hashtagRows) })
+    );
+    const readBlocked = () => keeper.evaluate(async () => (await chrome.storage.sync.get("blocked")).blocked || {});
+    const blockedWrites = () => keeper.evaluate(() => globalThis.blockedWrites);
+    const setBlocked = async (blocked) => {
+      await keeper.evaluate(async (b) => {
+        const { settings } = await chrome.storage.sync.get("settings");
+        const plain = Object.assign({}, settings);
+        ["blockedCreators", "stars", "topics", "mirrorTag", "mirrorFrom"].forEach((k) => delete plain[k]);
+        await chrome.storage.sync.remove(["blocked", "stars", "topics"]);
+        await chrome.storage.sync.set(b ? { settings: plain, blocked: b } : { settings: plain });
+      }, blocked);
+      await keeper.waitForTimeout(200);
+      await keeper.evaluate(() => {
+        globalThis.blockedWrites = 0;
+        if (globalThis.countingWrites) return;
+        globalThis.countingWrites = true;
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === "sync" && changes.blocked) globalThis.blockedWrites++;
+        });
+      });
+    };
+    const pollBlocked = async (done) => {
+      let b = await readBlocked();
+      for (let i = 0; i < 60 && !done(b); i++) {
+        await keeper.waitForTimeout(100);
+        b = await readBlocked();
+      }
+      return b;
+    };
+    const openHashtag = async (rows) => {
+      hashtagRows = rows;
+      await tab.goto(`${ORIGIN}/hashtag/smoke`);
+      await tab.evaluate(() => globalThis.dispatchEvent(new Event("yt-navigate-finish")));
+    };
+    const rowStates = () =>
+      tab.evaluate(() =>
+        JSON.stringify(
+          Object.fromEntries(
+            [...document.querySelectorAll("ytd-rich-item-renderer")].map((r) => [r.dataset.row, document.defaultView.getComputedStyle(r).display === "none" ? "hidden" : "shown"])
+          )
+        )
+      );
+    const rowsAre = (want) =>
+      tab
+        .waitForFunction(
+          (expected) =>
+            Object.entries(expected).every(([vid, hidden]) => {
+              const row = document.querySelector(`ytd-rich-item-renderer[data-row="${vid}"]`);
+              return !!row && (document.defaultView.getComputedStyle(row).display === "none") === hidden;
+            }),
+          want,
+          { timeout: 5000 }
+        )
+        .then(
+          () => true,
+          () => false
+        );
+    const exactly = (b, want) => JSON.stringify(b) === JSON.stringify(want);
+
+    await setBlocked(null);
+    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    await tab.click('[data-row="smkboth0001"] button.menu');
+    await tab.click(".ytr-native-block");
+    let stored = await pollBlocked((b) => !!b[BOTH.handle]);
+    if (Object.keys(stored).length === 1 && new RegExp(`^\\d{13} ${BOTH.id}$`).test(stored[BOTH.handle]))
+      ok("block: blocking from a row that gives both names stores one entry carrying the @handle and the id");
+    else problem(`block: after blocking from a both-names row, storage holds ${JSON.stringify(stored)}`);
+    if (await rowsAre({ smkboth0001: true, smkboth0002: true, smkothr0001: false }))
+      ok("block: a row that names the channel only by its id is hidden at once, other channels stay");
+    else problem(`block: after blocking, the rows are ${await rowStates()}`);
+    await openHashtag([channelRow("smkboth0002", BOTH, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    if (await rowsAre({ smkboth0002: true, smkothr0001: false }))
+      ok("block: on a fresh hashtag-style page the id-only row of that channel is hidden");
+    else problem(`block: on a fresh hashtag-style page the rows are ${await rowStates()}`);
+
+    await setBlocked({ [OLD.handle]: 1700000000000 });
+    await openHashtag([channelRow("smkoldx0001", OLD, "none"), channelRow("smkoldx0002", OLD, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => typeof b[OLD.handle] === "string");
+    await keeper.waitForTimeout(1500);
+    stored = await readBlocked();
+    let writes = await blockedWrites();
+    if (exactly(stored, { [OLD.handle]: `1700000000000 ${OLD.id}` }) && writes === 1)
+      ok("block: an old one-name entry gains the id from a row that gives both names, in one write");
+    else problem(`block: an old one-name entry became ${JSON.stringify(stored)} after ${writes} write(s)`);
+    if (await rowsAre({ smkoldx0001: true, smkoldx0002: true, smkothr0001: false }))
+      ok("block: after that, the id-only row of the old entry's channel is hidden");
+    else problem(`block: after the old entry learned its id, the rows are ${await rowStates()}`);
+
+    await setBlocked({ [PAIR.handle]: 1700000000001, [PAIR.id]: 1700000000005 });
+    await openHashtag([channelRow("smkpair0001", PAIR, "none"), channelRow("smkothr0001", OTHER, "handle")]);
+    stored = await pollBlocked((b) => Object.keys(b).length === 1);
+    await keeper.waitForTimeout(500);
+    writes = await blockedWrites();
+    if (exactly(await readBlocked(), { [PAIR.handle]: `1700000000005 ${PAIR.id}` }) && writes === 1)
+      ok("block: two old entries for one channel become one, keeping the newer time, in one write");
+    else problem(`block: two old entries for one channel became ${JSON.stringify(stored)} after ${writes} write(s)`);
+
+    await setBlocked({ [BOTH.handle]: `1700000000010 ${BOTH.id}`, [BOTH.id]: 1700000000002, [NUM.handle]: 1700000000003 });
+    await openHashtag([channelRow("smkboth0001", BOTH, "handle"), channelRow("smkboth0002", BOTH, "id"), channelRow("smknumx0001", NUM, "handle")]);
+    const shownBefore = await rowsAre({ smkboth0001: true, smkboth0002: true, smknumx0001: true });
+    const list = await context.newPage();
+    watch(list, "the popup");
+    await list.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await list.locator(`button[data-unblock="${BOTH.handle}"]`).waitFor();
+    const listed = await list.locator(".blocked-key").allTextContents();
+    if (shownBefore && listed.join() === `${BOTH.handle},${NUM.handle}`)
+      ok("popup: a channel held under both names is listed once, by its @handle, newest first");
+    else problem(`popup: the blocked list reads [${listed}] (rows ${await rowStates()})`);
+    await list.click(`button[data-unblock="${BOTH.handle}"]`);
+    stored = await pollBlocked((b) => !b[BOTH.handle]);
+    if (exactly(stored, { [NUM.handle]: 1700000000003 }) && (await rowsAre({ smkboth0001: false, smkboth0002: false, smknumx0001: true })))
+      ok("popup: Unblock removes every entry for the channel and its rows come back");
+    else problem(`popup: after Unblock storage holds ${JSON.stringify(stored)} and the rows are ${await rowStates()}`);
+    await list.close();
+
+    await setBlocked({ [NUM.handle]: 1700000000003 });
+    await openHashtag([channelRow("smknumx0001", NUM, "handle"), channelRow("smknumx0002", NUM, "id"), channelRow("smkothr0001", OTHER, "handle")]);
+    const sameAsBefore = await rowsAre({ smknumx0001: true, smknumx0002: false, smkothr0001: false });
+    await keeper.waitForTimeout(1500);
+    stored = await readBlocked();
+    writes = await blockedWrites();
+    if (sameAsBefore && exactly(stored, { [NUM.handle]: 1700000000003 }) && writes === 0)
+      ok("block: an old list of plain times blocks by its names as before and is not rewritten");
+    else problem(`block: with an old-shape list the rows are ${await rowStates()}, storage ${JSON.stringify(stored)}, ${writes} write(s)`);
+  } catch (e) {
+    problem(`two-name block check: ${e.message.split("\n")[0]}`);
+  } finally {
+    await tab.unroute(`${ORIGIN}/hashtag/smoke`).catch(() => {});
+    await keeper.evaluate(() => chrome.storage.sync.remove("blocked")).catch(() => {});
+    await keeper.close();
   }
 
   if (offOrigin.length) {
