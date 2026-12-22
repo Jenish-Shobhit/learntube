@@ -218,6 +218,11 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.0** (not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
+  playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
+  dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
+  Resume, Previous, Next and Up next follow that order. So does autoplay: on the real site YouTube
+  went on to its own next video when a lecture ended, whatever order the course was in.
 - **v1.2.71** (23 December 2026; not released yet) — LearnTube fits YouTube's new watch page, and
   YouTube's holiday logos no longer draw through the wordmark. YouTube's logo has a second part for
   drawings and animations, which LearnTube did not hide; it does now, and the slide-out menu shows the

@@ -395,6 +395,36 @@ async function run() {
     const doodle = await tab.locator("ytd-yoodle-renderer").isVisible();
     if (doodle) problem("top bar: a YouTube doodle shows behind the LearnTube wordmark");
     else ok("top bar: a YouTube doodle stays hidden behind the LearnTube wordmark");
+    await tab.click(".ytr-card-name");
+    const orderIs = (want) =>
+      tab
+        .waitForFunction(
+          (expected) => [...document.querySelectorAll(".ytr-lec-title")].map((el) => parseInt(el.textContent, 10)).join() === expected,
+          want.join(),
+          { timeout: 5000 }
+        )
+        .then(() => true, () => false);
+    const organize = async (text) => {
+      await tab.click(".ytr-module-organize");
+      await tab.locator(".ytr-module-menu button", { hasText: text }).click();
+    };
+    const started = await orderIs(COURSE_ORDER);
+    await organize("By number in title");
+    const sorted = await orderIs([1, 2, 3, 4]);
+    await tab.focus(`[data-lecture-id="${lectureId(4)}"] .ytr-lec-mark`);
+    await tab.keyboard.press("Shift+Tab");
+    await tab.keyboard.press("Alt+ArrowUp");
+    const moved = await orderIs([1, 2, 4, 3]);
+    await tab.reload();
+    await tab.click(".ytr-card-name");
+    const kept = await orderIs([1, 2, 4, 3]);
+    if (started && sorted && moved && kept) ok("course: lectures sort by number, move with Alt+Up, and keep that order after a reload");
+    else problem(`course: order checks were start ${started}, by number ${sorted}, moved ${moved}, after reload ${kept}`);
+    await organize("Remove from topic");
+    await tab.waitForFunction(() => !document.querySelector(".ytr-module"));
+    await tab.locator("#ytr-saved-toast button").click();
+    if (await orderIs([1, 2, 4, 3])) ok("course: a removed playlist comes back in its order with Undo");
+    else problem("course: Undo did not bring the removed playlist back in its order");
 
     await tab.goto(`${ORIGIN}/watch?v=${lectureId(2)}&list=${COURSE_LIST}`);
     await tab.waitForSelector(".ytr-pill-next");
@@ -404,6 +434,37 @@ async function run() {
     }));
     if (rail.shown === "description" && rail.room === "64px") ok("lecture page: YouTube's side rail keeps only Description and has its own space");
     else problem(`lecture page: the side rail shows "${rail.shown}" with ${rail.room} of space, expected description and 64px`);
+    const steered = await tab.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const app = document.querySelector("ytd-app");
+          const seen = [];
+          app.addEventListener("yt-navigate", (e) => seen.push(e.detail?.endpoint?.watchEndpoint?.videoId));
+          document.querySelector("video").dispatchEvent(new Event("ended"));
+          app.dispatchEvent(
+            new CustomEvent("yt-navigate", { bubbles: true, detail: { endpoint: { watchEndpoint: { videoId: "youtubepick" } } } })
+          );
+          setTimeout(() => resolve(seen.join()), 200);
+        })
+    );
+    if (steered === lectureId(4)) ok("course: when a lecture ends, autoplay follows the course order");
+    else problem(`course: when a lecture ended, the page went to "${steered}", expected ${lectureId(4)}`);
+
+    await tab.goto(`${ORIGIN}/watch?v=${lectureId(1)}&list=${COURSE_LIST}`);
+    await tab.waitForSelector(".ytr-pill-next");
+    const carriedOn = await tab.evaluate(
+      () =>
+        new Promise((resolve) => {
+          document
+            .querySelector("ytd-app")
+            .addEventListener("yt-navigate", (e) => resolve(e.detail?.endpoint?.watchEndpoint?.videoId));
+          document.getElementById("movie_player").classList.add("ended-mode");
+          document.querySelector("video").dispatchEvent(new Event("ended"));
+          setTimeout(() => resolve("nothing"), 3000);
+        })
+    );
+    if (carriedOn === lectureId(2)) ok("course: the next lecture plays even when YouTube has nothing after the one that ended");
+    else problem(`course: with no next video from YouTube, the page went to "${carriedOn}", expected ${lectureId(2)}`);
   } catch (e) {
     problem(`course check: ${e.message.split("\n")[0]}`);
   } finally {

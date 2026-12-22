@@ -1125,6 +1125,28 @@ html.yt-rework #yt-rework-learning .ytr-grip:active {
   cursor: grabbing;
 }
 
+html.yt-rework #yt-rework-learning .ytr-module-head,
+html.yt-rework #yt-rework-learning .ytr-lec {
+  position: relative;
+}
+html.yt-rework #yt-rework-learning .ytr-module .ytr-grip {
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 6px 4px;
+}
+html.yt-rework #yt-rework-learning .ytr-module-head:hover .ytr-grip,
+html.yt-rework #yt-rework-learning .ytr-lec:hover .ytr-grip,
+html.yt-rework #yt-rework-learning .ytr-lec:focus-visible .ytr-grip {
+  opacity: 0.8;
+}
+html.yt-rework #yt-rework-learning .ytr-module.is-dragging,
+html.yt-rework #yt-rework-learning .ytr-lec.is-dragging {
+  opacity: 0.4;
+}
+
 html.yt-rework #yt-rework-learning .ytr-card.is-dragging {
   opacity: 0.4;
   transform: scale(0.98);
@@ -1324,6 +1346,40 @@ html.yt-rework #yt-rework-learning .ytr-module-meta {
 }
 html.yt-rework #yt-rework-learning .ytr-module-count {
   color: var(--lt-text-3);
+}
+html.yt-rework #yt-rework-learning .ytr-module-head .ytr-card-ovf-btn {
+  padding: 0;
+  font-size: var(--lt-fs-xs);
+  font-weight: 600;
+  color: var(--lt-text-2);
+  opacity: 1;
+}
+html.yt-rework #yt-rework-learning .ytr-module-head .ytr-card-ovf-btn:hover {
+  color: var(--lt-text);
+}
+html.yt-rework #yt-rework-learning .ytr-module-menu {
+  min-width: 190px;
+}
+html.yt-rework #yt-rework-learning .ytr-module-menu .ytr-card-menu-item[aria-checked] {
+  padding-left: 28px;
+  position: relative;
+}
+html.yt-rework #yt-rework-learning .ytr-module-menu .ytr-card-menu-item[aria-checked="true"]::before {
+  content: "✓" / "";
+  position: absolute;
+  left: 11px;
+  color: var(--lt-accent);
+}
+html.yt-rework #yt-rework-learning .ytr-card-menu-hint {
+  padding: 4px 11px 7px;
+  font-size: var(--lt-fs-2xs);
+  color: var(--lt-text-3);
+  white-space: nowrap;
+}
+html.yt-rework #yt-rework-learning .ytr-card-menu-line {
+  height: 1px;
+  margin: var(--lt-space-1) 0;
+  background: var(--lt-hairline);
 }
 html.yt-rework #yt-rework-learning .ytr-module-open {
   font-size: var(--lt-fs-xs);

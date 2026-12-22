@@ -78,7 +78,19 @@ install steps, see the [README](../README.md).
   the end once and LearnTube records each row as it loads). Progress is
   otherwise read off YouTube's own resume bars, only for playlists you've
   added, and you can tick (or un-tick) a lecture by hand when the scrape and
-  reality disagree. Videos you save to a topic from the inbox are counted on
+  reality disagree. **Organize ▾**, beside each playlist in a course, sets the
+  order of its lectures: YouTube's own, **Reversed**, or **By number in title**
+  (offered when most titles carry a number, such as "9. …" or "Chapter 9";
+  unnumbered videos stay next to their neighbours). For an order of your own,
+  drag a lecture by the ⋮⋮ handle that shows on hover, or press Alt+↑ / Alt+↓ on
+  it; that becomes **My order**, and videos added to the playlist later go to its
+  end. The same menu moves a playlist up or down in the course (or drag its
+  handle) and removes it, with **Undo**. Continue, Resume, Previous, Next and
+  Up next follow the order you chose, and so does autoplay: when a lecture ends,
+  the next one in your order plays, and nothing plays after the last. With
+  YouTube's order, autoplay is YouTube's own. The chosen sort syncs; the list
+  behind **My order** is kept on this device, and another device shows YouTube's
+  order in its place until you arrange it there. Videos you save to a topic from the inbox are counted on
   its card ("3 of 12 lectures · 2 saved", or "2 saved videos" for a topic
   without playlists) and listed, newest first, under **Saved videos** in the
   course: tick one done, open it, or **Remove** it (with **Undo**). A video
