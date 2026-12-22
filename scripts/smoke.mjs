@@ -48,7 +48,10 @@ const COURSE_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary">
 const railButton = (name, path) =>
   `<toggle-button-view-model data-rail="${name}"><button>${name}<svg><path d="${path}"></path></svg></button></toggle-button-view-model>`;
 const LECTURE_STUB = stubPage(
-  '<ytd-watch-flexy show-fixed-side-menu><div id="columns"><div id="movie_player"><video></video></div><div id="below"></div></div>' +
+  '<ytd-watch-flexy show-fixed-side-menu><div id="columns"><div id="movie_player"><video></video></div><div id="below"></div>' +
+    '<div id="secondary"><div id="secondary-inner"><div id="panels"><ytd-engagement-panel-section-list-renderer target-id="engagement-panel-searchable-transcript"' +
+    ' visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN">transcript</ytd-engagement-panel-section-list-renderer></div>' +
+    '<div id="chat-container"><ytd-live-chat-frame collapsed>chat</ytd-live-chat-frame></div></div></div></div>' +
     '<div id="fixed-side-menu">' +
     railButton("description", "M12 1") +
     railButton("comments", "M1 6a4 4 0 014-4h14a4 4 0 014 4v10") +
@@ -434,6 +437,21 @@ async function run() {
     }));
     if (rail.shown === "description" && rail.room === "64px") ok("lecture page: YouTube's side rail keeps only Description and has its own space");
     else problem(`lecture page: the side rail shows "${rail.shown}" with ${rail.room} of space, expected description and 64px`);
+    const side = await tab.evaluate(() => {
+      const panel = document.querySelector("#panels > *");
+      const chat = document.querySelector("ytd-live-chat-frame");
+      const seen = (el) => !!el.offsetHeight;
+      const closed = seen(document.getElementById("secondary"));
+      panel.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
+      const opened = seen(panel);
+      panel.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_HIDDEN");
+      chat.removeAttribute("collapsed");
+      const chatting = seen(chat);
+      chat.setAttribute("collapsed", "");
+      return { closed, opened, chatting };
+    });
+    if (!side.closed && side.opened && side.chatting) ok("lecture page: the side column is hidden until a panel or live chat is opened, then it shows");
+    else problem(`lecture page: side column shown while closed ${side.closed}, with a panel open ${side.opened}, with chat open ${side.chatting}`);
     const steered = await tab.evaluate(
       () =>
         new Promise((resolve) => {

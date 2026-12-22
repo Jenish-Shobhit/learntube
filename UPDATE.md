@@ -235,6 +235,16 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.2** (23 December 2026; not released yet) — Panels beside a video open again. v1.3.1 broke them:
+  one of its shortened style rules looked for an open panel in the wrong place, so the side column
+  stayed hidden and Description, Chapters, the transcript and sometimes live chat opened with no
+  width. The comparison made for v1.3.1 never had a panel open, so it did not show this. v1.3.2 goes
+  back to the v1.3.0 style sheet and changes only the twelve selectors that cost the most; the merging of
+  repeated rules in v1.3.1 is undone. Rule tries on the test pages, v1.3.0 to v1.3.2: Subscriptions
+  298,390 to 83,530, playlist page 294,872 to 36,615, lecture page 58,422 to 281, Home 43,305 to
+  1,106. Every selector of the old and the new sheet was also turned into elements it matches (and
+  elements its exceptions exclude) and compared; only the selectors changed on purpose differ. The
+  smoke test now opens a panel and live chat.
 - **v1.3.1** (23 December 2026; not released yet) — Pages do far less style work, and look the same.
   Chrome files each style rule under the last thing its selector names. Some of LearnTube's rules
   named nothing there (`> *`, `:has(…)`), so Chrome tried them on every element of every page, also on
