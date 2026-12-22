@@ -422,7 +422,7 @@ export const SCENARIOS = {
   subscriptions: {
     path: "/feed/subscriptions",
     about: "Subscriptions inbox: 300 rows (lockups, a Shorts shelf, collab and ad rows); +50 rows per batch",
-    expect: ["#ytr-subs-header", 'ytd-browse[page-subtype="subscriptions"] [data-ytr-mailrow]'],
+    expect: ["#ytr-subs-header", 'ytd-browse[page-subtype="subscriptions"] [data-ytr-vid]'],
     rows: 300,
     batchSize: 50,
     batches: 4,

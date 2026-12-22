@@ -4012,8 +4012,6 @@ const mountLearningHomeWithRetry = makeBoundedRetry(
 window.addEventListener("popstate", mountLearningHome);
 window.addEventListener("yt-navigate-finish", mountLearningHome);
 
-const MAILROW_FLAG = "data-ytr-mailrow";
-
 function subsBrowse() {
   return document.querySelector('ytd-browse[page-subtype="subscriptions"]');
 }
@@ -4044,7 +4042,9 @@ function decorateSubscriptions() {
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
-    for (const top of tops) if (browse.contains(top) && dressSubsTop(top, ads.has(top) || !!top.closest(SUBS_AD_SLOTS))) done = false;
+    const anyAd = ads.size > 0;
+    for (const top of tops)
+      if (browse.contains(top) && dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
   }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -4099,9 +4099,11 @@ function dressSubsRow(row, top, shell) {
     const el = bylineTitleElement(byline);
     const title = bylineTitle(el);
     const fresh = [];
-    const known = byline.querySelector(".ytr-stars, .ytr-ovf");
-    const stars = known && byline.querySelector(".ytr-stars");
-    const ovf = known && byline.querySelector(".ytr-ovf");
+    let stars = null;
+    let ovf = null;
+    for (const child of byline.children)
+      if (child.classList.contains("ytr-stars")) stars ||= child;
+      else if (child.classList.contains("ytr-ovf")) ovf ||= child;
     if (stars && chan) drawSubsStars(stars, chan, name);
     else if (chan) fresh.push(buildStarControl(chan, name));
     if (!ovf) fresh.push(buildOverflowControl(inSavedRow(byline), title));
@@ -4120,13 +4122,8 @@ function dressSubsRow(row, top, shell) {
 function stampSubsRow(row, vid, chan) {
   const wasVid = row.getAttribute("data-ytr-vid");
   const wasChan = row.getAttribute("data-ytr-chan");
-  if (!vid && wasVid) {
-    row.removeAttribute("data-ytr-vid");
-    row.removeAttribute(MAILROW_FLAG);
-  } else if (vid !== wasVid) {
-    row.setAttribute("data-ytr-vid", vid);
-    row.setAttribute(MAILROW_FLAG, "1");
-  }
+  if (!vid && wasVid) row.removeAttribute("data-ytr-vid");
+  else if (vid !== wasVid) row.setAttribute("data-ytr-vid", vid);
   if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
   else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
   markSubsRow(row, vid, chan);
@@ -4147,7 +4144,7 @@ function markSubsRow(row, vid, chan) {
   applyReadState(row, vid);
   if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
     markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
-  const star = chan && String(starsCache[chan] || 0);
+  const star = chan && starsCache[chan] ? String(starsCache[chan]) : null;
   if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
 }
 
@@ -7117,6 +7114,7 @@ let starsSelfWrite = false;
 function normalizeChannelKey(href) {
   if (!href) return null;
   if (/^\/@[\w.-]+$/.test(href)) return href.slice(1).toLowerCase();
+  if (/^\/channel\/UC[\w-]+$/.test(href)) return href.slice(9);
   let path = href;
   try {
     path = new URL(href, location.origin).pathname;
@@ -7203,7 +7201,7 @@ function fillStars(stars) {
       );
   }
   stars.append(fiveStars.cloneNode(true));
-  paintStars(stars);
+  if (starRatings.get(stars).rating) paintStars(stars);
 }
 
 function paintStars(stars) {
@@ -8071,7 +8069,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
         document.documentElement.removeAttribute("data-ytr-peek-view");
         const STAMPS = [
           "data-ytr-blocked", "data-ytr-chan", "data-ytr-vid", "data-ytr-read",
-          "data-ytr-mailrow", "data-ytr-star", "data-ytr-archived", "data-ytr-saved",
+          "data-ytr-star", "data-ytr-archived", "data-ytr-saved",
         ];
         document
           .querySelectorAll(STAMPS.map((a) => "[" + a + "]").join(","))
