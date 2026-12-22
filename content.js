@@ -1818,23 +1818,22 @@ let playlistRowsRootSeen = null;
 let playlistRowEditCount = 0;
 const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
 
+function forgetPlaylistRowsIn(el) {
+  if (el.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(el);
+  if (el.firstElementChild)
+    for (const row of el.querySelectorAll(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(row);
+}
+
 function forgetEditedPlaylistRows(records) {
   if (records.length) playlistRowEditCount++;
+  let top = null;
   for (const rec of records) {
     const node = rec.target;
+    if (top && top.contains(node)) continue;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    let row = el && el.closest(PLAYLIST_ANY_ROWS);
-    while (row) {
-      playlistRowsKnown.delete(row);
-      row = row.parentElement && row.parentElement.closest(PLAYLIST_ANY_ROWS);
-    }
-    for (const added of rec.addedNodes) {
-      if (added.nodeType !== Node.ELEMENT_NODE) continue;
-      if (added.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(added);
-      added
-        .querySelectorAll(PLAYLIST_ANY_ROWS)
-        .forEach((inner) => playlistRowsKnown.delete(inner));
-    }
+    top = el && topRow(el, PLAYLIST_ANY_ROWS);
+    if (top) forgetPlaylistRowsIn(top);
+    for (const added of rec.addedNodes) if (added.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(added);
   }
 }
 
@@ -4040,7 +4039,7 @@ function decorateSubscriptions() {
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
-    for (const top of tops) if (browse.contains(top) && dressSubsTop(top, ads.has(top))) done = false;
+    for (const top of tops) if (browse.contains(top) && dressSubsTop(top, ads.has(top) || !!top.closest(SUBS_AD_SLOTS))) done = false;
   }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -4169,7 +4168,7 @@ function restampSubsRowsAt(node) {
       .join();
   const was = stamps();
   const top = topRow(node, SUBS_ROW_TAGS);
-  if (top) dressSubsTop(top, !!top.querySelector(SUBS_AD_SLOTS));
+  if (top) dressSubsTop(top, !!(top.closest(SUBS_AD_SLOTS) || top.querySelector(SUBS_AD_SLOTS)));
   return stamps() !== was;
 }
 
@@ -4232,6 +4231,7 @@ function makeFeedWatch(rowTags, observable, pass) {
     let target = null;
     let top = null;
     for (const record of records) {
+      if (top && top.contains(record.target)) continue;
       if (record.type === "childList" && !record.removedNodes.length && allOwnControls(record.addedNodes)) continue;
       if (record.target !== target) {
         target = record.target;
@@ -4417,6 +4417,7 @@ function decorateHome() {
       row.toggleAttribute("data-ytr-blocked", blocked);
       done = false;
     }
+    if (blocked === false) unblockOnlyLockup(row);
     if (peekOn || row.hasAttribute("data-ytr-vid")) {
       const vid = subsRowVideoId(row);
       if (vid !== row.getAttribute("data-ytr-vid")) {
@@ -4430,6 +4431,11 @@ function decorateHome() {
   for (const row of waiting) if (!currentAnswer(row)) homeFeed.again(row);
   homeFeed.settle();
   return done;
+}
+
+function unblockOnlyLockup(row) {
+  const lockup = row.querySelector(BLOCKED_LOCKUP);
+  if (lockup && holdsOnly(row, lockup)) markBlocked(lockup, false);
 }
 
 function restampLockupsBlocked(row) {
@@ -4754,6 +4760,7 @@ function stampWaitingRows(asks, waiting, teach) {
       row.toggleAttribute("data-ytr-blocked", blocked);
       changed = true;
     }
+    if (!blocked) unblockOnlyLockup(row);
   }
   return changed;
 }
@@ -4830,12 +4837,13 @@ function restampBlocked(quiet) {
   if (hb && !homeLeft)
     for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
       const lockup = row.querySelector("yt-lockup-view-model");
-      const key = blockRowChannelKey(lockup || row);
+      const only = !!lockup && holdsOnly(row, lockup);
+      const key = blockRowChannelKey(only ? lockup : row);
       const own = row.getAttribute("data-ytr-chan") || key;
-      if (lockup && own === key && holdsOnly(row, lockup)) {
+      if (only && own === key) {
         done.add(lockup);
         stampBlockedRow(lockup, key, forms, asks, waiting, teach, row);
-      } else stampBlockedRow(row, own || blockRowChannelKey(row), forms, asks, waiting, teach);
+      } else stampBlockedRow(row, own, forms, asks, waiting, teach);
     }
   const plain = location.pathname === "/" || location.pathname === "/watch";
   const rows = document.querySelectorAll(`:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)`);

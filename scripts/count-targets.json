@@ -1,0 +1,42 @@
+{
+  "subscriptions": {
+    "load": 76000,
+    "lookups": 4400,
+    "writes": 4300,
+    "batch": 3800,
+    "styleTries": 120000
+  },
+  "home": {
+    "load": 15000,
+    "lookups": 640,
+    "writes": 290,
+    "batch": 1200,
+    "styleTries": 8300
+  },
+  "watch": {
+    "load": 25000,
+    "lookups": 1300,
+    "writes": 80,
+    "batch": 110,
+    "styleTries": 17000
+  },
+  "playlist": {
+    "load": 32000,
+    "lookups": 1800,
+    "writes": 40,
+    "batch": 4600,
+    "styleTries": 58000
+  },
+  "home-feed": {
+    "load": 9900,
+    "lookups": 670,
+    "writes": 120,
+    "batch": 2700,
+    "styleTries": 24000
+  },
+  "size": {
+    "content": 255,
+    "css": 106,
+    "gzip": 87
+  }
+}
