@@ -1542,22 +1542,11 @@ function playlistRowLinkFor(renderer) {
 }
 
 function progressBarFor(renderer) {
+  if (!renderer.querySelector(':is(#progress), [class*="ProgressBarSegment" i]')) return null;
   return (
-    rowPartWithId(
-      renderer,
-      "progress",
-      "ytd-thumbnail-overlay-resume-playback-renderer :is(#progress)"
-    ) ||
-    rowPartWithId(
-      renderer,
-      "progress",
-      "yt-thumbnail-overlay-progress-bar-view-model :is(#progress)"
-    ) ||
-    rowPartWithId(
-      renderer,
-      "progress",
-      ":is(#progress).ytd-thumbnail-overlay-resume-playback-renderer"
-    ) ||
+    renderer.querySelector("ytd-thumbnail-overlay-resume-playback-renderer :is(#progress)") ||
+    renderer.querySelector("yt-thumbnail-overlay-progress-bar-view-model :is(#progress)") ||
+    renderer.querySelector(":is(#progress).ytd-thumbnail-overlay-resume-playback-renderer") ||
     renderer.querySelector('[class*="ProgressBarSegment" i]')
   );
 }
@@ -1650,17 +1639,16 @@ function linesUp(prev, fresh) {
   let last = 0;
   for (let i = 0; i < fresh.length; i++) {
     const f = fresh[i];
-    const p = i < prev.length ? prev[i] : f;
-    if (
-      p.id !== f.id ||
-      !(f.ratio <= p.ratio) ||
-      (f.watched && !p.watched) ||
-      (f.title && f.title !== p.title) ||
-      (f.duration && f.duration !== p.duration) ||
-      (f.order && f.order !== p.order) ||
-      p.order < last
-    )
-      return false;
+    const p = prev[i] || f;
+    const same =
+      p.id === f.id &&
+      f.ratio <= p.ratio &&
+      !!f.watched <= !!p.watched &&
+      (f.title || p.title) === p.title &&
+      (f.duration || p.duration) === p.duration &&
+      (f.order || p.order) === p.order &&
+      !(p.order < last);
+    if (!same) return false;
     last = p.order || last;
   }
   return true;
@@ -4125,11 +4113,15 @@ function dressSubsRow(row, top, shell) {
 function stampSubsRow(row, vid, chan) {
   const wasVid = row.getAttribute("data-ytr-vid");
   const wasChan = row.getAttribute("data-ytr-chan");
-  if (vid !== wasVid) {
-    markRow(row, "data-ytr-vid", vid);
-    markRow(row, MAILROW_FLAG, vid && "1");
+  if (!vid && wasVid) {
+    row.removeAttribute("data-ytr-vid");
+    row.removeAttribute(MAILROW_FLAG);
+  } else if (vid !== wasVid) {
+    row.setAttribute("data-ytr-vid", vid);
+    row.setAttribute(MAILROW_FLAG, "1");
   }
-  if (chan !== wasChan) markRow(row, "data-ytr-chan", chan);
+  if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
+  else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
   markSubsRow(row, vid, chan);
   if (savedIndex().size || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
   if (vid === wasVid && chan === wasChan) return false;
@@ -4148,7 +4140,8 @@ function markSubsRow(row, vid, chan) {
   applyReadState(row, vid);
   if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
     markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
-  if (chan || row.hasAttribute("data-ytr-star")) markRow(row, "data-ytr-star", chan && String(starsCache[chan] || 0));
+  const star = chan && String(starsCache[chan] || 0);
+  if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
 }
 
 function refreshSubsRows(browse) {
