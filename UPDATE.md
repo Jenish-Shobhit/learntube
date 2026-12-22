@@ -62,6 +62,25 @@ The pages only imitate YouTube's structure (no YouTube script runs; requests nev
 Use the numbers to see relative cost and regressions between versions, not as what users see on the
 real site.
 
+**Counting work (about a minute, not part of CI).** Milliseconds change with whatever else the computer
+is doing. These counts hardly do, so they show a slowdown of a few percent:
+
+```sh
+npm run count                             # every page once, next to v1.3.0
+npm run count -- --runs 4 --top 20        # usual and worst of four runs, and the busiest functions and rules
+npm run count -- --check                  # fails when a count passes its limit in scripts/count-targets.json
+npm run count -- --scenario watch --from ../other-checkout    # one page, with another version's files
+```
+
+A step is one function call or one branch taken in LearnTube's own scripts. `load`, `batch` (rows added
+by scrolling), `idle` (three seconds of nothing), `input` (scrolling, moving the mouse, a key),
+`playing` (two seconds of a video's controls moving) and `pageChange` (leaving a page and coming back)
+are steps. `lookups`, `writes` and `measures` are element searches, attribute writes and size reads;
+`forcedLayouts` are layouts Chrome had to do early because LearnTube asked for a size; `leftNodes` and
+`leftListeners` are what a page change leaves in memory; `storedKB` is what is saved; `styleTries` is how
+often Chrome tried one of LearnTube's style rules. Go by the worst of several runs. A step is not a
+unit of time, so check a change that matters with `npm run bench` as well.
+
 One stylesheet rule came out of these measurements, and `npm run lint` enforces it: **do not end a
 selector in a bare `:is(…)` or `:where(…)`**, as in `html.yt-rework ytd-browse :is(.a, .b)`. Chrome
 files each rule under the class, id or tag of its last part and tries it only on elements that have
