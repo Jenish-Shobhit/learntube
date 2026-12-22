@@ -235,6 +235,16 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.1** (23 December 2026; not released yet) — Pages do far less style work, and look the same.
+  Chrome files each style rule under the last thing its selector names. Some of LearnTube's rules
+  named nothing there (`> *`, `:has(…)`), so Chrome tried them on every element of every page, also on
+  pages they were not meant for. They now name the element. Counted on the test pages with
+  `npm run count`, rule tries fell from 298,390 to 39,033 on Subscriptions, 294,872 to 15,926 on a
+  playlist page, 58,422 to 1,446 on a lecture page and 43,305 to 2,586 on Home. Repeated rules are
+  merged: the style sheet went from 102 KB to 84 KB. Every computed style of every element was compared between
+  the old and the new sheet on the test pages (dark, narrow, right-to-left, reduced motion, hover,
+  focus, menus open) and on six real YouTube pages, signed out. The only difference is on rows of
+  blocked channels in the Home feed's List view, which were hidden before and still are.
 - **v1.3.0** (23 December 2026; not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
   playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
   dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
