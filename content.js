@@ -328,6 +328,10 @@ function canonJSON(value) {
   );
 }
 
+function sameJSON(a, b) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b) || canonJSON(a) === canonJSON(b);
+}
+
 function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
@@ -379,10 +383,10 @@ function mirrorTag(settings) {
 
 const MIRROR_FROM = "mirrorFrom";
 
-function withoutFrom(settings) {
-  const s = Object.assign({}, settings);
-  delete s[MIRROR_FROM];
-  return s;
+function sameSettings(a, b) {
+  return Object.keys(Object.assign({}, a, b)).every(
+    (k) => k === MIRROR_FROM || (hasOwn(a, k) === hasOwn(b, k) && sameJSON(a[k], b[k]))
+  );
 }
 
 function mirrorIsForeign(settings) {
@@ -400,7 +404,7 @@ function mirrorOf(key, value) {
   });
 }
 
-function withMirror(settings, kinds) {
+function withMirror(settings, kinds, tagHolds) {
   const base = Object.assign({}, settings);
   Object.keys(LEGACY_FIELD).forEach((k) => delete base[LEGACY_FIELD[k]]);
   delete base[MIRROR_TAG];
@@ -412,7 +416,13 @@ function withMirror(settings, kinds) {
     tiers[i].forEach((k) => {
       if (!isEmptyKind(mirrored[k])) s[LEGACY_FIELD[k]] = mirrored[k];
     });
-    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) s[MIRROR_TAG] = mirrorTag(s);
+    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) {
+      const same =
+        tagHolds &&
+        hasOwn(settings, MIRROR_TAG) &&
+        tiers[0].every((k) => sameJSON(s[LEGACY_FIELD[k]], settings[LEGACY_FIELD[k]]));
+      s[MIRROR_TAG] = same ? settings[MIRROR_TAG] : mirrorTag(s);
+    }
     if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
   }
 }
@@ -510,7 +520,7 @@ function restItems(res, key, fn, extras) {
     const write =
       res[k] === undefined
         ? hasOwn(s0, LEGACY_FIELD[k]) || !isEmptyKind(v)
-        : canonJSON(v) !== canonJSON(res[k]);
+        : !sameJSON(v, res[k]);
     if (write && syncBytes(k, v) > ITEM_CAP) {
       stuck[k] = true;
       v = plain;
@@ -526,8 +536,8 @@ function restItems(res, key, fn, extras) {
   }
   if (!s) return { items, stuck: isStuck };
   if (!isStuck) {
-    const want = withMirror(s, kinds);
-    if (key === SETTINGS_KEY || canonJSON(withoutFrom(want)) !== canonJSON(withoutFrom(s0))) {
+    const want = withMirror(s, kinds, !foreign);
+    if (key === SETTINGS_KEY || !sameSettings(want, s0)) {
       want[MIRROR_FROM] = fingerprint(s0);
       if (fitsItem(want, res, kinds) || key === SETTINGS_KEY) items[SETTINGS_KEY] = want;
     }
@@ -552,7 +562,7 @@ function followField(next, key, value, change) {
       (t) => !(t && was.has(t.id) && !now.has(t.id))
     );
     change.after.forEach((t) => {
-      if (!t || (was.has(t.id) && canonJSON(was.get(t.id)) === canonJSON(t))) return;
+      if (!t || (was.has(t.id) && sameJSON(was.get(t.id), t))) return;
       const m = mirrorOf(TOPICS_KEY, [t])[0];
       const i = v.findIndex((x) => x && x.id === t.id);
       if (i < 0) return v.push(m);
@@ -639,8 +649,7 @@ const SYNC_FRESH_TRIES = 4;
 const BACKGROUND_WRITE = "background";
 
 function sameAsRead(key, value, read) {
-  if (key !== SETTINGS_KEY) return canonJSON(value) === canonJSON(read);
-  return !!read && canonJSON(withoutFrom(value)) === canonJSON(withoutFrom(read));
+  return key === SETTINGS_KEY ? !!read && sameSettings(value, read) : sameJSON(value, read);
 }
 
 function writeSync(key, fn, done, quiet) {
@@ -745,7 +754,8 @@ function dropExtras(done) {
 
 function needsMigrate(raw) {
   const s = raw[SETTINGS_KEY];
-  if (!s || typeof s !== "object" || canonJSON(s) === migrateRefused) return false;
+  if (!s || typeof s !== "object") return false;
+  if (migrateRefused !== null && canonJSON(s) === migrateRefused) return false;
   return Object.keys(restItems(raw, null).items).length > 0;
 }
 
@@ -1249,7 +1259,7 @@ function writeSavedRecord(videoId, opts) {
   writeLocal(SAVED_KEY, (saved) => {
     const cur = saved[videoId] && typeof saved[videoId] === "object" ? saved[videoId] : null;
     const rec = opts.record ? restoredRecord(opts.record, cur) : savedRecordFrom(cur, opts.info);
-    if (cur && canonJSON(cur) === canonJSON(rec)) return false;
+    if (cur && sameJSON(cur, rec)) return false;
     saved[videoId] = rec;
     return true;
   });
