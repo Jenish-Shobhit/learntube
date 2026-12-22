@@ -123,57 +123,37 @@ function syncBytes(key, value) {
 }
 
 function jsonBytes(v) {
-  if (v === null) return 4;
-  if (typeof v === "boolean") return v ? 4 : 5;
-  if (typeof v === "number") {
-    if (!isFinite(v)) return 4;
-    if (Number.isInteger(v) && v >= -2147483648 && v <= 2147483647) return String(v).length;
-    const a = Math.abs(v);
-    if (a >= 1e12 || a < 1e-6) return v.toExponential().length;
-    const t = String(v);
-    return t.length + (/[.e]/.test(t) ? 0 : 2);
+  const text = JSON.stringify(v);
+  if (!text) return 0;
+  let n = new TextEncoder().encode(text).length;
+  for (const odd of text.match(/[<\u2028\u2029]|\\(?:ud[89a-f]..|.)/g) || []) {
+    if (odd === "<") n += 5;
+    else if (odd.length === 1) n += 3;
+    else if (odd.length === 6) n -= 3;
   }
-  if (typeof v === "string") {
-    let n = 2;
-    for (let i = 0; i < v.length; i++) {
-      const c = v.charCodeAt(i);
-      if (c === 0x22 || c === 0x5c || c === 8 || c === 9 || c === 10 || c === 12 || c === 13) n += 2;
-      else if (c < 0x20 || c === 0x3c || c === 0x2028 || c === 0x2029) n += 6;
-      else if (c < 0x80) n += 1;
-      else if (c < 0x800) n += 2;
-      else if (c >= 0xd800 && c < 0xdc00 && (v.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-        n += 4;
-        i++;
-      } else n += 3;
-    }
-    return n;
+  const noStrings = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, "");
+  for (const num of noStrings.match(/-?\d[\d.e+-]{8,}|-?\d+[.e][\d.e+-]*/g) || []) {
+    const x = Number(num);
+    if (Number.isInteger(x) && x >= -2147483648 && x <= 2147483647) continue;
+    const a = Math.abs(x);
+    const t = a >= 1e12 || a < 1e-6 ? x.toExponential() : String(x);
+    n += t.length + (/[.e]/.test(t) ? 0 : 2) - num.length;
   }
-  if (typeof v !== "object") return 0;
-  let n = 2;
-  let count = 0;
-  if (Array.isArray(v)) {
-    v.forEach((x) => {
-      n += x === undefined || typeof x === "function" ? 4 : jsonBytes(x);
-      count++;
-    });
-  } else {
-    Object.keys(v).forEach((k) => {
-      if (v[k] === undefined || typeof v[k] === "function") return;
-      n += jsonBytes(k) + 1 + jsonBytes(v[k]);
-      count++;
-    });
-  }
-  return n + Math.max(count - 1, 0);
+  return n;
 }
 
 function fingerprint(value) {
   const str = canonJSON(value);
+  const known = fingerprint.known || (fingerprint.known = new Map());
+  if (known.has(str)) return known.get(str);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return (h >>> 0).toString(36);
+  if (known.size > 3) known.clear();
+  known.set(str, (h >>> 0).toString(36));
+  return known.get(str);
 }
 
 function mirrorTag(settings) {

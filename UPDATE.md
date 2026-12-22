@@ -235,6 +235,19 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.3** (23 December 2026; not released yet) — LearnTube's script does much less work, and an
+  empty gap on Home is fixed. A row is read once, and again only when it is new or changed; a
+  course's rows are kept until they change; the size of a synced item is counted by Chrome's own code.
+  Work while a test page loads (`npm run count`, v1.3.0, then v1.3.3 as the usual and the worst of
+  eight runs; how much depends on when LearnTube starts while YouTube is still adding rows):
+  Subscriptions 123,219, now 32,000 (58,000); playlist page 82,212, now 13,000 (24,000); lecture page
+  72,794, now 11,300 (19,000); Home 53,899, now 11,500 (11,500); Home feed 51,858, now 7,550 (7,560).
+  `npm run count -- --check` fails when a count passes the limits in `scripts/count-targets.json`;
+  count a change several times, because one run can miss a slow load. On Subscriptions, star buttons are now made only for rows within about a screen of
+  view. Fixed: when YouTube reused the Home card of a blocked collab for a video that is not blocked,
+  the card stayed hidden and left a gap. Checked with random feeds (blocked, reused
+  and late rows), and by walking the real site signed out: playlist, hashtag, lecture, Library,
+  organizing, side panels, menus and autoplay. Signed-in pages were not walked.
 - **v1.3.2** (23 December 2026; not released yet) — Panels beside a video open again. v1.3.1 broke them:
   one of its shortened style rules looked for an open panel in the wrong place, so the side column
   stayed hidden and Description, Chapters, the transcript and sometimes live chat opened with no

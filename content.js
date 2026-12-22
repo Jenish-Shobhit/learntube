@@ -328,62 +328,46 @@ function canonJSON(value) {
   );
 }
 
+function sameJSON(a, b) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b) || canonJSON(a) === canonJSON(b);
+}
+
 function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
 
 function jsonBytes(v) {
-  if (v === null) return 4;
-  if (typeof v === "boolean") return v ? 4 : 5;
-  if (typeof v === "number") {
-    if (!isFinite(v)) return 4;
-    if (Number.isInteger(v) && v >= -2147483648 && v <= 2147483647) return String(v).length;
-    const a = Math.abs(v);
-    if (a >= 1e12 || a < 1e-6) return v.toExponential().length;
-    const t = String(v);
-    return t.length + (/[.e]/.test(t) ? 0 : 2);
+  const text = JSON.stringify(v);
+  if (!text) return 0;
+  let n = new TextEncoder().encode(text).length;
+  for (const odd of text.match(/[<\u2028\u2029]|\\(?:ud[89a-f]..|.)/g) || []) {
+    if (odd === "<") n += 5;
+    else if (odd.length === 1) n += 3;
+    else if (odd.length === 6) n -= 3;
   }
-  if (typeof v === "string") {
-    let n = 2;
-    for (let i = 0; i < v.length; i++) {
-      const c = v.charCodeAt(i);
-      if (c === 0x22 || c === 0x5c || c === 8 || c === 9 || c === 10 || c === 12 || c === 13) n += 2;
-      else if (c < 0x20 || c === 0x3c || c === 0x2028 || c === 0x2029) n += 6;
-      else if (c < 0x80) n += 1;
-      else if (c < 0x800) n += 2;
-      else if (c >= 0xd800 && c < 0xdc00 && (v.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-        n += 4;
-        i++;
-      } else n += 3;
-    }
-    return n;
+  const noStrings = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, "");
+  for (const num of noStrings.match(/-?\d[\d.e+-]{8,}|-?\d+[.e][\d.e+-]*/g) || []) {
+    const x = Number(num);
+    if (Number.isInteger(x) && x >= -2147483648 && x <= 2147483647) continue;
+    const a = Math.abs(x);
+    const t = a >= 1e12 || a < 1e-6 ? x.toExponential() : String(x);
+    n += t.length + (/[.e]/.test(t) ? 0 : 2) - num.length;
   }
-  if (typeof v !== "object") return 0;
-  let n = 2;
-  let count = 0;
-  if (Array.isArray(v)) {
-    v.forEach((x) => {
-      n += x === undefined || typeof x === "function" ? 4 : jsonBytes(x);
-      count++;
-    });
-  } else {
-    Object.keys(v).forEach((k) => {
-      if (v[k] === undefined || typeof v[k] === "function") return;
-      n += jsonBytes(k) + 1 + jsonBytes(v[k]);
-      count++;
-    });
-  }
-  return n + Math.max(count - 1, 0);
+  return n;
 }
 
 function fingerprint(value) {
   const str = canonJSON(value);
+  const known = fingerprint.known || (fingerprint.known = new Map());
+  if (known.has(str)) return known.get(str);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return (h >>> 0).toString(36);
+  if (known.size > 3) known.clear();
+  known.set(str, (h >>> 0).toString(36));
+  return known.get(str);
 }
 
 function mirrorTag(settings) {
@@ -396,10 +380,10 @@ function mirrorTag(settings) {
 
 const MIRROR_FROM = "mirrorFrom";
 
-function withoutFrom(settings) {
-  const s = Object.assign({}, settings);
-  delete s[MIRROR_FROM];
-  return s;
+function sameSettings(a, b) {
+  return Object.keys(Object.assign({}, a, b)).every(
+    (k) => k === MIRROR_FROM || (hasOwn(a, k) === hasOwn(b, k) && sameJSON(a[k], b[k]))
+  );
 }
 
 function mirrorIsForeign(settings) {
@@ -417,7 +401,7 @@ function mirrorOf(key, value) {
   });
 }
 
-function withMirror(settings, kinds) {
+function withMirror(settings, kinds, tagHolds) {
   const base = Object.assign({}, settings);
   Object.keys(LEGACY_FIELD).forEach((k) => delete base[LEGACY_FIELD[k]]);
   delete base[MIRROR_TAG];
@@ -429,7 +413,13 @@ function withMirror(settings, kinds) {
     tiers[i].forEach((k) => {
       if (!isEmptyKind(mirrored[k])) s[LEGACY_FIELD[k]] = mirrored[k];
     });
-    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) s[MIRROR_TAG] = mirrorTag(s);
+    if (tiers[i].some((k) => hasOwn(s, LEGACY_FIELD[k]))) {
+      const same =
+        tagHolds &&
+        hasOwn(settings, MIRROR_TAG) &&
+        tiers[0].every((k) => sameJSON(s[LEGACY_FIELD[k]], settings[LEGACY_FIELD[k]]));
+      s[MIRROR_TAG] = same ? settings[MIRROR_TAG] : mirrorTag(s);
+    }
     if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
   }
 }
@@ -527,7 +517,7 @@ function restItems(res, key, fn, extras) {
     const write =
       res[k] === undefined
         ? hasOwn(s0, LEGACY_FIELD[k]) || !isEmptyKind(v)
-        : canonJSON(v) !== canonJSON(res[k]);
+        : !sameJSON(v, res[k]);
     if (write && syncBytes(k, v) > ITEM_CAP) {
       stuck[k] = true;
       v = plain;
@@ -543,8 +533,8 @@ function restItems(res, key, fn, extras) {
   }
   if (!s) return { items, stuck: isStuck };
   if (!isStuck) {
-    const want = withMirror(s, kinds);
-    if (key === SETTINGS_KEY || canonJSON(withoutFrom(want)) !== canonJSON(withoutFrom(s0))) {
+    const want = withMirror(s, kinds, !foreign);
+    if (key === SETTINGS_KEY || !sameSettings(want, s0)) {
       want[MIRROR_FROM] = fingerprint(s0);
       if (fitsItem(want, res, kinds) || key === SETTINGS_KEY) items[SETTINGS_KEY] = want;
     }
@@ -569,7 +559,7 @@ function followField(next, key, value, change) {
       (t) => !(t && was.has(t.id) && !now.has(t.id))
     );
     change.after.forEach((t) => {
-      if (!t || (was.has(t.id) && canonJSON(was.get(t.id)) === canonJSON(t))) return;
+      if (!t || (was.has(t.id) && sameJSON(was.get(t.id), t))) return;
       const m = mirrorOf(TOPICS_KEY, [t])[0];
       const i = v.findIndex((x) => x && x.id === t.id);
       if (i < 0) return v.push(m);
@@ -656,8 +646,7 @@ const SYNC_FRESH_TRIES = 4;
 const BACKGROUND_WRITE = "background";
 
 function sameAsRead(key, value, read) {
-  if (key !== SETTINGS_KEY) return canonJSON(value) === canonJSON(read);
-  return !!read && canonJSON(withoutFrom(value)) === canonJSON(withoutFrom(read));
+  return key === SETTINGS_KEY ? !!read && sameSettings(value, read) : sameJSON(value, read);
 }
 
 function writeSync(key, fn, done, quiet) {
@@ -762,7 +751,8 @@ function dropExtras(done) {
 
 function needsMigrate(raw) {
   const s = raw[SETTINGS_KEY];
-  if (!s || typeof s !== "object" || canonJSON(s) === migrateRefused) return false;
+  if (!s || typeof s !== "object") return false;
+  if (migrateRefused !== null && canonJSON(s) === migrateRefused) return false;
   return Object.keys(restItems(raw, null).items).length > 0;
 }
 
@@ -1266,7 +1256,7 @@ function writeSavedRecord(videoId, opts) {
   writeLocal(SAVED_KEY, (saved) => {
     const cur = saved[videoId] && typeof saved[videoId] === "object" ? saved[videoId] : null;
     const rec = opts.record ? restoredRecord(opts.record, cur) : savedRecordFrom(cur, opts.info);
-    if (cur && canonJSON(cur) === canonJSON(rec)) return false;
+    if (cur && sameJSON(cur, rec)) return false;
     saved[videoId] = rec;
     return true;
   });
@@ -1552,22 +1542,11 @@ function playlistRowLinkFor(renderer) {
 }
 
 function progressBarFor(renderer) {
+  if (!renderer.querySelector(':is(#progress), [class*="ProgressBarSegment" i]')) return null;
   return (
-    rowPartWithId(
-      renderer,
-      "progress",
-      "ytd-thumbnail-overlay-resume-playback-renderer :is(#progress)"
-    ) ||
-    rowPartWithId(
-      renderer,
-      "progress",
-      "yt-thumbnail-overlay-progress-bar-view-model :is(#progress)"
-    ) ||
-    rowPartWithId(
-      renderer,
-      "progress",
-      ":is(#progress).ytd-thumbnail-overlay-resume-playback-renderer"
-    ) ||
+    renderer.querySelector("ytd-thumbnail-overlay-resume-playback-renderer :is(#progress)") ||
+    renderer.querySelector("yt-thumbnail-overlay-progress-bar-view-model :is(#progress)") ||
+    renderer.querySelector(":is(#progress).ytd-thumbnail-overlay-resume-playback-renderer") ||
     renderer.querySelector('[class*="ProgressBarSegment" i]')
   );
 }
@@ -1621,9 +1600,11 @@ function durationBadgeByClassFor(renderer) {
   return renderer.querySelector('[class*="thumbnailBadge" i] [class*="text" i]');
 }
 
+const DURATION = /^\d{1,2}(:\d{2}){1,2}$/;
+
 function playlistVideoDurationOf(el) {
   const label = el && el.textContent ? el.textContent.trim() : "";
-  return parseDurationToSeconds(label) !== null ? label : null;
+  return DURATION.test(label) ? label : null;
 }
 
 function playlistIndexElementFor(renderer) {
@@ -1654,9 +1635,26 @@ function sameProgressVideos(a, b) {
   return true;
 }
 
-function mergeProgressRecord(stored, freshVideos, title, complete) {
-  const prevRec = stored || {};
-  const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
+function linesUp(prev, fresh) {
+  let last = 0;
+  for (let i = 0; i < fresh.length; i++) {
+    const f = fresh[i];
+    const p = prev[i] || f;
+    const same =
+      p.id === f.id &&
+      f.ratio <= p.ratio &&
+      !!f.watched <= !!p.watched &&
+      (f.title || p.title) === p.title &&
+      (f.duration || p.duration) === p.duration &&
+      (f.order || p.order) === p.order &&
+      !(p.order < last);
+    if (!same) return false;
+    last = p.order || last;
+  }
+  return true;
+}
+
+function mergeProgressVideos(prev, freshVideos, complete) {
   const freshById = new Map(freshVideos.map((v) => [v.id, v]));
   let merged = [];
   const used = new Set();
@@ -1692,12 +1690,19 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
       .sort((a, b) => a.key - b.key || a.i - b.i)
       .map((x) => x.v);
   }
+  return merged;
+}
+
+function mergeProgressRecord(stored, freshVideos, title, complete) {
+  const prevRec = stored || {};
+  const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
   const newTitle = (title && title.trim()) || prevRec.title || "";
-  if (
-    (prevRec.title || "") === newTitle &&
-    sameProgressVideos(prev, merged)
-  )
-    return null;
+  const lined = (!complete || prev.length <= freshVideos.length) && linesUp(prev, freshVideos);
+  if (lined && prev.length >= freshVideos.length && (prevRec.title || "") === newTitle) return null;
+  const merged = lined
+    ? prev.concat(freshVideos.slice(prev.length))
+    : mergeProgressVideos(prev, freshVideos, complete);
+  if (!lined && (prevRec.title || "") === newTitle && sameProgressVideos(prev, merged)) return null;
   const next = {
     updatedAt: Date.now(),
     title: newTitle,
@@ -1808,60 +1813,56 @@ function isTrackedList(listId) {
 const PLAYLIST_ANY_ROWS = PLAYLIST_PAGE_ROWS + ", " + PLAYLIST_PANEL_ROWS;
 const ROW_LOOKUP_ANCESTOR_TAGS =
   "ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model, ytd-thumbnail-overlay-time-status-renderer";
-let playlistRowLookups = new WeakMap();
-let playlistRowLookupsRoot = null;
+let playlistRowsKnown = new WeakMap();
+let playlistRowsRootSeen = null;
+let playlistRowEditCount = 0;
 const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
 
+function forgetPlaylistRowsIn(el) {
+  if (el.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(el);
+  if (el.firstElementChild)
+    for (const row of el.querySelectorAll(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(row);
+}
+
 function forgetEditedPlaylistRows(records) {
+  if (records.length) playlistRowEditCount++;
+  let top = null;
   for (const rec of records) {
     const node = rec.target;
+    if (top && top.contains(node)) continue;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    let row = el && el.closest(PLAYLIST_ANY_ROWS);
-    while (row) {
-      playlistRowLookups.delete(row);
-      row = row.parentElement && row.parentElement.closest(PLAYLIST_ANY_ROWS);
-    }
-    for (const added of rec.addedNodes) {
-      if (added.nodeType !== Node.ELEMENT_NODE) continue;
-      if (added.matches(PLAYLIST_ANY_ROWS)) playlistRowLookups.delete(added);
-      added
-        .querySelectorAll(PLAYLIST_ANY_ROWS)
-        .forEach((inner) => playlistRowLookups.delete(inner));
-    }
+    top = el && topRow(el, PLAYLIST_ANY_ROWS);
+    if (top) forgetPlaylistRowsIn(top);
+    for (const added of rec.addedNodes) if (added.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(added);
   }
 }
 
-function playlistRowLookupsOn(surface) {
-  if (surface.closest(ROW_LOOKUP_ANCESTOR_TAGS)) {
-    dropPlaylistRowLookups();
+function playlistRowsKnownIn(root) {
+  if (root.closest(ROW_LOOKUP_ANCESTOR_TAGS)) {
+    dropPlaylistRowsKnown();
     return null;
   }
-  if (playlistRowLookupsRoot === surface) {
+  if (playlistRowsRootSeen === root) {
     forgetEditedPlaylistRows(playlistRowEdits.takeRecords());
-    return playlistRowLookups;
+    return playlistRowsKnown;
   }
-  dropPlaylistRowLookups();
-  playlistRowLookupsRoot = surface;
-  playlistRowEdits.observe(surface, {
+  dropPlaylistRowsKnown();
+  playlistRowsRootSeen = root;
+  playlistRowEdits.observe(root, {
     childList: true,
     subtree: true,
     attributes: true,
     characterData: true,
   });
-  return playlistRowLookups;
+  return playlistRowsKnown;
 }
 
-function dropPlaylistRowLookups() {
-  if (!playlistRowLookupsRoot) return;
+function dropPlaylistRowsKnown() {
+  if (!playlistRowsRootSeen) return;
   playlistRowEdits.disconnect();
-  playlistRowLookups = new WeakMap();
-  playlistRowLookupsRoot = null;
-}
-
-function rowLookup(found, key, find, renderer) {
-  if (!found) return find(renderer);
-  if (!(key in found)) found[key] = find(renderer);
-  return found[key];
+  playlistRowsKnown = new WeakMap();
+  playlistRowsRootSeen = null;
+  playlistScraped = null;
 }
 
 function followsKnownOrder(rec, videos) {
@@ -1880,6 +1881,33 @@ function followsKnownOrder(rec, videos) {
 
 let playlistScrapeReadout = "";
 
+function readPlaylistRow(row, onPlaylistPage) {
+  const link = playlistRowLinkFor(row);
+  const href = link && link.getAttribute("href");
+  const url = rowLinkUrl(href);
+  const list = url && url.searchParams.get("list");
+  const id = url && (url.searchParams.get("v") || videoIdFromHref(href));
+  if (!list || !id) return { list, video: null, steady: true };
+  const bar = progressBarFor(row);
+  const ratio = progressRatioOf(bar);
+  const video = { id, watched: ratio >= WATCHED_RATIO, ratio };
+  const title = playlistVideoTitleOf(playlistVideoTitleElementFor(row));
+  if (title) video.title = title;
+  const duration = playlistVideoDurationOf(durationBadgeFor(row) || durationBadgeByClassFor(row));
+  if (duration) video.duration = duration;
+  const order = playlistVideoOrderOf(onPlaylistPage ? playlistIndexElementFor(row) : null, url);
+  if (order) video.order = order;
+  return { list, video, steady: !bar || bar.style.width.endsWith("%") };
+}
+
+function playlistRowsRoot(surface, renderers, onPlaylistPage) {
+  if (onPlaylistPage) return surface;
+  const panel = renderers[0].closest("ytd-playlist-panel-renderer");
+  return panel && panel.contains(renderers[renderers.length - 1]) ? panel : null;
+}
+
+let playlistScraped = null;
+
 function scrapePlaylistPage() {
   if (!reworkEnabled) return;
   if (!ctxAlive()) return;
@@ -1896,67 +1924,50 @@ function scrapePlaylistPage() {
   if (onPlaylistPage) playlistRowsScraped = listId + ":" + renderers.length;
   if (renderers.length === 0) return;
 
-  const lookups = onPlaylistPage ? playlistRowLookupsOn(surface) : null;
+  const root = playlistRowsRoot(surface, renderers, onPlaylistPage);
+  const known = root && playlistRowsKnownIn(root);
+  const title = scrapePlaylistTitle(surface, listId);
+  const before = playlistScraped;
+  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0]];
+  if (known && before && before.edits === playlistRowEditCount && inputs.every((v, i) => v === before.inputs[i]))
+    return !!title;
+
   const seen = new Set();
-  const videos = [];
+  let videos = [];
   let unreadable = false;
-  renderers.forEach((r) => {
-    let found = null;
-    if (lookups) {
-      found = lookups.get(r);
-      if (!found) lookups.set(r, (found = {}));
+  let steady = true;
+  for (const row of renderers) {
+    let read = known && known.get(row);
+    if (!read) {
+      read = readPlaylistRow(row, onPlaylistPage);
+      if (!read.steady) steady = false;
+      else if (known) known.set(row, read);
     }
-    const a = rowLookup(found, "link", playlistRowLinkFor, r);
-    const href = a && a.getAttribute("href");
-    let url;
-    if (found && found.href === href) url = found.url;
-    else {
-      url = rowLinkUrl(href);
-      if (found) {
-        found.href = href;
-        found.url = url;
-      }
+    if (read.list !== listId || !read.video) {
+      if (!read.list || read.list === listId) unreadable = true;
+    } else if (!seen.has(read.video.id)) {
+      seen.add(read.video.id);
+      videos.push(read.video);
     }
-    const rowList = url && url.searchParams.get("list");
-    if (rowList !== listId) {
-      if (!rowList) unreadable = true;
-      return;
-    }
-    const id = url.searchParams.get("v") || videoIdFromHref(href);
-    if (!id) unreadable = true;
-    if (!id || seen.has(id)) return;
-    seen.add(id);
-    const ratio = progressRatioOf(rowLookup(found, "bar", progressBarFor, r));
-    const video = { id, watched: ratio >= WATCHED_RATIO, ratio };
-    const vTitle = playlistVideoTitleOf(
-      rowLookup(found, "title", playlistVideoTitleElementFor, r)
-    );
-    if (vTitle) video.title = vTitle;
-    const vDuration = playlistVideoDurationOf(
-      rowLookup(found, "badge", durationBadgeFor, r) || durationBadgeByClassFor(r)
-    );
-    if (vDuration) video.duration = vDuration;
-    const vOrder = playlistVideoOrderOf(
-      onPlaylistPage ? rowLookup(found, "index", playlistIndexElementFor, r) : null,
-      url
-    );
-    if (vOrder) video.order = vOrder;
-    videos.push(video);
-  });
+  }
   if (videos.length === 0) return;
   if (!onPlaylistPage && !followsKnownOrder(progressCache[listId], videos))
-    videos.forEach((v) => delete v.order);
+    videos = videos.map((v) => {
+      const copy = Object.assign({}, v);
+      delete copy.order;
+      return copy;
+    });
 
   const complete =
     onPlaylistPage &&
     !unreadable &&
+    playlistHeaderCount(surface) === videos.length &&
     videos.every((v, i) => v.order === i + 1) &&
     !surface.querySelector(PLAYLIST_ROW_CONTINUATION) &&
-    !surface.querySelector(PLAYLIST_ALERTS) &&
-    playlistHeaderCount(surface) === videos.length;
+    !surface.querySelector(PLAYLIST_ALERTS);
 
-  const title = scrapePlaylistTitle(surface, listId);
   const fresh = writePlaylistProgress(listId, videos, title, complete);
+  playlistScraped = !fresh && steady ? { inputs, edits: playlistRowEditCount } : null;
   const readout = JSON.stringify([listId, videos, title, complete]);
   const settled = !fresh && !!title && readout === playlistScrapeReadout;
   playlistScrapeReadout = readout;
@@ -1993,7 +2004,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
-      dropPlaylistRowLookups();
+      dropPlaylistRowsKnown();
       return true;
     }
     const settled = scrapePlaylistPage();
@@ -2001,7 +2012,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       playlistRowObserver.connect();
     else {
       playlistRowObserver.disconnect();
-      dropPlaylistRowLookups();
+      if (!reworkEnabled) dropPlaylistRowsKnown();
     }
     return settled && Date.now() >= scrapeHoldUntil ? "idle" : false;
   },
@@ -2102,7 +2113,7 @@ function resumeRatioOf(renderer) {
 
 function durationOrNull(label) {
   const s = typeof label === "string" ? label.replace(/\s+/g, " ").trim() : "";
-  return s && parseDurationToSeconds(s) !== null ? s : null;
+  return s && DURATION.test(s) ? s : null;
 }
 
 function lockupDurationOf(lockup) {
@@ -2306,10 +2317,7 @@ function backfillMissingPlaylistScrapes() {
 }
 
 function isLectureComplete(v) {
-  if (!v) return false;
-  if (v.done === true) return true;
-  if (v.done === false) return false;
-  return !!v.watched;
+  return !!v && (typeof v.done === "boolean" ? v.done : !!v.watched);
 }
 
 const SORT_REVERSED = "reversed";
@@ -2395,20 +2403,31 @@ function lecturesOf(pl) {
   return memo.videos;
 }
 
+let progressCountedFor = null;
+let progressCounts = null;
+
 function topicProgress(topic) {
-  const playlists = Array.isArray(topic.playlists) ? topic.playlists : [];
+  if (progressCountedFor !== progressCache) {
+    progressCountedFor = progressCache;
+    progressCounts = new WeakMap();
+  }
+  let counts = progressCounts.get(topic);
+  if (counts) return counts;
   let total = 0;
   let watched = 0;
   let next = null;
-  playlists.forEach((pl) => {
-    lecturesOf(pl).forEach((v) => {
-      total += 1;
+  for (const pl of Array.isArray(topic.playlists) ? topic.playlists : []) {
+    const vids = lecturesOf(pl);
+    total += vids.length;
+    for (const v of vids) {
       if (isLectureComplete(v)) watched += 1;
       else if (!next) next = { videoId: v.id, listId: pl.id };
-    });
-  });
+    }
+  }
   const pct = total > 0 ? Math.round((watched / total) * 100) : 0;
-  return { pct, watched, total, next };
+  counts = { pct, watched, total, next };
+  progressCounts.set(topic, counts);
+  return counts;
 }
 
 function resumeUrl(next) {
@@ -2877,9 +2896,11 @@ function renderLearningInto(root) {
 }
 
 function openCourse(topicId) {
-  if (peekOn) setPeek(false);
+  const peeked = peekOn;
+  peekOn = false;
   currentTopicId = topicId;
   renderLearningHome();
+  if (peeked) setPeek(false);
 }
 
 function closeCourse() {
@@ -3515,14 +3536,15 @@ function handleAction(action, el, e) {
   }
 
   if (action === "peek-toggle") {
-    setPeek(!peekOn);
+    peekOn = !peekOn && reworkEnabled;
     renderLearningHome();
+    setPeek(peekOn);
     decorateHomeWithRetry();
     return;
   }
 
   if (action === "peek-view") {
-    if (setPeekView(el.dataset.view)) renderLearningHome();
+    setPeekView(el.dataset.view);
     return;
   }
 
@@ -3993,278 +4015,161 @@ function subsBrowse() {
 
 const SUBS_PATH = "/feed/subscriptions";
 const SUBS_ROW_TAGS = "ytd-rich-item-renderer, yt-lockup-view-model";
-const SUBS_AD_SLOT_TAGS = ["ytd-ad-slot-renderer", "ad-slot-view-model"];
+const SUBS_AD_SLOTS = "ytd-ad-slot-renderer, ad-slot-view-model";
+const SUBS_SHORTS_LOCKUP = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2";
+const subsFeed = makeFeedWatch(SUBS_ROW_TAGS, subsObservable, decorateSubscriptions);
+let subsDrawnFor = [];
 
-function subsRows(browse) {
-  const rows = browse.querySelectorAll(SUBS_ROW_TAGS);
-  const adRows = new Set();
-  for (const tag of SUBS_AD_SLOT_TAGS)
-    for (const ad of browse.getElementsByTagName(tag)) {
-      for (let up = ad.parentElement; up && up !== browse; up = up.parentElement)
-        if (up.localName === "ytd-rich-item-renderer") adRows.add(up);
-      for (const lockup of ad.getElementsByTagName("yt-lockup-view-model")) adRows.add(lockup);
-    }
-  const browseInAd = !!browse.closest(SUBS_AD_SLOT_TAGS.join(","));
-  if (!adRows.size && !browseInAd) return rows;
-  return Array.prototype.filter.call(
-    rows,
-    (row) => !adRows.has(row) && !(browseInAd && row.localName === "yt-lockup-view-model")
-  );
+function subsObservable() {
+  return reworkEnabled && !onSearchRoute() && browseLive(subsBrowse(), SUBS_PATH);
 }
-
-const SUBS_SETTLE_PASSES = 3;
-let subsQuietPasses = 0;
-let subsQuietBrowse = null;
-let subsShortsWaiting = false;
-let subsShortsRows = new Set();
-let subsSettledOn = null;
-const subsTouchedRows = new Set();
 
 function decorateSubscriptions() {
-  const quietBefore = subsQuietPasses;
-  subsQuietPasses = 0;
-  const settledOn = subsSettledOn;
-  subsSettledOn = null;
-  const touched = Array.from(subsTouchedRows);
-  subsTouchedRows.clear();
-  if (!reworkEnabled) return true;
-  const browse = subsBrowse();
+  const browse = reworkEnabled ? subsBrowse() : null;
+  if (!browse) subsFeed.watch(null);
   if (!browseLive(browse, SUBS_PATH)) return true;
-
-  const restamped = subsRowWatcher.takeChanged(browse);
-  const changed = restamped.concat(touched);
-  const pass = {
-    changed: false,
-    pending: false,
-    unsettled: false,
-    newlyStamped: [],
-    shorts: null,
-    dirty: new Set(changed),
-  };
-  for (const row of restamped) if (restampSubsRow(row)) pass.changed = true;
-  const only = subsInputsSame(settledOn, browse) ? changedSubsRows(browse, changed) : null;
-  if (only) {
-    for (const row of subsShortsRows)
-      if (only.rows.includes(row) || !browse.contains(row)) subsShortsRows.delete(row);
-    pass.shorts = subsShortsRows;
-    for (const row of only.rows) decorateSubsRow(row, pass);
-  } else {
-    const rows = subsRows(browse);
-    pass.shorts = new Set();
-    if (rows.length === 0) pass.pending = true;
-    rows.forEach((row) => decorateSubsRow(row, pass));
+  if (subsFeed.watch(browse)) {
+    browse.addEventListener("click", onSubsClick, true);
+    browse.addEventListener("mousedown", onSubsMouseDown, true);
   }
-  for (const row of pass.newlyStamped) subsRowWatcher.watch(row);
-
-  browse.addEventListener("click", onSubsClick, true);
-  browse.addEventListener("mousedown", onSubsMouseDown, true);
-
+  if (subsDrawnFor[0] !== readCache || subsDrawnFor[1] !== archivedCache || subsDrawnFor[2] !== starsCache)
+    refreshSubsRows(browse);
+  let done = true;
+  const tops = subsFeed.take();
+  if (tops.length) {
+    const ads = new Set();
+    for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
+    for (const top of tops) if (browse.contains(top) && dressSubsTop(top, ads.has(top) || !!top.closest(SUBS_AD_SLOTS))) done = false;
+  }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
-    if (document.getElementById(SUBS_HEADER_ID)) pass.changed = true;
-    else pass.pending = true;
+    done = false;
   }
-  if (only) {
-    if (refreshChangedSubsRows(only.tops)) pass.unsettled = true;
-  } else {
-    refreshSubsReadState(browse);
-    if (refreshSubsStars(browse)) pass.unsettled = true;
-    refreshSubsArchived(browse);
-  }
-  refreshSubsSaved(browse, pass.newlyStamped);
+  refreshSubsSaved(browse);
   if (vipFilterOn) syncVipLoad(browse);
   keepInboxToast(browse);
-  const shortsWaiting = pass.shorts.size > 0;
-  subsShortsRows = pass.shorts;
-  if (!pass.changed && !pass.pending && !pass.unsettled) subsQuietPasses = quietBefore + 1;
-  subsQuietBrowse = browse;
-  subsShortsWaiting = shortsWaiting;
-  if (!pass.pending && !pass.unsettled && subsObservable()) subsSettledOn = subsInputs(browse);
-  return !pass.changed && !pass.pending && !shortsWaiting;
+  subsFeed.settle();
+  return done && !subsFeed.waiting();
 }
 
-function decorateSubsRow(row, pass) {
-  if (!row.getAttribute(MAILROW_FLAG)) {
-    const vid = subsRowVideoId(row);
-    if (vid) {
-      row.setAttribute("data-ytr-vid", vid);
-      row.setAttribute(MAILROW_FLAG, "1");
-      pass.newlyStamped.push(row);
-      pass.changed = true;
-    } else if (!subsRowIsShort(row)) pass.unsettled = true;
-  }
-  let chan = row.getAttribute("data-ytr-chan");
-  if (!chan) {
-    chan = subsRowChannelKey(row);
-    if (chan) {
-      row.setAttribute("data-ytr-chan", chan);
-      pass.newlyStamped.push(row);
-      pass.changed = true;
-    }
-  }
-  const byline = subsRowByline(row);
-  if (!byline) {
-    if (subsRowIsShort(row)) pass.shorts.add(row);
-    else pass.pending = true;
-    return;
-  }
-  if (!chan && !subsBylineHydrated(byline)) pass.pending = true;
-  if (chan && !byline.querySelector(".ytr-stars")) {
-    byline.appendChild(buildStarControl());
-    pass.changed = true;
-  }
-  const ovf = byline.querySelector(".ytr-ovf");
-  if (!ovf) {
-    const saved = inSavedRow(byline);
-    const el = bylineTitleElement(byline);
-    const title = bylineTitle(byline, el);
-    byline.appendChild(buildOverflowControl(saved, title));
-    if (el && !title) pass.unsettled = true;
-    pass.changed = true;
-    return;
-  }
-  if (
-    (untitledBylines.has(byline) || pass.dirty.has(row)) &&
-    byline.closest(SUBS_ROW_TAGS) === row &&
-    ovf.firstElementChild &&
-    titleOvfButton(ovf.firstElementChild, byline, inSavedRow(byline))
-  )
-    pass.unsettled = true;
+function dressSubsTop(top, hasAd) {
+  const inner = top.querySelectorAll(SUBS_ROW_TAGS);
+  if (!hasAd && inner.length === 1 && holdsOnly(top, inner[0])) return dressSubsRow(inner[0], top, top);
+  let changed = false;
+  for (const row of [top, ...inner])
+    if (hasAd && subsRowIsAd(row) ? clearSubsAd(row) : dressSubsRow(row, top, null)) changed = true;
+  return changed;
 }
 
-function subsInputs(browse) {
-  return [browse, readCache, archivedCache, starsCache, topicsCache, savedCache];
-}
-
-function subsInputsSame(settledOn, browse) {
-  return !!settledOn && subsInputs(browse).every((v, i) => v === settledOn[i]);
+function holdsOnly(top, row) {
+  let up = row.parentElement;
+  while (up !== top && up.childElementCount === 1) up = up.parentElement;
+  return up.childElementCount === 1;
 }
 
 function subsRowIsAd(row) {
-  return row.localName === "yt-lockup-view-model"
-    ? !!row.closest(SUBS_AD_SLOT_SELECTOR)
-    : !!row.querySelector(SUBS_AD_SLOT_SELECTOR);
+  return !!(row.localName === HOME_ROW_TAG ? row.querySelector(SUBS_AD_SLOTS) : row.closest(SUBS_AD_SLOTS));
 }
 
-function changedSubsRows(browse, changed) {
-  const tops = new Set();
-  for (const row of changed) {
-    let top = row;
-    for (let up = outerRow(top, SUBS_ROW_TAGS); up; up = outerRow(up, SUBS_ROW_TAGS)) top = up;
-    if (browse.contains(top)) tops.add(top);
-  }
-  if (!tops.size) return null;
-  const rows = [];
-  for (const top of tops) {
-    rows.push(top);
-    for (const row of top.querySelectorAll(SUBS_ROW_TAGS)) rows.push(row);
-  }
-  return rows.some(subsRowIsAd) ? null : { tops, rows };
+function clearSubsAd(row) {
+  const vid = row.getAttribute("data-ytr-vid");
+  const chan = row.getAttribute("data-ytr-chan");
+  if (!vid && !chan) return false;
+  if ((!vid || vid === subsRowVideoId(row)) && (!chan || chan === subsRowChannelKey(row))) return false;
+  stampSubsRow(row, null, null);
+  removeRowControls(row, ".ytr-stars, .ytr-ovf");
+  return true;
 }
 
-function rowsWithin(tops, selector) {
-  const found = [];
-  for (const top of tops) {
-    if (top.matches(selector)) found.push(top);
-    for (const el of top.querySelectorAll(selector)) found.push(el);
-  }
-  return found;
-}
-
-function refreshChangedSubsRows(tops) {
-  const vids = rowsWithin(tops, "[data-ytr-vid]");
-  for (const row of vids) applyReadState(row, row.getAttribute("data-ytr-vid"));
-  let drewWithoutName = false;
-  for (const row of rowsWithin(tops, "[data-ytr-chan]"))
-    if (drawSubsStars(row)) drewWithoutName = true;
-  for (const row of vids) applyArchivedState(row, row.getAttribute("data-ytr-vid"));
-  return drewWithoutName;
-}
-
-function noteSubsRecords(records) {
-  if (!subsSettledOn) return;
-  let lastTarget = null;
-  for (let i = 0; i < records.length; i++) {
-    const record = records[i];
-    const target = record.target;
-    if (target === lastTarget) continue;
-    if (record.type === "childList" && !record.removedNodes.length && allOwnControls(record.addedNodes))
-      continue;
-    lastTarget = target;
-    let row = target.closest(SUBS_ROW_TAGS);
-    while (row && !rowIsStamped(row)) row = outerRow(row, SUBS_ROW_TAGS);
-    if (!row) {
-      subsSettledOn = null;
-      subsTouchedRows.clear();
-      return;
+function dressSubsRow(row, top, shell) {
+  const vid = subsRowVideoId(row);
+  const links = row.querySelectorAll(CHANNEL_LINKS);
+  const chan = channelKeyOf(row, links);
+  let changed = stampSubsRow(row, vid, chan);
+  if (shell && stampSubsRow(shell, vid, chan)) changed = true;
+  const byline = subsRowByline(row);
+  let waiting = (!vid || !byline) && !row.querySelector(SUBS_SHORTS_LOCKUP);
+  if (byline) {
+    const name = channelNameIn(links);
+    const el = bylineTitleElement(byline);
+    const title = bylineTitle(el);
+    const fresh = [];
+    const known = byline.querySelector(".ytr-stars, .ytr-ovf");
+    const stars = known && byline.querySelector(".ytr-stars");
+    const ovf = known && byline.querySelector(".ytr-ovf");
+    if (stars && chan) drawSubsStars(stars, chan, name);
+    else if (chan) fresh.push(buildStarControl(chan, name));
+    if (!ovf) fresh.push(buildOverflowControl(inSavedRow(byline), title));
+    else if (ovf.firstElementChild && (shell || byline.closest(SUBS_ROW_TAGS) === row))
+      titleOvfButton(ovf.firstElementChild, title, inSavedRow(byline));
+    if (fresh.length) {
+      byline.append(...fresh);
+      changed = true;
     }
-    subsTouchedRows.add(row);
+    if ((el && !title) || (chan ? !name : !subsBylineHydrated(byline))) waiting = true;
   }
+  if (waiting) subsFeed.again(top);
+  return changed;
 }
 
-const SUBS_SHORTS_LOCKUP = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2";
-
-function subsRowIsShort(row) {
-  return !!row.querySelector(SUBS_SHORTS_LOCKUP);
+function stampSubsRow(row, vid, chan) {
+  const wasVid = row.getAttribute("data-ytr-vid");
+  const wasChan = row.getAttribute("data-ytr-chan");
+  if (!vid && wasVid) {
+    row.removeAttribute("data-ytr-vid");
+    row.removeAttribute(MAILROW_FLAG);
+  } else if (vid !== wasVid) {
+    row.setAttribute("data-ytr-vid", vid);
+    row.setAttribute(MAILROW_FLAG, "1");
+  }
+  if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
+  else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
+  markSubsRow(row, vid, chan);
+  if (savedIndex().size || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
+  if (vid === wasVid && chan === wasChan) return false;
+  if ((wasVid && vid !== wasVid) || (wasChan && chan !== wasChan)) closeOverflowMenuIn(row);
+  if (wasChan && !chan) removeRowControls(row, ".ytr-stars");
+  return true;
 }
 
-function subsPassNeeded(browse) {
-  return (
-    !reworkEnabled ||
-    subsQuietPasses < SUBS_SETTLE_PASSES ||
-    browse !== subsQuietBrowse ||
-    subsDecorateObserver.pending() ||
-    subsRowWatcher.hasChanges()
-  );
+function markRow(row, name, value) {
+  if (value) {
+    if (row.getAttribute(name) !== value) row.setAttribute(name, value);
+  } else row.removeAttribute(name);
 }
 
-const SUBS_AD_SLOT_SELECTOR = SUBS_AD_SLOT_TAGS.join(",");
-const SUBS_STAMPED_ROWS = "[" + MAILROW_FLAG + "], [data-ytr-chan]";
-const subsRowWatcher = makeRowWatcher(SUBS_ROW_TAGS, SUBS_STAMPED_ROWS);
+function markSubsRow(row, vid, chan) {
+  applyReadState(row, vid);
+  if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
+    markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
+  const star = chan && String(starsCache[chan] || 0);
+  if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
+}
+
+function refreshSubsRows(browse) {
+  browse = browse || subsBrowse();
+  if (!browseLive(browse, SUBS_PATH)) return;
+  subsDrawnFor = [readCache, archivedCache, starsCache];
+  for (const row of browse.querySelectorAll("[data-ytr-vid], [data-ytr-chan]")) {
+    const star = row.getAttribute("data-ytr-star");
+    const chan = row.getAttribute("data-ytr-chan");
+    markSubsRow(row, row.getAttribute("data-ytr-vid"), chan);
+    if (star === row.getAttribute("data-ytr-star")) continue;
+    const stars = row.querySelector(".ytr-stars");
+    if (stars) drawSubsStars(stars, chan, subsRowChannelName(row));
+  }
+  keepInboxToast(browse);
+}
 
 function restampSubsRowsAt(node) {
-  let moved = false;
-  for (const row of enclosingRows(node, SUBS_ROW_TAGS)) if (restampSubsRow(row)) moved = true;
-  if (moved) refreshSubsStars();
-  return moved;
-}
-
-function restampSubsRow(row) {
-  const hadVid = row.hasAttribute(MAILROW_FLAG);
-  const hadChan = row.hasAttribute("data-ytr-chan");
-  if (!hadVid && !hadChan) return false;
-  let vid = hadVid ? subsRowVideoId(row) : null;
-  let chan = hadChan ? subsRowChannelKey(row) : null;
-  if (
-    (!hadVid || vid === row.getAttribute("data-ytr-vid")) &&
-    (!hadChan || chan === row.getAttribute("data-ytr-chan"))
-  )
-    return false;
-  const isAd = !!(row.querySelector(SUBS_AD_SLOT_SELECTOR) || row.closest(SUBS_AD_SLOT_SELECTOR));
-  if (isAd) vid = chan = null;
-  if (hadVid) {
-    if (vid) row.setAttribute("data-ytr-vid", vid);
-    else {
-      row.removeAttribute("data-ytr-vid");
-      row.removeAttribute(MAILROW_FLAG);
-    }
-    applyReadState(row, vid);
-    applyArchivedState(row, vid);
-    applySavedState(row, vid);
-  }
-  if (hadChan) {
-    if (chan) {
-      row.setAttribute("data-ytr-chan", chan);
-      row.setAttribute("data-ytr-star", String(starsCache[chan] || 0));
-    } else {
-      row.removeAttribute("data-ytr-chan");
-      row.removeAttribute("data-ytr-star");
-    }
-  }
-  closeOverflowMenuIn(row);
-  if (isAd) removeRowControls(row, ".ytr-stars, .ytr-ovf");
-  else if (hadChan && !chan) removeRowControls(row, ".ytr-stars");
-  return true;
+  const stamps = () =>
+    enclosingRows(node, SUBS_ROW_TAGS)
+      .map((row) => row.getAttribute("data-ytr-vid") + " " + row.getAttribute("data-ytr-chan"))
+      .join();
+  const was = stamps();
+  const top = topRow(node, SUBS_ROW_TAGS);
+  if (top) dressSubsTop(top, !!(top.closest(SUBS_AD_SLOTS) || top.querySelector(SUBS_AD_SLOTS)));
+  return stamps() !== was;
 }
 
 function removeRowControls(row, selector) {
@@ -4284,106 +4189,116 @@ function subsBylineHydrated(byline) {
   return false;
 }
 
-function subsObservable() {
-  return reworkEnabled && !onSearchRoute() && browseLive(subsBrowse(), SUBS_PATH);
-}
-
-const subsDecorateObserver = makeDecorateObserver(
-  subsBrowse,
-  decorateSubscriptions,
-  subsObservable,
-  { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] },
-  noteSubsRecords
-);
-
-function decorateSubscriptionsWithRetry() {
-  subsQuietPasses = 0;
-  subsSettledOn = null;
-  subsTouchedRows.clear();
-  retrySubsDecoration();
-}
-
-const retrySubsDecoration = makeBoundedRetry(
+const decorateSubscriptionsWithRetry = makeBoundedRetry(
   () => {
-    if (onSearchRoute()) {
-      subsDecorateObserver.disconnect();
-      stopVipLoad();
-      dropArchiveToast();
-      return true;
-    }
-    const browse = subsBrowse();
+    const browse = onSearchRoute() ? null : subsBrowse();
+    if (browseLive(browse, SUBS_PATH)) return decorateSubscriptions() ? "idle" : false;
+    stopVipLoad();
+    dropArchiveToast();
+    if (onSearchRoute()) return true;
+    closeOverflowMenus();
     if (!browse) {
-      subsDecorateObserver.disconnect();
-      dropArchiveToast();
+      subsFeed.watch(null);
       if (document.getElementById(SUBS_HEADER_ID) || vipFilterOn) {
         removeSubsHeader();
         setVipFilter(false);
-        closeOverflowMenus();
       }
-      return true;
     }
-    if (!browseLive(browse, SUBS_PATH)) {
-      subsDecorateObserver.disconnect();
-      closeOverflowMenus();
-      stopVipLoad();
-      dropArchiveToast();
-      return true;
-    }
-    const done = subsPassNeeded(browse) ? decorateSubscriptions() : !subsShortsWaiting;
-    if (reworkEnabled) subsDecorateObserver.connect();
-    else subsDecorateObserver.disconnect();
-    return done ? "idle" : false;
+    return true;
   },
   300,
   4000,
-  SUBS_SETTLE_PASSES
+  3
 );
 
 window.addEventListener("popstate", decorateSubscriptionsWithRetry);
 window.addEventListener("yt-navigate-finish", decorateSubscriptionsWithRetry);
 
-function makeDecorateObserver(getContainer, decorate, shouldObserve, options, noteRecords) {
-  let observer = null;
+const FEED_CHANGES = { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] };
+
+function makeFeedWatch(rowTags, observable, pass) {
+  const changed = new Set();
+  let browse = null;
+  let timer = 0;
+  const addRows = (node) => {
+    let top = null;
+    if (node.localName === HOME_ROW_TAG) changed.add(node);
+    else if (node.nodeType === 1 && node.matches(rowTags)) changed.add(node);
+    else if (node.firstElementChild)
+      for (const row of node.querySelectorAll(rowTags)) if (!top || !top.contains(row)) changed.add((top = row));
+  };
+  const note = (records) => {
+    let target = null;
+    let top = null;
+    for (const record of records) {
+      if (top && top.contains(record.target)) continue;
+      if (record.type === "childList" && !record.removedNodes.length && allOwnControls(record.addedNodes)) continue;
+      if (record.target !== target) {
+        target = record.target;
+        top = topRow(target, rowTags);
+        if (top) changed.add(top);
+      }
+      if (!top) record.addedNodes.forEach(addRows);
+    }
+  };
+  const run = () => {
+    timer = 0;
+    pass();
+  };
+  const observer = new MutationObserver((records) => {
+    note(records);
+    if (!timer && observable()) timer = setTimeout(run, 150);
+  });
+  return {
+    watch(next) {
+      if (next === browse) return false;
+      observer.disconnect();
+      changed.clear();
+      browse = next;
+      if (!browse) return false;
+      observer.observe(browse, FEED_CHANGES);
+      addRows(browse);
+      return true;
+    },
+    take(all) {
+      note(observer.takeRecords());
+      if (all) addRows(browse);
+      const rows = [...changed];
+      changed.clear();
+      return rows;
+    },
+    again: (row) => changed.add(row),
+    waiting: () => changed.size > 0,
+    settle: () => observer.takeRecords(),
+  };
+}
+
+function makeDecorateObserver(getContainer, decorate, shouldObserve) {
   let timer = null;
   const observeNow = () => {
     const c = getContainer();
-    if (observer && c && shouldObserve())
-      observer.observe(c, options || { childList: true, subtree: true });
+    if (c && shouldObserve()) observer.observe(c, { childList: true, subtree: true });
   };
   const run = () => {
     timer = null;
-    if (observer) observer.disconnect();
+    observer.disconnect();
     decorate();
     observeNow();
   };
-  const schedule = () => {
+  const observer = new MutationObserver(() => {
     if (!timer) timer = setTimeout(run, 150);
-  };
-  const onRecords = noteRecords
-    ? (records) => {
-        noteRecords(records);
-        schedule();
-      }
-    : schedule;
+  });
   return {
-    connect() {
-      if (!observer) observer = new MutationObserver(onRecords);
-      observeNow();
-    },
+    connect: observeNow,
     disconnect() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      if (observer) observer.disconnect();
-    },
-    pending() {
-      return !!timer;
+      clearTimeout(timer);
+      timer = null;
+      observer.disconnect();
     },
   };
 }
 
-const OWN_ROW_CONTROLS = ".ytr-stars, .ytr-ovf, .ytr-ovf-menu";
+const OWN_ROW_CONTROLS = ".ytr-stars, .ytr-star, .ytr-ovf, .ytr-ovf-menu";
 const HOME_ROW_TAG = "ytd-rich-item-renderer";
 
 function allOwnControls(nodes) {
@@ -4392,17 +4307,15 @@ function allOwnControls(nodes) {
   return true;
 }
 
-function onlyOwnControls(record) {
-  return (
-    record.type === "childList" &&
-    allOwnControls(record.addedNodes) &&
-    allOwnControls(record.removedNodes)
-  );
-}
-
 function outerRow(row, selector) {
   if (row.localName === HOME_ROW_TAG || !row.parentElement) return null;
   return row.parentElement.closest(selector);
+}
+
+function topRow(node, selector) {
+  let top = node.closest(selector);
+  for (let up = top; up; up = outerRow(up, selector)) top = up;
+  return top;
 }
 
 function enclosingRows(node, selector) {
@@ -4411,84 +4324,7 @@ function enclosingRows(node, selector) {
   return rows;
 }
 
-function rowIsStamped(row) {
-  return row.hasAttribute("data-ytr-chan") || row.hasAttribute("data-ytr-vid");
-}
-
-function noteChangedRows(records, changedRows, selector) {
-  let lastTarget = null;
-  for (let i = 0; i < records.length; i++) {
-    const record = records[i];
-    const target = record.target;
-    if (target === lastTarget) continue;
-    let row = target.closest(selector);
-    while (row && !rowIsStamped(row)) row = outerRow(row, selector);
-    if (row && onlyOwnControls(record)) continue;
-    lastTarget = target;
-    for (; row; row = outerRow(row, selector)) changedRows.add(row);
-  }
-}
-
-function makeRowWatcher(rowSelector, stampedSelector) {
-  const options = { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] };
-  const changed = new Set();
-  const watched = new WeakSet();
-  let unchecked = true;
-  const observer = new MutationObserver((records) => noteChangedRows(records, changed, rowSelector));
-  const catchUp = () => noteChangedRows(observer.takeRecords(), changed, rowSelector);
-  const watch = (row) => {
-    if (watched.has(row)) return;
-    watched.add(row);
-    let top = row;
-    for (let up = outerRow(top, rowSelector); up; up = outerRow(up, rowSelector)) top = up;
-    if (top !== row && watched.has(top)) return;
-    watched.add(top);
-    observer.observe(top, options);
-  };
-  return {
-    watch,
-    hasChanges() {
-      catchUp();
-      return unchecked || changed.size > 0;
-    },
-    takeChanged(container) {
-      catchUp();
-      let rows;
-      if (unchecked) {
-        rows = Array.from(container.querySelectorAll(stampedSelector));
-        for (const row of rows) watch(row);
-        unchecked = false;
-      } else rows = Array.from(changed);
-      changed.clear();
-      return rows;
-    },
-  };
-}
-
-const HOME_STAMPED_ROWS = "ytd-rich-item-renderer[data-ytr-chan], ytd-rich-item-renderer[data-ytr-vid]";
 const BLOCKED_LOCKUP = "yt-lockup-view-model[data-ytr-blocked]";
-const homeRowWatcher = makeRowWatcher(HOME_ROW_TAG, HOME_STAMPED_ROWS);
-
-const homeDecorateObserver = makeDecorateObserver(
-  homeBrowse,
-  decorateHome,
-  () =>
-    reworkEnabled &&
-    browseLive(homeBrowse(), "/") &&
-    (peekOn || togglesCache.replaceHome === false),
-  { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] }
-);
-
-function parseDurationToSeconds(text) {
-  const s = (text || "").trim();
-  if (!s || !/^\d{1,2}(:\d{2}){1,2}$/.test(s)) return null;
-  const parts = s.split(":").map((n) => parseInt(n, 10));
-  if (parts.some((n) => Number.isNaN(n))) return null;
-  let secs = 0;
-  for (const p of parts) secs = secs * 60 + p;
-  return secs;
-}
-
 function setPeek(on) {
   peekOn = !!on && reworkEnabled;
   document.documentElement.toggleAttribute("data-ytr-peek", peekOn);
@@ -4518,96 +4354,88 @@ function mutatePeekView(view, done) {
 
 function setPeekView(view) {
   const next = view === "list" ? "list" : "grid";
-  if (next === peekView) return false;
-  peekView = next;
-  document.documentElement.setAttribute("data-ytr-peek-view", peekView);
-  mutatePeekView(peekView, (ok) => {
-    if (ok) return;
-    peekView = syncSettingsOf(syncRaw).peekView === "list" ? "list" : "grid";
-    if (reworkEnabled)
-      document.documentElement.setAttribute("data-ytr-peek-view", peekView);
-    renderLearningHome();
-    if (peekOn) decorateHomeWithRetry();
+  if (next === peekView) return;
+  showPeekView(next);
+  mutatePeekView(next, (ok) => {
+    if (!ok) showPeekView(syncSettingsOf(syncRaw).peekView === "list" ? "list" : "grid");
   });
+}
+
+function showPeekView(view) {
+  peekView = view;
+  renderLearningHome();
+  if (reworkEnabled) document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   if (peekOn) decorateHomeWithRetry();
-  return true;
+}
+
+const homeFeed = makeFeedWatch(HOME_ROW_TAG, homeFeedShown, decorateHome);
+let homeDrawnFor = [];
+
+function homeFeedShown() {
+  return (
+    reworkEnabled &&
+    !onSearchRoute() &&
+    browseLive(homeBrowse(), "/") &&
+    (peekOn || togglesCache.replaceHome === false)
+  );
 }
 
 function decorateHome() {
-  if (!reworkEnabled) return true;
+  if (!homeFeedShown()) {
+    if (!reworkEnabled || (!peekOn && togglesCache.replaceHome !== false)) homeFeed.watch(null);
+    return true;
+  }
   const browse = homeBrowse();
-  if (!browseLive(browse, "/")) return true;
-  const nativeFeed = togglesCache.replaceHome === false;
-  const listView = peekOn && peekView === "list";
-  if (!peekOn && !nativeFeed) return true;
-
-  let changed = restampChangedHomeRows(browse);
-  let pending = false;
-  const rows = browse.querySelectorAll("ytd-rich-item-renderer");
   const forms = blockedNameForms();
+  const listView = peekOn && peekView === "list";
+  const inputs = [forms, peekOn, listView && readCache];
+  homeFeed.watch(browse);
+  const rows = homeFeed.take(inputs.some((v, i) => v !== homeDrawnFor[i]));
+  homeDrawnFor = inputs;
+  let done = true;
   const asks = [];
   const waiting = [];
   const teach = [];
-  rows.forEach((row) => {
-    let ck = row.getAttribute("data-ytr-chan");
-    if (!ck) {
-      ck = subsRowChannelKey(row);
-      if (ck) {
-        row.setAttribute("data-ytr-chan", ck);
-        if (forms.names.has(ck) || row.querySelector(BLOCKED_LOCKUP)) restampLockupsBlocked(row);
-        homeRowWatcher.watch(row);
-        changed = true;
-      } else if (!homeRowHasNoChannel(row)) {
-        pending = true;
+  for (const row of rows) {
+    if (!browse.contains(row)) continue;
+    const was = row.getAttribute("data-ytr-chan");
+    const ck = subsRowChannelKey(row);
+    if (ck !== was) {
+      markRow(row, "data-ytr-chan", ck);
+      if (was || forms.names.has(ck) || row.querySelector(BLOCKED_LOCKUP)) restampLockupsBlocked(row);
+      done = false;
+    }
+    if (!ck && !homeRowHasNoChannel(row)) {
+      homeFeed.again(row);
+      done = false;
+    }
+    let blocked = !!ck && forms.names.has(ck);
+    if (blocked) {
+      if (askForPair(row, ck, forms, asks, teach)) homeFeed.again(row);
+    } else if (linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
+    if (blocked !== null && blocked !== row.hasAttribute("data-ytr-blocked")) {
+      row.toggleAttribute("data-ytr-blocked", blocked);
+      done = false;
+    }
+    if (blocked === false) unblockOnlyLockup(row);
+    if (peekOn || row.hasAttribute("data-ytr-vid")) {
+      const vid = subsRowVideoId(row);
+      if (vid !== row.getAttribute("data-ytr-vid")) {
+        markRow(row, "data-ytr-vid", vid);
+        done = false;
       }
+      if (listView) applyReadState(row, vid);
     }
-    let shouldBlock = !!ck && forms.names.has(ck);
-    if (shouldBlock) askForPair(row, ck, forms, asks, teach);
-    else if (linkLeavesDoubt(ck, forms)) shouldBlock = dataBlocked(row, asks, waiting);
-    if (shouldBlock !== null && shouldBlock !== row.hasAttribute("data-ytr-blocked")) {
-      row.toggleAttribute("data-ytr-blocked", shouldBlock);
-      changed = true;
-    }
-    if (peekOn) {
-      if (!row.getAttribute("data-ytr-vid")) {
-        const vid = subsRowVideoId(row);
-        if (vid) {
-          row.setAttribute("data-ytr-vid", vid);
-          homeRowWatcher.watch(row);
-          changed = true;
-        }
-      }
-      if (listView) applyReadState(row, row.getAttribute("data-ytr-vid"));
-    }
-  });
-  if (stampWaitingRows(asks, waiting, teach)) changed = true;
-
-  return !changed && !pending;
+  }
+  if (stampWaitingRows(asks, waiting, teach)) done = false;
+  for (const row of waiting) if (!currentAnswer(row)) homeFeed.again(row);
+  homeFeed.settle();
+  return done;
 }
 
-function restampChangedHomeRows(browse) {
-  let moved = false;
-  for (const row of homeRowWatcher.takeChanged(browse)) if (restampHomeRow(row)) moved = true;
-  return moved;
-}
-
-function restampHomeRow(row) {
-  const stampedChan = row.getAttribute("data-ytr-chan");
-  const stampedVid = row.getAttribute("data-ytr-vid");
-  const chan = stampedChan ? subsRowChannelKey(row) : null;
-  const vid = stampedVid ? subsRowVideoId(row) : null;
-  const chanMoved = !!stampedChan && chan !== stampedChan;
-  const vidMoved = !!stampedVid && vid !== stampedVid;
-  if (chanMoved) {
-    if (chan) row.setAttribute("data-ytr-chan", chan);
-    else row.removeAttribute("data-ytr-chan");
-    restampLockupsBlocked(row);
-  }
-  if (vidMoved) {
-    if (vid) row.setAttribute("data-ytr-vid", vid);
-    else row.removeAttribute("data-ytr-vid");
-  }
-  return chanMoved || vidMoved;
+function unblockOnlyLockup(row) {
+  const lockup = row.querySelector(BLOCKED_LOCKUP);
+  if (lockup && holdsOnly(row, lockup)) markBlocked(lockup, false);
 }
 
 function restampLockupsBlocked(row) {
@@ -4627,26 +4455,7 @@ function homeRowHasNoChannel(row) {
   return !!byline && subsBylineHydrated(byline);
 }
 
-const decorateHomeWithRetry = makeBoundedRetry(
-  () => {
-    if (onSearchRoute()) {
-      homeDecorateObserver.disconnect();
-      return true;
-    }
-    if (!browseLive(homeBrowse(), "/")) {
-      homeDecorateObserver.disconnect();
-      return true;
-    }
-    const done = decorateHome();
-    if (reworkEnabled && (peekOn || togglesCache.replaceHome === false))
-      homeDecorateObserver.connect();
-    else homeDecorateObserver.disconnect();
-    return done ? "idle" : false;
-  },
-  300,
-  4000,
-  3
-);
+const decorateHomeWithRetry = makeBoundedRetry(() => (decorateHome() ? "idle" : false), 300, 4000, 3);
 
 window.addEventListener("popstate", decorateHomeWithRetry);
 window.addEventListener("yt-navigate-finish", decorateHomeWithRetry);
@@ -4698,13 +4507,16 @@ function blockCreator(key, other) {
   reapplyBlockedSweep();
 }
 
-const BLOCK_CONTEXT_EXCLUDE_SELECTOR = [
+const BLOCK_PLAYLIST_CONTEXTS = [
   "ytd-playlist-video-renderer",
   "ytd-playlist-video-list-renderer",
   "yt-playlist-video-list-view-model",
   "ytd-playlist-panel-renderer",
   'ytd-browse[page-subtype="playlist"]',
 ].join(",");
+
+const BLOCK_EXCLUDED =
+  'ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"], ' + BLOCK_PLAYLIST_CONTEXTS;
 
 const BLOCK_STAMP_ROWS = "ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model";
 const BLOCK_RICH_ROWS =
@@ -4912,16 +4724,18 @@ function dataBlocked(row, asks, waiting) {
 }
 
 function askForPair(row, key, forms, asks, teach) {
-  if (!forms.lone.has(key) || settledNames.has(key) || (pairAsks.get(key) || 0) >= PAIR_ASK_MAX) return;
-  if (teach.some((t) => t[1] === key)) return;
+  if (!forms.lone.has(key) || settledNames.has(key) || (pairAsks.get(key) || 0) >= PAIR_ASK_MAX) return false;
+  if (teach.some((t) => t[1] === key)) return true;
   const lockup = blockRowLockup(row);
   const vid = lockup && subsRowVideoId(lockup);
-  if (!vid) return;
+  if (!vid) return false;
   const answer = channelAnswers.get(lockup);
-  if (answer && answer.vid === vid) return teachPair(answer, key);
-  if (pairAskedRows.get(lockup) === vid || !blockAskAllowed(lockup)) return;
-  if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
-  teach.push([lockup, key, vid]);
+  if (answer && answer.vid === vid) teachPair(answer, key);
+  else if (pairAskedRows.get(lockup) !== vid && blockAskAllowed(lockup)) {
+    if (!asks.some((ask) => ask[0] === lockup)) asks.push([lockup, vid]);
+    teach.push([lockup, key, vid]);
+  }
+  return false;
 }
 
 function teachPair(answer, key) {
@@ -4946,6 +4760,7 @@ function stampWaitingRows(asks, waiting, teach) {
       row.toggleAttribute("data-ytr-blocked", blocked);
       changed = true;
     }
+    if (!blocked) unblockOnlyLockup(row);
   }
   return changed;
 }
@@ -4990,23 +4805,20 @@ function menuOtherName(row, key) {
   return answer && answer.id && answer.handle === key ? answer.id : null;
 }
 
-function stampBlockedRow(row, forms, asks, waiting, teach) {
-  if (!reworkEnabled || !forms.any) {
-    row.removeAttribute("data-ytr-blocked");
-    return;
-  }
-  const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
+function stampBlockedRow(row, ck, forms, asks, waiting, teach, shell) {
   let blocked = !!ck && forms.names.has(ck);
   if (blocked) askForPair(row, ck, forms, asks, teach);
   else if (linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
-  if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
+  if (blocked === null) {
+    if (shell) waiting.push(shell);
+    return;
+  }
+  markBlocked(row, blocked);
+  if (shell) markBlocked(shell, blocked);
 }
 
-function blockRowExcluded(row) {
-  return !!(
-    row.closest('ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"]') ||
-    row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR)
-  );
+function markBlocked(row, blocked) {
+  if (row.hasAttribute("data-ytr-blocked") !== blocked) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
 function restampBlocked(quiet) {
@@ -5014,19 +4826,30 @@ function restampBlocked(quiet) {
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
   const forms = blockedNameForms();
+  const none = !reworkEnabled || !forms.any;
+  for (const row of document.querySelectorAll("[data-ytr-blocked]"))
+    if ((none || row.closest(BLOCK_EXCLUDED)) && !(homeLeft && hb.contains(row))) row.removeAttribute("data-ytr-blocked");
+  if (none) return;
   const asks = [];
   const waiting = [];
   const teach = [];
-  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting, teach));
-  const plain = location.pathname === "/" || location.pathname === "/watch";
-  document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
-    if (blockRowExcluded(row)) {
-      row.removeAttribute("data-ytr-blocked");
-      return;
+  const done = new Set();
+  if (hb && !homeLeft)
+    for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
+      const lockup = row.querySelector("yt-lockup-view-model");
+      const only = !!lockup && holdsOnly(row, lockup);
+      const key = blockRowChannelKey(only ? lockup : row);
+      const own = row.getAttribute("data-ytr-chan") || key;
+      if (only && own === key) {
+        done.add(lockup);
+        stampBlockedRow(lockup, key, forms, asks, waiting, teach, row);
+      } else stampBlockedRow(row, own, forms, asks, waiting, teach);
     }
-    if (homeLeft && hb.contains(row)) return;
-    stampBlockedRow(row, forms, asks, waiting, teach);
-  });
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  const rows = document.querySelectorAll(`:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)`);
+  for (const row of rows)
+    if (!done.has(row) && !(homeLeft && hb.contains(row)))
+      stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   if (!quiet) stampWaitingRows(asks, waiting, teach);
 }
 
@@ -5140,8 +4963,8 @@ function stampLateBlockedRows(records) {
   const teach = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
-    if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else stampBlockedRow(row, forms, asks, waiting, teach);
+    if (!forms.any || row.closest(BLOCK_EXCLUDED)) markBlocked(row, false);
+    else stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   }
   stampWaitingRows(asks, waiting, teach);
 }
@@ -5231,15 +5054,14 @@ const BLOCK_META_SCOPE_SELECTOR = [
   ".yt-lockup-view-model__content-image",
 ].join(",");
 
+const BLOCK_META_LINKS =
+  `:scope :is(${BLOCK_META_SCOPE_SELECTOR}) ` + 'a:is([href*="/@"], [href*="/channel/"], [href*="/c/"], [href*="/user/"])';
+
 function blockRowChannelKey(row) {
   if (!row) return null;
-  const scopes = row.querySelectorAll(BLOCK_META_SCOPE_SELECTOR);
-  for (let i = 0; i < scopes.length; i++) {
-    const anchors = scopes[i].querySelectorAll("a[href]");
-    for (let j = 0; j < anchors.length; j++) {
-      const ck = normalizeChannelKey(anchors[j].getAttribute("href"));
-      if (ck) return ck;
-    }
+  for (const link of row.querySelectorAll(BLOCK_META_LINKS)) {
+    const ck = normalizeChannelKey(link.getAttribute("href"));
+    if (ck) return ck;
   }
   return subsRowChannelKey(row);
 }
@@ -5258,7 +5080,7 @@ function rememberMenuTrigger(e) {
   const row = t.closest(BLOCK_ROW_SELECTOR);
   const isTrigger =
     !!row &&
-    !row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR) &&
+    !row.closest(BLOCK_PLAYLIST_CONTEXTS) &&
     !t.closest("a[href]") &&
     !t.closest(BLOCK_TRIGGER_EXCLUDE_SELECTOR) &&
     !!t.closest(BLOCK_TRIGGER_SELECTOR);
@@ -6044,50 +5866,22 @@ const READ_CAP = 5000;
 let readCache = {};
 
 function subsRowVideoId(row) {
-  const a =
-    row.querySelector("a#video-title-link[href]") ||
-    row.querySelector("a#thumbnail[href]") ||
-    row.querySelector('a[href*="watch"]');
+  let a = row.querySelector("a:is(#video-title-link, #thumbnail)[href]");
+  if (a && a.id !== "video-title-link") a = row.querySelector("a#video-title-link[href]") || a;
+  if (!a) a = row.querySelector('a[href*="watch"]');
   return videoIdFromHref(a && a.getAttribute("href"));
 }
 
 function applyReadState(row, vid) {
-  if (!(vid && readCache[vid])) row.removeAttribute("data-ytr-read");
-  else if (!row.hasAttribute("data-ytr-read"))
-    row.setAttribute("data-ytr-read", "1");
-}
-
-function refreshSubsReadState(browse) {
-  browse = browse || subsBrowse();
-  if (!browseLive(browse, SUBS_PATH)) return;
-  browse
-    .querySelectorAll("[data-ytr-vid]")
-    .forEach((row) => applyReadState(row, row.getAttribute("data-ytr-vid")));
-}
-
-function applyArchivedState(row, vid) {
-  if (!(vid && archivedCache[vid])) row.removeAttribute("data-ytr-archived");
-  else if (!row.hasAttribute("data-ytr-archived"))
-    row.setAttribute("data-ytr-archived", "1");
-}
-
-function refreshSubsArchived(browse) {
-  browse = browse || subsBrowse();
-  if (!browseLive(browse, SUBS_PATH)) return;
-  browse
-    .querySelectorAll("[data-ytr-vid]")
-    .forEach((row) => applyArchivedState(row, row.getAttribute("data-ytr-vid")));
-  keepInboxToast(browse);
+  if (!!readCache[vid] !== row.hasAttribute("data-ytr-read")) markRow(row, "data-ytr-read", readCache[vid] && "1");
 }
 
 const SAVED_ROW_ATTR = "data-ytr-saved";
 let subsSavedFor = [];
 let subsSavedMarked = false;
-const subsSavedUnlabelled = new Set();
 
 const OVF_TITLE_MAX = 80;
 const ovfTitles = new WeakMap();
-const untitledBylines = new WeakSet();
 
 function ovfMenuName(title) {
   return title ? "Actions for " + title : "Row actions";
@@ -6126,56 +5920,39 @@ function bylineTitleElement(byline) {
   return row && playlistVideoTitleElementFor(row);
 }
 
-function bylineTitle(byline, el) {
+function bylineTitle(el) {
   const title = playlistVideoTitleOf(el);
-  if (title) untitledBylines.delete(byline);
-  else untitledBylines.add(byline);
   return title && clipText(title, OVF_TITLE_MAX);
 }
 
-function titleOvfButton(btn, byline, saved) {
-  const el = bylineTitleElement(byline);
-  const title = bylineTitle(byline, el);
+function titleOvfButton(btn, title, saved) {
   ovfTitles.set(btn, title);
   nameOvfButton(btn, saved);
-  return !!el && !title;
-}
-
-function labelSavedRow(row) {
-  const btn = row.querySelector(".ytr-ovf-btn");
-  if (!btn) return false;
-  nameOvfButton(btn, row.hasAttribute(SAVED_ROW_ATTR));
-  return true;
 }
 
 function applySavedState(row, vid) {
   const saved = !!vid && savedIndex().has(vid);
   if (saved) {
-    const missing = savedMissing();
-    if (missing.size && missing.has(vid)) fillSavedRecord(vid, savedRowInfo(row));
-    if (row.hasAttribute(SAVED_ROW_ATTR)) return;
-    row.setAttribute(SAVED_ROW_ATTR, "1");
+    if (savedMissing().has(vid)) fillSavedRecord(vid, savedRowInfo(row));
     subsSavedMarked = true;
-  } else if (row.hasAttribute(SAVED_ROW_ATTR)) row.removeAttribute(SAVED_ROW_ATTR);
-  else return;
-  if (labelSavedRow(row)) subsSavedUnlabelled.delete(row);
-  else if (saved) subsSavedUnlabelled.add(row);
+  }
+  if (saved === row.hasAttribute(SAVED_ROW_ATTR)) return;
+  markRow(row, SAVED_ROW_ATTR, saved && "1");
+  const btn = row.querySelector(".ytr-ovf-btn");
+  if (btn) nameOvfButton(btn, saved);
 }
 
-function refreshSubsSaved(browse, fresh) {
+function refreshSubsSaved(browse) {
   browse = browse || subsBrowse();
   if (!browseLive(browse, SUBS_PATH)) return;
   const index = savedIndex();
   const missing = savedMissing();
-  let rows = index.size ? fresh : null;
-  if (subsSavedFor[0] !== browse || subsSavedFor[1] !== index || subsSavedFor[2] !== missing) {
-    subsSavedFor = [browse, index, missing];
-    if (index.size || subsSavedMarked) rows = browse.querySelectorAll("[data-ytr-vid]");
-    if (!index.size) subsSavedMarked = false;
-  }
-  if (rows) for (const row of rows) applySavedState(row, row.getAttribute("data-ytr-vid"));
-  for (const row of subsSavedUnlabelled)
-    if (!row.isConnected || labelSavedRow(row)) subsSavedUnlabelled.delete(row);
+  if (subsSavedFor[0] === browse && subsSavedFor[1] === index && subsSavedFor[2] === missing) return;
+  subsSavedFor = [browse, index, missing];
+  if (!index.size && !subsSavedMarked) return;
+  if (!index.size) subsSavedMarked = false;
+  for (const row of browse.querySelectorAll("[data-ytr-vid]"))
+    applySavedState(row, row.getAttribute("data-ytr-vid"));
 }
 
 function savedRowInfo(row) {
@@ -6218,7 +5995,7 @@ function markCurrentWatchRead() {
   if (!ctxAlive()) return;
   const vid = currentWatchVideoId();
   if (!vid || readCache[vid]) return;
-  readCache[vid] = Date.now();
+  readCache = Object.assign({}, readCache, { [vid]: Date.now() });
   writeLocal(READ_KEY, (read) => {
     if (read[vid]) return false;
     read[vid] = Date.now();
@@ -6366,15 +6143,16 @@ function resolveCourseContext() {
   return null;
 }
 
+let courseRowsFor = [];
+let courseRowsKnown = [];
+
 function courseRows(ctx) {
-  const rows = [];
-  const pls = Array.isArray(ctx.topic.playlists) ? ctx.topic.playlists : [];
-  pls.forEach((pl) => {
-    lecturesOf(pl).forEach((v) => {
-      if (v.title) rows.push({ video: v, listId: pl.id });
-    });
-  });
-  return rows;
+  if (courseRowsFor[0] === ctx.topic && courseRowsFor[1] === progressCache) return courseRowsKnown;
+  courseRowsFor = [ctx.topic, progressCache];
+  courseRowsKnown = [];
+  for (const pl of Array.isArray(ctx.topic.playlists) ? ctx.topic.playlists : [])
+    for (const v of lecturesOf(pl)) if (v.title) courseRowsKnown.push({ video: v, listId: pl.id });
+  return courseRowsKnown;
 }
 
 function courseIndexOf(rows) {
@@ -6390,26 +6168,12 @@ function courseIndexOf(rows) {
   return rows.findIndex((r) => r.video.id === cur);
 }
 
-function courseAdjacentLectures(ctx) {
+function courseSpot(ctx) {
   const rows = courseRows(ctx);
   const i = courseIndexOf(rows);
-  if (i < 0) return { prev: null, next: null };
   const at = (n) =>
-    rows[n] ? { videoId: rows[n].video.id, listId: rows[n].listId } : null;
-  return { prev: at(i - 1), next: at(i + 1) };
-}
-
-function lecturePositionInCourse(ctx) {
-  const rows = courseRows(ctx);
-  const i = courseIndexOf(rows);
-  return i < 0 ? null : { n: i + 1, total: rows.length };
-}
-
-function upcomingLectures(ctx) {
-  const rows = courseRows(ctx);
-  const i = courseIndexOf(rows);
-  if (i < 0) return [];
-  return rows.slice(i + 1);
+    i >= 0 && rows[n] ? { videoId: rows[n].video.id, listId: rows[n].listId } : null;
+  return { rows, i, prev: at(i - 1), next: at(i + 1) };
 }
 
 let roomActive = false;
@@ -6419,7 +6183,9 @@ function setRoomActive(on) {
   if (next === roomActive) return;
   roomActive = next;
   document.documentElement.toggleAttribute("data-ytr-room", roomActive);
-  window.dispatchEvent(new Event("resize"));
+  const resized = () => window.dispatchEvent(new Event("resize"));
+  if (location.pathname === "/watch") resized();
+  else requestAnimationFrame(() => setTimeout(resized, 0));
 }
 
 let roomColumnObserver = null;
@@ -6803,9 +6569,9 @@ let focusStripDrawn = { el: null, sig: "" };
 function renderFocusStrip(ctx) {
   const strip = document.getElementById(FOCUS_STRIP_ID);
   if (!strip || !ctx) return;
-  const where = lecturePositionInCourse(ctx);
-  const upcoming = upcomingLectures(ctx);
-  const { prev, next } = courseAdjacentLectures(ctx);
+  const { rows, i, prev, next } = courseSpot(ctx);
+  const where = i < 0 ? null : { n: i + 1, total: rows.length };
+  const upcoming = i < 0 ? [] : rows.slice(i + 1);
   const sig = JSON.stringify([
     currentWatchVideoId(),
     ctx.listId,
@@ -7100,8 +6866,8 @@ function lectureEndOf() {
   const ctx = resolveCourseContext();
   if (!ctx || ctx.listId !== currentListId()) return null;
   if (!listSortOf(ctx.topic.playlists.find((pl) => pl.id === ctx.listId))) return null;
-  if (courseIndexOf(courseRows(ctx)) < 0) return null;
-  return { from: currentWatchVideoId(), next: courseAdjacentLectures(ctx).next, at: Date.now() };
+  const { i, next } = courseSpot(ctx);
+  return i < 0 ? null : { from: currentWatchVideoId(), next, at: Date.now() };
 }
 
 function forgetLectureEnd() {
@@ -7170,13 +6936,13 @@ function archiveVideo(videoId, done) {
     (ok) => {
       if (!ok && archivedCache[videoId] === at) {
         delete archivedCache[videoId];
-        refreshSubsArchived();
+        refreshSubsRows();
         syncVipLoad();
       }
       done(ok);
     }
   );
-  refreshSubsArchived();
+  refreshSubsRows();
   syncVipLoad();
 }
 
@@ -7193,13 +6959,13 @@ function unarchiveVideo(videoId, done) {
     (ok) => {
       if (!ok && was && !archivedCache[videoId]) {
         archivedCache[videoId] = was;
-        refreshSubsArchived();
+        refreshSubsRows();
         syncVipLoad();
       }
       done(ok);
     }
   );
-  refreshSubsArchived();
+  refreshSubsRows();
   syncVipLoad();
 }
 
@@ -7310,6 +7076,7 @@ let starsSelfWrite = false;
 
 function normalizeChannelKey(href) {
   if (!href) return null;
+  if (/^\/@[\w.-]+$/.test(href)) return href.slice(1).toLowerCase();
   let path = href;
   try {
     path = new URL(href, location.origin).pathname;
@@ -7324,24 +7091,24 @@ function normalizeChannelKey(href) {
   return null;
 }
 
-function subsRowChannelLink(row) {
-  return (
-    row.querySelector('a[href^="/@"]') ||
-    row.querySelector('a[href*="/channel/"]') ||
-    row.querySelector('a[href^="/c/"]') ||
-    row.querySelector('a[href^="/user/"]')
-  );
+const CHANNEL_LINKS = 'a[href^="/@"], a[href*="/channel/"], a[href^="/c/"], a[href^="/user/"]';
+
+function channelKeyOf(row, links) {
+  let link = links[0];
+  if (links.length > 1 && !link.getAttribute("href").startsWith("/@"))
+    link =
+      row.querySelector('a[href^="/@"]') ||
+      row.querySelector('a[href*="/channel/"]') ||
+      row.querySelector('a[href^="/c/"]') ||
+      link;
+  return link ? normalizeChannelKey(link.getAttribute("href")) : null;
 }
 
 function subsRowChannelKey(row) {
-  const a = subsRowChannelLink(row);
-  return normalizeChannelKey(a && a.getAttribute("href"));
+  return channelKeyOf(row, row.querySelectorAll(CHANNEL_LINKS));
 }
 
-function subsRowChannelName(row) {
-  const links = row.querySelectorAll(
-    'a[href^="/@"], a[href*="/channel/"], a[href^="/c/"], a[href^="/user/"]'
-  );
+function channelNameIn(links) {
   for (const link of links) {
     const name = link.textContent.trim();
     if (name) return name;
@@ -7349,51 +7116,90 @@ function subsRowChannelName(row) {
   return "";
 }
 
+function subsRowChannelName(row) {
+  return channelNameIn(row.querySelectorAll(CHANNEL_LINKS));
+}
+
 function subsRowByline(row) {
-  return (
-    row.querySelector(".yt-lockup-metadata-view-model__metadata") ||
-    row.querySelector(".ytLockupMetadataViewModelMetadata")
-  );
+  return row.querySelector(".yt-lockup-metadata-view-model__metadata, .ytLockupMetadataViewModelMetadata");
 }
 
-let starControlTemplate = null;
+const starRatings = new WeakMap();
+const starsNearby = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) if (entry.isIntersecting) fillStars(entry.target);
+  },
+  { rootMargin: "100% 0px" }
+);
 
-function buildStarControl() {
-  if (!starControlTemplate) starControlTemplate = makeStarControl();
-  return starControlTemplate.cloneNode(true);
+function buildStarControl(chan, name) {
+  if (!emptyStars) emptyStars = makeEl("span", { className: "ytr-stars", attrs: { role: "group" } });
+  const stars = emptyStars.cloneNode(true);
+  drawSubsStars(stars, chan, name);
+  starsNearby.observe(stars);
+  return stars;
 }
 
-function makeStarControl() {
-  const wrap = document.createElement("span");
-  wrap.className = "ytr-stars";
-  wrap.setAttribute("role", "group");
-  wrap.setAttribute("aria-label", "Rate this creator (1-5 stars)");
-  for (let i = 1; i <= 5; i++) {
-    const b = document.createElement("button");
-    b.className = "ytr-star";
-    b.type = "button";
-    b.dataset.star = String(i);
-    b.textContent = "★";
-    b.setAttribute("aria-label", i + (i > 1 ? " stars" : " star"));
-    b.setAttribute("aria-pressed", "false");
-    wrap.appendChild(b);
+let emptyStars = null;
+let fiveStars = null;
+
+function fillStars(stars) {
+  starsNearby.unobserve(stars);
+  if (stars.firstChild) return;
+  if (!fiveStars) {
+    fiveStars = document.createDocumentFragment();
+    for (let i = 1; i <= 5; i++)
+      fiveStars.append(
+        makeEl("button", {
+          className: "ytr-star",
+          text: "★",
+          attrs: {
+            type: "button",
+            "data-star": i,
+            "aria-label": i + (i > 1 ? " stars" : " star"),
+            "aria-pressed": "false",
+          },
+        })
+      );
   }
-  return wrap;
+  stars.append(fiveStars.cloneNode(true));
+  paintStars(stars);
 }
+
+function paintStars(stars) {
+  const rating = starRatings.get(stars).rating;
+  for (const b of stars.children) {
+    const filled = Number(b.dataset.star) <= rating;
+    b.classList.toggle("is-filled", filled);
+    markRow(b, "aria-pressed", String(filled));
+  }
+}
+
+function drawSubsStars(stars, chan, name) {
+  const rating = starsCache[chan] || 0;
+  const was = starRatings.get(stars);
+  if (was && was.named && was.chan === chan && was.rating === rating) return;
+  starRatings.set(stars, { chan, rating, named: !!name });
+  const who = name ? "Rate " + name : "Rate this creator";
+  markRow(stars, "aria-label", who + (rating ? ": " + rating + " of 5 stars" : ": not rated"));
+  if (!was || was.rating !== rating) paintStars(stars);
+}
+
+let ovfTemplate = null;
 
 function buildOverflowControl(saved, title) {
-  const wrap = document.createElement("span");
-  wrap.className = "ytr-ovf";
-  const btn = document.createElement("button");
-  btn.className = "ytr-ovf-btn";
-  btn.type = "button";
-  btn.dataset.ovfBtn = "1";
-  btn.textContent = "···";
-  if (title) ovfTitles.set(btn, title);
-  btn.setAttribute("aria-label", ovfButtonName(title, saved));
-  btn.setAttribute("aria-haspopup", "menu");
-  btn.setAttribute("aria-expanded", "false");
-  wrap.appendChild(btn);
+  if (!ovfTemplate) {
+    ovfTemplate = makeEl("span", { className: "ytr-ovf" });
+    ovfTemplate.append(
+      makeEl("button", {
+        className: "ytr-ovf-btn",
+        text: "···",
+        attrs: { type: "button", "data-ovf-btn": "1", "aria-haspopup": "menu", "aria-expanded": "false" },
+      })
+    );
+  }
+  const wrap = ovfTemplate.cloneNode(true);
+  titleOvfButton(wrap.firstChild, title, saved);
   return wrap;
 }
 
@@ -7484,7 +7290,8 @@ function openOverflowMenu(wrap, focusFirstItem) {
   if (savedToast && wrap.contains(savedToast.el)) removeSavedToast();
   const row = wrap.closest("[data-ytr-vid]");
   const btn = wrap.querySelector(".ytr-ovf-btn");
-  if (btn && wrap.parentElement) titleOvfButton(btn, wrap.parentElement, inSavedRow(btn));
+  if (btn && wrap.parentElement)
+    titleOvfButton(btn, bylineTitle(bylineTitleElement(wrap.parentElement)), inSavedRow(btn));
   const title = btn ? ovfTitles.get(btn) : null;
   const menu = buildOverflowMenu(row && row.getAttribute("data-ytr-vid"), title);
   wrap.appendChild(menu);
@@ -7960,11 +7767,11 @@ function setChannelStars(key, val) {
       if (ok) return;
       starsSelfWrite = false;
       starsCache = syncValue(syncRaw, STARS_KEY);
-      refreshSubsStars();
+      refreshSubsRows();
       syncVipLoad();
     }
   );
-  refreshSubsStars();
+  refreshSubsRows();
   syncVipLoad();
 }
 
@@ -8078,41 +7885,6 @@ function onSubsClick(e) {
   closeOverflowMenus();
 }
 
-function refreshSubsStars(browse) {
-  browse = browse || subsBrowse();
-  if (!browseLive(browse, SUBS_PATH)) return false;
-  let drewWithoutName = false;
-  browse.querySelectorAll("[data-ytr-chan]").forEach((row) => {
-    if (drawSubsStars(row)) drewWithoutName = true;
-  });
-  return drewWithoutName;
-}
-
-function drawSubsStars(row) {
-  const chan = row.getAttribute("data-ytr-chan");
-  const rating = starsCache[chan] || 0;
-  if (row.getAttribute("data-ytr-star") !== String(rating))
-    row.setAttribute("data-ytr-star", String(rating));
-  const ctrl = row.querySelector(".ytr-stars");
-  if (!ctrl) return false;
-  const drawn = chan + " " + rating;
-  if (ctrl.getAttribute("data-ytr-drawn") === drawn) return false;
-  const name = subsRowChannelName(row);
-  const who = name ? "Rate " + name : "Rate this creator";
-  const label = who + (rating ? ": " + rating + " of 5 stars" : ": not rated");
-  if (ctrl.getAttribute("aria-label") !== label)
-    ctrl.setAttribute("aria-label", label);
-  ctrl.querySelectorAll(".ytr-star").forEach((b) => {
-    const filled = parseInt(b.dataset.star, 10) <= rating;
-    b.classList.toggle("is-filled", filled);
-    const pressed = filled ? "true" : "false";
-    if (b.getAttribute("aria-pressed") !== pressed)
-      b.setAttribute("aria-pressed", pressed);
-  });
-  if (name) ctrl.setAttribute("data-ytr-drawn", drawn);
-  return !name;
-}
-
 chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   SYNC_KEYS.forEach((k) => {
     if (!hasOwn(syncRaw, k)) syncRaw[k] = res[k];
@@ -8176,8 +7948,7 @@ chrome.storage.local.get(
     adoptScrapedTopicNames();
     renderLearningHome();
     scrapePlaylistPageWithRetry();
-    refreshSubsReadState();
-    refreshSubsArchived();
+    refreshSubsRows();
     refreshSubsSaved();
     markCurrentWatchRead();
     fillSavedFromWatch();
@@ -8195,11 +7966,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === "local" && changes[READ_KEY]) {
     readCache = changes[READ_KEY].newValue || {};
-    refreshSubsReadState();
+    refreshSubsRows();
   }
   if (area === "local" && changes[ARCHIVED_KEY]) {
     archivedCache = changes[ARCHIVED_KEY].newValue || {};
-    refreshSubsArchived();
+    refreshSubsRows();
     syncVipLoad();
   }
   if (area === "local" && changes[SAVED_KEY]) {
@@ -8281,10 +8052,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
       decorateHomeWithRetry();
       reapplyBlockedSweep();
       roomTickWithRetry();
-      refreshSubsReadState();
-      refreshSubsArchived();
+      refreshSubsRows();
       refreshSubsSaved();
-      refreshSubsStars();
       backfillMissingPlaylistScrapes();
       fillSavedFromWatch();
       return;
@@ -8327,7 +8096,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (starsChanged) {
       if (starsSelfWrite) starsSelfWrite = false;
       else {
-        refreshSubsStars();
+        refreshSubsRows();
         syncVipLoad();
       }
     }
