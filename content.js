@@ -1807,7 +1807,8 @@ function scrapePlaylistTitle(surface, listId) {
 }
 
 function isTrackedList(listId) {
-  return !!listId && topicsWithPlaylist(listId).length > 0;
+  if (!listId) return false;
+  return topicsCache.some((t) => Array.isArray(t.playlists) && t.playlists.some((p) => p && p.id === listId));
 }
 
 const PLAYLIST_ANY_ROWS = PLAYLIST_PAGE_ROWS + ", " + PLAYLIST_PANEL_ROWS;
@@ -1815,17 +1816,18 @@ const ROW_LOOKUP_ANCESTOR_TAGS =
   "ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model, ytd-thumbnail-overlay-time-status-renderer";
 let playlistRowsKnown = new WeakMap();
 let playlistRowsRootSeen = null;
-let playlistRowEditCount = 0;
+let playlistRowsEdited = false;
 const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
 
 function forgetPlaylistRowsIn(el) {
+  const rows = el.firstElementChild ? el.querySelectorAll(PLAYLIST_ANY_ROWS) : [];
+  for (const row of rows) playlistRowsKnown.delete(row);
   if (el.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(el);
-  if (el.firstElementChild)
-    for (const row of el.querySelectorAll(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(row);
+  else if (!rows.length) return;
+  playlistRowsEdited = true;
 }
 
 function forgetEditedPlaylistRows(records) {
-  if (records.length) playlistRowEditCount++;
   let top = null;
   for (const rec of records) {
     const node = rec.target;
@@ -1833,7 +1835,8 @@ function forgetEditedPlaylistRows(records) {
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     top = el && topRow(el, PLAYLIST_ANY_ROWS);
     if (top) forgetPlaylistRowsIn(top);
-    for (const added of rec.addedNodes) if (added.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(added);
+    for (const moved of [...rec.addedNodes, ...rec.removedNodes])
+      if (moved.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(moved);
   }
 }
 
@@ -1851,7 +1854,7 @@ function playlistRowsKnownIn(root) {
   playlistRowEdits.observe(root, {
     childList: true,
     subtree: true,
-    attributes: true,
+    attributeFilter: ["href", "id", "class", "style", "hidden"],
     characterData: true,
   });
   return playlistRowsKnown;
@@ -1913,7 +1916,7 @@ function scrapePlaylistPage() {
   if (!ctxAlive()) return;
   const listId = currentListId();
   if (!listId) return;
-  if (!topicsSeeded || !isTrackedList(listId)) return;
+  if (!topicsSeeded || !progressSeeded || !isTrackedList(listId)) return;
   const surface = playlistSurface();
   if (!surface) return;
   const onPlaylistPage = location.pathname === "/playlist";
@@ -1928,9 +1931,13 @@ function scrapePlaylistPage() {
   const known = root && playlistRowsKnownIn(root);
   const title = scrapePlaylistTitle(surface, listId);
   const before = playlistScraped;
-  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0]];
-  if (known && before && before.edits === playlistRowEditCount && inputs.every((v, i) => v === before.inputs[i]))
-    return !!title;
+  const count = onPlaylistPage ? playlistHeaderCount(surface) : null;
+  const wholeList =
+    count !== null && !surface.querySelector(PLAYLIST_ROW_CONTINUATION) && !surface.querySelector(PLAYLIST_ALERTS);
+  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0], count, wholeList];
+  if (known && before && !playlistRowsEdited && inputs.every((v, i) => v === before[i])) return !!title;
+  playlistRowsEdited = false;
+  playlistScraped = null;
 
   const seen = new Set();
   let videos = [];
@@ -1959,15 +1966,10 @@ function scrapePlaylistPage() {
     });
 
   const complete =
-    onPlaylistPage &&
-    !unreadable &&
-    playlistHeaderCount(surface) === videos.length &&
-    videos.every((v, i) => v.order === i + 1) &&
-    !surface.querySelector(PLAYLIST_ROW_CONTINUATION) &&
-    !surface.querySelector(PLAYLIST_ALERTS);
+    wholeList && !unreadable && count === videos.length && videos.every((v, i) => v.order === i + 1);
 
   const fresh = writePlaylistProgress(listId, videos, title, complete);
-  playlistScraped = !fresh && steady ? { inputs, edits: playlistRowEditCount } : null;
+  playlistScraped = !fresh && steady ? inputs : null;
   const readout = JSON.stringify([listId, videos, title, complete]);
   const settled = !fresh && !!title && readout === playlistScrapeReadout;
   playlistScrapeReadout = readout;
@@ -2004,9 +2006,11 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
-      dropPlaylistRowsKnown();
+      const mayComeBack = !listId && reworkEnabled && playlistRowsRootSeen && playlistRowsRootSeen.isConnected;
+      if (!mayComeBack) dropPlaylistRowsKnown();
       return true;
     }
+    if (document.readyState === "loading") return false;
     const settled = scrapePlaylistPage();
     if (reworkEnabled && location.pathname === "/playlist")
       playlistRowObserver.connect();
@@ -2021,6 +2025,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
   3
 );
 
+document.addEventListener("DOMContentLoaded", scrapePlaylistPageWithRetry);
 window.addEventListener("popstate", scrapePlaylistPageWithRetry);
 window.addEventListener("yt-navigate-finish", scrapePlaylistPageWithRetry);
 
