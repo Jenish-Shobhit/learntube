@@ -5421,8 +5421,7 @@ function isVisibleHeaderCandidate(el) {
   if (!el || el.closest("ytd-browse[hidden], [hidden]")) return false;
   const browse = el.closest("ytd-browse[page-subtype]");
   if (browse && browse.getAttribute("page-subtype") !== "playlist") return false;
-  if (el.offsetParent !== null || el.getClientRects().length) return true;
-  return getComputedStyle(el).display === "contents";
+  return el.checkVisibility() || getComputedStyle(el).display === "contents";
 }
 
 function playlistActionRow() {
@@ -5818,7 +5817,7 @@ function removePlaylistAdd() {
 function isPlaylistAddWrapLive(wrap) {
   if (!wrap || !document.contains(wrap)) return false;
   if (!isVisibleHeaderCandidate(wrap.parentElement)) return false;
-  if (wrap.offsetParent === null && !wrap.getClientRects().length) return false;
+  if (!wrap.checkVisibility()) return false;
   const row = playlistActionRow();
   if (!row) return false;
   return row.matches(PLAYLIST_HEADER_ROOTS)
