@@ -44,8 +44,9 @@ the browser's standard `chrome.storage` API:
 - **`chrome.storage.local`** — device-local cache: which videos you have opened
   ("read" state), watched-progress for the playlists you track (each one's
   title and lecture list with titles and lengths, how far you've watched each
-  lecture, and any lecture you tick or un-tick by hand), which Subscriptions
-  rows you have archived, and, for each video you save to a topic, its title
+  lecture, and any lecture you tick or un-tick by hand), the shown
+  name of a channel you block when its video gives no @handle, which
+  Subscriptions rows you have archived, and, for each video you save to a topic, its title
   and creator's name as they appeared when you saved it (or when LearnTube
   next saw it on this device), the time that record was made, and whether
   you ticked it done. LearnTube deletes that record when the video is no

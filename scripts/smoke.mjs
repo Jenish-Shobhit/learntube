@@ -37,6 +37,25 @@ const SUBS_STUB = stubPage(
     "</div></ytd-rich-grid-renderer></div></ytd-browse>"
 );
 const HOME_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary"></div></ytd-browse>');
+const COURSE_LIST = "PLsmokecourse0001";
+const COURSE_ORDER = [3, 2, 1, 4];
+const lectureId = (n) => `smokelect0${n}`;
+const COURSE_STUB = stubPage('<ytd-browse page-subtype="home"><div id="primary"></div></ytd-browse>').replace(
+  "<ytd-app>",
+  '<ytd-app><ytd-topbar-logo-renderer><a id="logo" href="/"><div hidden><ytd-logo></ytd-logo></div>' +
+    "<ytd-yoodle-renderer>doodle</ytd-yoodle-renderer></a></ytd-topbar-logo-renderer>"
+);
+const railButton = (name, path) =>
+  `<toggle-button-view-model data-rail="${name}"><button>${name}<svg><path d="${path}"></path></svg></button></toggle-button-view-model>`;
+const LECTURE_STUB = stubPage(
+  '<ytd-watch-flexy show-fixed-side-menu><div id="columns"><div id="movie_player"><video></video></div><div id="below"></div></div>' +
+    '<div id="fixed-side-menu">' +
+    railButton("description", "M12 1") +
+    railButton("comments", "M1 6a4 4 0 014-4h14a4 4 0 014 4v10") +
+    railButton("videos", "M21 3H3a2 2 0 00-2 2v14a2 2 0 002 2h18") +
+    railButton("playlist", "M16 15.395a.5.5 0 01.762-.426L22.5 18.5") +
+    "</div></ytd-watch-flexy>"
+);
 const smokeChannel = (name) => ({ handle: `@smoke${name}`, id: `UCsmoke${name}`.padEnd(24, "0") });
 const BOTH = smokeChannel("both");
 const OLD = smokeChannel("old");
@@ -285,7 +304,21 @@ async function run() {
     if (stored.length === 2 && !stored.includes(devanagari) && landed === "@last")
       ok("popup: Enter on a middle unblock button removes that channel and focus moves to the next row's button");
     else problem(`popup: after Enter on the middle row, storage holds [${stored}] and focus is on ${landed}, expected the next row's button`);
-    await popup.evaluate(() => chrome.storage.sync.remove(["blocked", "stars"]));
+    const bare = "UCsmokebare00000000000000";
+    await popup.evaluate(
+      (key) =>
+        Promise.all([
+          chrome.storage.local.set({ blockedNames: { [key]: "Smoke Bare" } }),
+          chrome.storage.sync.set({ blocked: { [key]: 1 } }),
+        ]),
+      bare
+    );
+    const bareNamed = await popup
+      .waitForFunction(() => [...document.querySelectorAll(".blocked-key")].map((el) => el.textContent).join() === "Smoke Bare", null, { timeout: 5000 })
+      .then(() => true, () => false);
+    if (bareNamed) ok("popup: a channel blocked by its id alone is listed by its name");
+    else problem("popup: a channel blocked by its id alone is not listed by its name");
+    await popup.evaluate(() => Promise.all([chrome.storage.sync.remove(["blocked", "stars"]), chrome.storage.local.remove("blockedNames")]));
   } catch (e) {
     problem(`popup blocked list check: ${e.message.split("\n")[0]}`);
   }
@@ -342,6 +375,43 @@ async function run() {
     await tab.goto("about:blank").catch(() => {});
     await store.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("saved")])).catch(() => {});
     await store.close();
+  }
+
+  const course = await context.newPage();
+  watch(course, "the popup");
+  try {
+    await course.goto(`chrome-extension://${id}/${manifest.action.default_popup}`);
+    await course.evaluate(
+      ([list, videos]) =>
+        Promise.all([
+          chrome.storage.local.set({ progress: { [list]: { updatedAt: 1, title: "Smoke course", videos } } }),
+          chrome.storage.sync.set({ topics: [{ id: "t_course", name: "Course", playlists: [{ id: list }] }] }),
+        ]),
+      [COURSE_LIST, COURSE_ORDER.map((n) => ({ id: lectureId(n), title: `${n}. Lecture`, ratio: 0, watched: false }))]
+    );
+    await tab.route(`${ORIGIN}/`, serve(COURSE_STUB));
+    await tab.route(`${ORIGIN}/watch?*`, serve(LECTURE_STUB));
+    await tab.goto(`${ORIGIN}/`);
+    const doodle = await tab.locator("ytd-yoodle-renderer").isVisible();
+    if (doodle) problem("top bar: a YouTube doodle shows behind the LearnTube wordmark");
+    else ok("top bar: a YouTube doodle stays hidden behind the LearnTube wordmark");
+
+    await tab.goto(`${ORIGIN}/watch?v=${lectureId(2)}&list=${COURSE_LIST}`);
+    await tab.waitForSelector(".ytr-pill-next");
+    const rail = await tab.evaluate(() => ({
+      shown: [...document.querySelectorAll("[data-rail]")].filter((b) => b.offsetHeight).map((b) => b.dataset.rail).join(),
+      room: globalThis.getComputedStyle(document.getElementById("columns")).paddingInlineEnd,
+    }));
+    if (rail.shown === "description" && rail.room === "64px") ok("lecture page: YouTube's side rail keeps only Description and has its own space");
+    else problem(`lecture page: the side rail shows "${rail.shown}" with ${rail.room} of space, expected description and 64px`);
+  } catch (e) {
+    problem(`course check: ${e.message.split("\n")[0]}`);
+  } finally {
+    await tab.unroute(`${ORIGIN}/`);
+    await tab.unroute(`${ORIGIN}/watch?*`);
+    await tab.goto("about:blank").catch(() => {});
+    await course.evaluate(() => Promise.all([chrome.storage.sync.remove("topics"), chrome.storage.local.remove("progress")])).catch(() => {});
+    await course.close();
   }
 
   const keeper = await context.newPage();

@@ -1153,6 +1153,15 @@ window.addEventListener("yt-navigate-finish", () => {
   if (!updatedNoticeShown && !ctxAlive()) showUpdatedNotice();
 });
 
+function readableTopics(topics) {
+  const readable = (x) => !!x && typeof x.id === "string";
+  return topics.filter(readable).map((t) =>
+    Array.isArray(t.playlists) && !t.playlists.every(readable)
+      ? Object.assign({}, t, { playlists: t.playlists.filter(readable) })
+      : t
+  );
+}
+
 function mutateTopics(fn, done, quiet) {
   writeSync(
     TOPICS_KEY,
@@ -1439,6 +1448,7 @@ const PLAYLIST_PAGE_ROWS = "ytd-playlist-video-renderer, yt-lockup-view-model";
 const PLAYLIST_PANEL_ROWS = "ytd-playlist-panel-video-renderer";
 const PLAYLIST_ROW_CONTINUATION =
   ":is(yt-item-section-renderer, ytd-item-section-renderer, ytd-playlist-video-list-renderer) :is(yt-continuation-item-view-model, ytd-continuation-item-renderer)";
+const CONTINUATION = "ytd-continuation-item-renderer, yt-continuation-item-view-model";
 const PLAYLIST_ALERTS = '#alerts > *, [class*="alert" i]';
 
 function playlistHeaderCount(surface) {
@@ -1651,11 +1661,11 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
     if (!used.has(f.id)) merged.push(f);
   });
   if (complete) merged = merged.filter((v) => freshById.has(v.id));
-  if (merged.length > 1 && merged.some((v) => typeof v.order === "number")) {
+  if (merged.length > 1 && freshVideos.some((v) => typeof v.order === "number")) {
     let anchor = 0;
     merged = merged
       .map((v, i) => {
-        if (typeof v.order === "number") anchor = v.order;
+        if (freshById.has(v.id) && typeof v.order === "number") anchor = v.order;
         return { v, key: anchor, i };
       })
       .sort((a, b) => a.key - b.key || a.i - b.i)
@@ -1820,6 +1830,20 @@ function rowLookup(found, key, find, renderer) {
   return found[key];
 }
 
+function followsKnownOrder(rec, videos) {
+  const known = new Map();
+  (rec && Array.isArray(rec.videos) ? rec.videos : []).forEach((v, i) => {
+    if (typeof v.order === "number") known.set(v.id, i);
+  });
+  let last = -1;
+  return videos.every((v) => {
+    if (!known.has(v.id)) return true;
+    const follows = known.get(v.id) > last;
+    last = known.get(v.id);
+    return follows;
+  });
+}
+
 let playlistScrapeReadout = "";
 
 function scrapePlaylistPage() {
@@ -1878,16 +1902,16 @@ function scrapePlaylistPage() {
       rowLookup(found, "badge", durationBadgeFor, r) || durationBadgeByClassFor(r)
     );
     if (vDuration) video.duration = vDuration;
-    if (onPlaylistPage) {
-      const vOrder = playlistVideoOrderOf(
-        rowLookup(found, "index", playlistIndexElementFor, r),
-        url
-      );
-      if (vOrder) video.order = vOrder;
-    }
+    const vOrder = playlistVideoOrderOf(
+      onPlaylistPage ? rowLookup(found, "index", playlistIndexElementFor, r) : null,
+      url
+    );
+    if (vOrder) video.order = vOrder;
     videos.push(video);
   });
   if (videos.length === 0) return;
+  if (!onPlaylistPage && !followsKnownOrder(progressCache[listId], videos))
+    videos.forEach((v) => delete v.order);
 
   const complete =
     onPlaylistPage &&
@@ -3145,11 +3169,29 @@ function undoSavedRemove(topicId, videoId, res, focusKey) {
   });
 }
 
+const LIBRARY_HIDDEN_RENDER_MS = 1000;
+let libraryHiddenTimer = 0;
+
+function renderHiddenLibrary() {
+  if (libraryHiddenTimer) return;
+  libraryHiddenTimer = setTimeout(() => {
+    runWhenIdle(() => {
+      libraryHiddenTimer = 0;
+      renderLearningHome(true);
+    });
+  }, LIBRARY_HIDDEN_RENDER_MS);
+}
+
 let libraryRenderPending = false;
 let libraryComposing = null;
-function renderLearningHome() {
+function renderLearningHome(evenHidden) {
   const root = document.getElementById(LEARNING_ROOT_ID);
   if (!root) return;
+  if (evenHidden !== true && !browseLive(root.closest("ytd-browse"), "/")) {
+    libraryRenderPending = true;
+    renderHiddenLibrary();
+    return;
+  }
   if (
     (dragState && root.contains(dragState.el)) ||
     (libraryComposing && root.contains(libraryComposing))
@@ -3571,10 +3613,8 @@ function mountLearningHome() {
   const existing = document.getElementById(LEARNING_ROOT_ID);
   const target = learningMountTarget(browse);
   if (existing && existing.parentElement === target) {
-    if (hinted) {
-      currentTopicId = hinted;
-      renderLearningHome();
-    }
+    if (hinted) currentTopicId = hinted;
+    if (hinted || libraryRenderPending) renderLearningHome();
     return;
   }
   if (existing) {
@@ -4345,6 +4385,7 @@ const CHANNEL_ASK_EVENT = "yt-rework:channels";
 const CHANNEL_ASK_ATTR = "data-ytr-ask";
 const CHANNEL_ID_ATTR = "data-ytr-ask-id";
 const CHANNEL_HANDLE_ATTR = "data-ytr-ask-handle";
+const CHANNEL_NONE_ATTR = "data-ytr-ask-none";
 const ANSWER_ID = /^UC[\w-]{22}$/;
 const ANSWER_HANDLE = /^\/@[\p{L}\p{N}\p{M}._%-]{1,100}$/u;
 const channelAnswers = new WeakMap();
@@ -4517,7 +4558,9 @@ function askChannelNames(asks) {
     lockup.removeAttribute(CHANNEL_ASK_ATTR);
     lockup.removeAttribute(CHANNEL_ID_ATTR);
     lockup.removeAttribute(CHANNEL_HANDLE_ATTR);
-    if (handle || id) channelAnswers.set(lockup, { vid, handle, id, names: [handle, id].filter(Boolean) });
+    const none = lockup.hasAttribute(CHANNEL_NONE_ATTR);
+    lockup.removeAttribute(CHANNEL_NONE_ATTR);
+    if (handle || id || none) channelAnswers.set(lockup, { vid, handle, id, names: [handle, id].filter(Boolean) });
     else channelAnswers.delete(lockup);
   }
 }
@@ -4584,7 +4627,7 @@ function askMenuRowChannel(row) {
   const vid = lockup && subsRowVideoId(lockup);
   if (!vid) return;
   const answer = channelAnswers.get(lockup);
-  if (!answer || answer.vid !== vid) askChannelNames([[lockup, vid]]);
+  if (!answer || answer.vid !== vid || !answer.names.length) askChannelNames([[lockup, vid]]);
 }
 
 function answerNamesBlocked(answer) {
@@ -4784,12 +4827,11 @@ function stopBlockedSweep() {
 function reapplyBlockedSweep() {
   stopBlockedSweep();
   if (onSearchRoute()) return;
+  const idle = () =>
+    (!reworkEnabled || isEmptyKind(blockedCache)) && !document.querySelector("[data-ytr-blocked]");
+  if (idle()) return;
   restampBlocked();
-  if (
-    (!reworkEnabled || isEmptyKind(blockedCache)) &&
-    !document.querySelector("[data-ytr-blocked]")
-  )
-    return;
+  if (idle()) return;
   watchRestampInputs();
   let ticks = 0;
   blockedSweepTimer = setInterval(() => {
@@ -4999,6 +5041,31 @@ function closeNativeMenu() {
   document.dispatchEvent(esc("keyup"));
 }
 
+const BLOCKED_NAMES_KEY = "blockedNames";
+const BLOCKED_NAME_MAX = 80;
+
+function rowChannelText(row) {
+  const linked = subsRowChannelName(row);
+  if (linked) return linked;
+  const byline = subsRowByline(row);
+  const first =
+    byline &&
+    byline.querySelector(".ytContentMetadataViewModelMetadataText, .yt-content-metadata-view-model__metadata-text, span");
+  return first ? first.textContent.trim() : "";
+}
+
+function keepBlockedName(id, name) {
+  if (!name) return;
+  writeLocal(BLOCKED_NAMES_KEY, (names) => {
+    const live = blockedNameForms().names;
+    Object.keys(names).forEach((key) => {
+      if (!live.has(key)) delete names[key];
+    });
+    names[id] = name.slice(0, BLOCKED_NAME_MAX);
+    return true;
+  });
+}
+
 function onNativeBlockActivate(e) {
   e.preventDefault();
   e.stopPropagation();
@@ -5018,7 +5085,9 @@ function onNativeBlockActivate(e) {
     removeNativeBlockItem();
     return;
   }
-  blockCreator(ck, menuOtherName(lastMenuRow, ck));
+  const other = menuOtherName(lastMenuRow, ck);
+  blockCreator(ck, other);
+  if (!other && ck.startsWith("UC")) keepBlockedName(ck, rowChannelText(lastMenuRow));
   closeNativeMenu();
   removeNativeBlockItem();
 }
@@ -5110,6 +5179,7 @@ function injectNativeBlockItem() {
   const built = buildNativeBlockItem(ck, open.gen);
   list.appendChild(built.sep);
   list.appendChild(built.item);
+  window.dispatchEvent(new Event("resize"));
   nativeBlockDrop = open.drop;
   blockDebug("injected into the " + open.gen + " menu for " + ck);
 }
@@ -5139,6 +5209,7 @@ function wireNativeBlockMenu() {
   }
   nativeMenuObserver = new MutationObserver(() => {
     if (nativeMenuTimer) return;
+    if (!nativeBlockDrop && !(lastMenuRow && Date.now() - lastMenuAt < MENU_TRIGGER_MAX_AGE_MS)) return;
     nativeMenuTimer = setTimeout(() => {
       nativeMenuTimer = null;
       tryInjectNativeBlockItem();
@@ -6543,6 +6614,8 @@ function onRoomClick(e) {
     upNextOpen = !upNextOpen;
     const ctx = resolveCourseContext();
     if (ctx) renderFocusStrip(ctx);
+    const list = upNextOpen && document.querySelector("#" + FOCUS_STRIP_ID + " .ytr-fs-upnext");
+    if (list) list.scrollIntoView({ block: "nearest" });
     return;
   }
 
@@ -7108,7 +7181,7 @@ function setVipFilter(on) {
 function subsList(browse) {
   const list = browse.querySelector("ytd-rich-grid-renderer > #contents");
   if (list) return list;
-  const cont = browse.querySelector("ytd-continuation-item-renderer");
+  const cont = browse.querySelector(CONTINUATION);
   return cont && cont.parentElement;
 }
 
@@ -7233,7 +7306,7 @@ function drawVipStatus(browse, v) {
     text = vipRowShown(browse)
       ? "Looked through the latest " + n + " videos."
       : "No VIP videos in the latest " + n + ".";
-    more = !!browse.querySelector("ytd-continuation-item-renderer");
+    more = !!browse.querySelector(CONTINUATION);
   }
   let note = el.querySelector(".ytr-vip-note");
   if (!note) {
@@ -7364,7 +7437,7 @@ function shortsOnlyNow(w) {
   const list = w.list;
   w.seen = null;
   for (const el of list.children) {
-    if (el.localName === "ytd-continuation-item-renderer" || !el.offsetHeight) continue;
+    if (el.matches(CONTINUATION) || !el.offsetHeight) continue;
     w.seen = el;
     return false;
   }
@@ -7676,7 +7749,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   if (reworkEnabled)
     document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   blockedCache = syncValue(syncRaw, BLOCKED_KEY);
-  topicsCache = syncValue(syncRaw, TOPICS_KEY);
+  topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
   topicsSeeded = true;
   pruneOrphanProgress();
   pruneOrphanSaved();
@@ -7772,7 +7845,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       JSON.stringify(prev.toggles || {}) !== JSON.stringify(next.toggles || {});
     const blockedChanged = differs(BLOCKED_KEY);
 
-    topicsCache = syncValue(syncRaw, TOPICS_KEY);
+    topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
     topicsSeeded = true;
     if (starsChanged) starsCache = syncValue(syncRaw, STARS_KEY);
     togglesCache = readToggles(next);
