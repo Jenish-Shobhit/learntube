@@ -249,6 +249,11 @@ function followInApp(e, link) {
     e.preventDefault();
     return false;
   }
+  if (hopInApp(url)) e.preventDefault();
+  return true;
+}
+
+function hopInApp(url) {
   const previous = spaHop;
   const hop = { href: url.href, at: Date.now(), started: false };
   spaHop = hop;
@@ -260,9 +265,8 @@ function followInApp(e, link) {
   );
   if (!acked) {
     spaHop = previous;
-    return true;
+    return false;
   }
-  e.preventDefault();
   setTimeout(() => {
     if (!hop.started) location.assign(url.href);
   }, SPA_NAV_GRACE_MS);
@@ -568,8 +572,14 @@ function followField(next, key, value, change) {
       if (!t || (was.has(t.id) && canonJSON(was.get(t.id)) === canonJSON(t))) return;
       const m = mirrorOf(TOPICS_KEY, [t])[0];
       const i = v.findIndex((x) => x && x.id === t.id);
-      if (i < 0) v.push(m);
-      else v[i] = (foldLegacy(TOPICS_KEY, [m], [v[i]]) || [m])[0];
+      if (i < 0) return v.push(m);
+      const listsOf = (x) => (x && Array.isArray(x.playlists) ? x.playlists : []);
+      const kept = new Set(listsOf(t).map((pl) => pl && pl.id));
+      const dropped = new Set(listsOf(was.get(t.id)).map((pl) => pl && pl.id).filter((id) => !kept.has(id)));
+      const old = Object.assign({}, v[i], {
+        playlists: listsOf(v[i]).filter((pl) => !(pl && dropped.has(pl.id))),
+      });
+      v[i] = (foldLegacy(TOPICS_KEY, [m], [old]) || [m])[0];
     });
   } else {
     const f = next[field];
@@ -1439,6 +1449,7 @@ const PLAYLIST_PAGE_ROWS = "ytd-playlist-video-renderer, yt-lockup-view-model";
 const PLAYLIST_PANEL_ROWS = "ytd-playlist-panel-video-renderer";
 const PLAYLIST_ROW_CONTINUATION =
   ":is(yt-item-section-renderer, ytd-item-section-renderer, ytd-playlist-video-list-renderer) :is(yt-continuation-item-view-model, ytd-continuation-item-renderer)";
+const CONTINUATION = "ytd-continuation-item-renderer, yt-continuation-item-view-model";
 const PLAYLIST_ALERTS = '#alerts > *, [class*="alert" i]';
 
 function playlistHeaderCount(surface) {
@@ -1667,11 +1678,13 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
     sameProgressVideos(prev, merged)
   )
     return null;
-  return {
+  const next = {
     updatedAt: Date.now(),
     title: newTitle,
     videos: merged,
   };
+  if (Array.isArray(prevRec.own)) next.own = prevRec.own;
+  return next;
 }
 
 function writePlaylistProgress(listId, freshVideos, title, complete) {
@@ -1878,13 +1891,11 @@ function scrapePlaylistPage() {
       rowLookup(found, "badge", durationBadgeFor, r) || durationBadgeByClassFor(r)
     );
     if (vDuration) video.duration = vDuration;
-    if (onPlaylistPage) {
-      const vOrder = playlistVideoOrderOf(
-        rowLookup(found, "index", playlistIndexElementFor, r),
-        url
-      );
-      if (vOrder) video.order = vOrder;
-    }
+    const vOrder = playlistVideoOrderOf(
+      onPlaylistPage ? rowLookup(found, "index", playlistIndexElementFor, r) : null,
+      url
+    );
+    if (vOrder) video.order = vOrder;
     videos.push(video);
   });
   if (videos.length === 0) return;
@@ -2254,15 +2265,92 @@ function isLectureComplete(v) {
   return !!v.watched;
 }
 
+const SORT_REVERSED = "reversed";
+const SORT_NUMBER = "number";
+const SORT_OWN = "own";
+const LIST_SORTS = [SORT_REVERSED, SORT_NUMBER, SORT_OWN];
+
+function listSortOf(pl) {
+  return pl && LIST_SORTS.includes(pl.sort) ? pl.sort : "";
+}
+
+const TITLE_NUMBER_FORMS = [
+  /^[^\p{L}\p{N}]*(\d{1,4})\s*[.):\]|/–—-]/u,
+  /(?<!\p{L})(?:chapter|lecture|lesson|episode|module|session|tutorial|section|class|video|part|unit|week|day|lec|ch|ep|pt)\s*[#.:-]?\s*(\d{1,4})(?!\d)/iu,
+  /#\s?(\d{1,4})(?!\d)/u,
+  /^[^\p{L}\p{N}]*(\d{1,4})(?!\d)/u,
+  /(?<!\d)(\d{1,4})[^\p{L}\p{N}]*$/u,
+];
+
+function titleNumbersOf(vids) {
+  let best = null;
+  let bestCount = Math.max(1, vids.length / 2);
+  TITLE_NUMBER_FORMS.forEach((form) => {
+    const numbers = vids.map((v) => {
+      const m = form.exec(v.title || "");
+      return m ? Number(m[1]) : null;
+    });
+    const count = new Set(numbers.filter((n) => n !== null)).size;
+    if (count > bestCount) {
+      best = numbers;
+      bestCount = count;
+    }
+  });
+  return best;
+}
+
+function byTitleNumber(vids) {
+  const numbers = titleNumbersOf(vids);
+  if (!numbers) return vids;
+  const rows = vids.map((v, i) => ({ v, n: numbers[i] }));
+  const numbered = rows.filter((r) => r.n !== null);
+  let falling = 0;
+  for (let i = 1; i < numbered.length; i++) falling += Math.sign(numbered[i - 1].n - numbered[i].n);
+  if (falling > 0) rows.reverse();
+  let anchor = -1;
+  rows.forEach((r) => {
+    if (r.n === null) r.n = anchor;
+    else anchor = r.n;
+  });
+  return rows.sort((a, b) => a.n - b.n).map((r) => r.v);
+}
+
+function byOwnOrder(vids, own) {
+  if (!Array.isArray(own)) return vids;
+  const at = new Map(own.map((id, i) => [id, i]));
+  const place = (v) => (at.has(v.id) ? at.get(v.id) : own.length);
+  return vids.slice().sort((a, b) => place(a) - place(b));
+}
+
+function sortedVideos(rec, sort) {
+  const vids = rec && Array.isArray(rec.videos) ? rec.videos : [];
+  if (sort === SORT_REVERSED) return vids.slice().reverse();
+  if (sort === SORT_NUMBER) return byTitleNumber(vids);
+  if (sort === SORT_OWN) return byOwnOrder(vids, rec && rec.own);
+  return vids;
+}
+
+const lecturesMemo = new WeakMap();
+
+function lecturesOf(pl) {
+  const rec = pl && progressCache[pl.id];
+  const sort = listSortOf(pl);
+  if (!rec || !sort) return sortedVideos(rec, "");
+  let memo = lecturesMemo.get(rec);
+  if (!memo || memo.sort !== sort) {
+    memo = { sort, videos: sortedVideos(rec, sort) };
+    lecturesMemo.set(rec, memo);
+  }
+  return memo.videos;
+}
+
 function topicProgress(topic) {
   const playlists = Array.isArray(topic.playlists) ? topic.playlists : [];
   let total = 0;
   let watched = 0;
   let next = null;
   playlists.forEach((pl) => {
-    const rec = progressCache[pl.id];
-    const vids = rec && Array.isArray(rec.videos) ? rec.videos : [];
-    vids.forEach((v) => {
+    lecturesOf(pl).forEach((v) => {
       total += 1;
       if (isLectureComplete(v)) watched += 1;
       else if (!next) next = { videoId: v.id, listId: pl.id };
@@ -2315,8 +2403,7 @@ function nextLectureAcrossTopics() {
     const t = topicsCache[i];
     const pls = Array.isArray(t.playlists) ? t.playlists : [];
     for (let j = 0; j < pls.length; j++) {
-      const rec = progressCache[pls[j].id];
-      const vids = rec && Array.isArray(rec.videos) ? rec.videos : [];
+      const vids = lecturesOf(pls[j]);
       for (let k = 0; k < vids.length; k++) {
         const v = vids[k];
         if (!isLectureComplete(v) && v.ratio > 0) return ctx(t, pls[j].id, v);
@@ -2425,7 +2512,53 @@ function makeInputRow(inputClass, placeholder, action, btnLabel) {
   return row;
 }
 
-function buildCardMenu() {
+function buildModuleMenu(pl, at, count) {
+  const menu = makeEl("div", {
+    className: "ytr-card-menu ytr-module-menu",
+    attrs: { role: "menu" },
+  });
+  const item = (text, action, attrs) => {
+    const b = makeEl("button", {
+      className: "ytr-card-menu-item",
+      text,
+      attrs: Object.assign({ type: "button", role: "menuitem", "data-action": action }, attrs),
+    });
+    menu.append(b);
+  };
+  const line = () => menu.append(makeEl("div", { className: "ytr-card-menu-line", attrs: { role: "separator" } }));
+  const rec = progressCache[pl.id];
+  const vids = sortedVideos(rec, "");
+  const now = listSortOf(pl);
+  if (vids.length > 1) {
+    const sorts = [["", "YouTube order"], [SORT_REVERSED, "Reversed"]];
+    if (now === SORT_NUMBER || titleNumbersOf(vids)) sorts.push([SORT_NUMBER, "By number in title"]);
+    if (now === SORT_OWN || (rec && Array.isArray(rec.own))) sorts.push([SORT_OWN, "My order"]);
+    sorts.forEach(([sort, text]) =>
+      item(text, "sort-module", {
+        role: "menuitemradio",
+        "aria-checked": now === sort ? "true" : "false",
+        "data-sort": sort,
+      })
+    );
+    menu.append(
+      makeEl("div", { className: "ytr-card-menu-hint", text: "Or drag a lecture by its ⋮⋮ handle." })
+    );
+    line();
+  }
+  if (at > 0) item("Move playlist up", "move-module", { "data-step": "-1" });
+  if (at >= 0 && at < count - 1) item("Move playlist down", "move-module", { "data-step": "1" });
+  item("Remove from topic", "remove-module");
+  return menu;
+}
+
+function buildCardMenu(wrap) {
+  const section = wrap.closest(".ytr-module");
+  if (section) {
+    const topic = topicsCache.find((t) => t.id === topicIdOf(wrap));
+    const pls = topic && Array.isArray(topic.playlists) ? topic.playlists : [];
+    const at = pls.findIndex((pl) => pl.id === section.dataset.plId);
+    return buildModuleMenu(at < 0 ? { id: section.dataset.plId } : pls[at], at, pls.length);
+  }
   const menu = makeEl("div", {
     className: "ytr-card-menu",
     attrs: { role: "menu" },
@@ -2710,6 +2843,11 @@ function renderLecture(video, listId, opts) {
     className: "ytr-lec" + (complete ? " is-done" : ""),
   });
   row.href = resumeUrl({ videoId: video.id, listId });
+  if (opts && opts.movable) {
+    row.dataset.lectureId = video.id;
+    row.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    row.append(makeGrip("lecture"));
+  }
 
   let mark;
   if (staticMark) {
@@ -2750,7 +2888,7 @@ function renderLecture(video, listId, opts) {
   return row;
 }
 
-function renderModule(pl) {
+function renderModule(pl, movable) {
   const p = playlistProgress(pl.id);
   const section = makeEl("section", {
     className: "ytr-module",
@@ -2758,6 +2896,7 @@ function renderModule(pl) {
   });
 
   const head = makeEl("div", { className: "ytr-module-head" });
+  if (movable) head.append(makeGrip("module"));
   head.append(
     makeEl("div", {
       className: "ytr-module-name",
@@ -2773,6 +2912,21 @@ function renderModule(pl) {
       })
     );
   }
+  const ovf = makeEl("span", { className: "ytr-card-ovf" });
+  const organize = makeEl("button", {
+    className: "ytr-card-ovf-btn ytr-module-organize",
+    text: "Organize ▾",
+    attrs: {
+      type: "button",
+      "aria-label": "Organize " + (p.title || "this playlist"),
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "data-action": "card-menu",
+      "data-list-id": pl.id,
+    },
+  });
+  ovf.append(organize);
+  meta.append(ovf, " · ");
   const openPl = makeEl("a", { className: "ytr-module-open", text: "Open ↗" });
   openPl.href = playlistUrl(pl.id);
   openPl.target = "_blank";
@@ -2781,9 +2935,7 @@ function renderModule(pl) {
   head.append(meta);
   section.append(head);
 
-  const rec = progressCache[pl.id];
-  const vids = rec && Array.isArray(rec.videos) ? rec.videos : [];
-  const titled = vids.filter((v) => v.title);
+  const titled = lecturesOf(pl).filter((v) => v.title);
   if (titled.length === 0) {
     section.append(
       makeEl("div", {
@@ -2793,7 +2945,7 @@ function renderModule(pl) {
     );
   } else {
     const list = makeEl("div", { className: "ytr-lec-list" });
-    titled.forEach((v) => list.append(renderLecture(v, pl.id)));
+    titled.forEach((v) => list.append(renderLecture(v, pl.id, { movable: titled.length > 1 })));
     section.append(list);
   }
   return section;
@@ -2956,7 +3108,7 @@ function renderCourseInto(root, topic) {
     course.append(empty);
   } else {
     const modules = makeEl("div", { className: "ytr-modules" });
-    playlists.forEach((pl) => modules.append(renderModule(pl)));
+    playlists.forEach((pl) => modules.append(renderModule(pl, playlists.length > 1)));
     course.append(modules);
   }
 
@@ -2983,7 +3135,10 @@ function libraryStateSlots(root, openOnly) {
   });
   root
     .querySelectorAll(openOnly ? ".ytr-card-ovf.is-open" : ".ytr-card-ovf")
-    .forEach((wrap) => slots.set("menu|" + topicIdOf(wrap), wrap));
+    .forEach((wrap) => {
+      const section = wrap.closest(".ytr-module");
+      slots.set("menu|" + topicIdOf(wrap) + "|" + (section ? section.dataset.plId : ""), wrap);
+    });
   return slots;
 }
 
@@ -3145,11 +3300,29 @@ function undoSavedRemove(topicId, videoId, res, focusKey) {
   });
 }
 
+const LIBRARY_HIDDEN_RENDER_MS = 1000;
+let libraryHiddenTimer = 0;
+
+function renderHiddenLibrary() {
+  if (libraryHiddenTimer) return;
+  libraryHiddenTimer = setTimeout(() => {
+    runWhenIdle(() => {
+      libraryHiddenTimer = 0;
+      renderLearningHome(true);
+    });
+  }, LIBRARY_HIDDEN_RENDER_MS);
+}
+
 let libraryRenderPending = false;
 let libraryComposing = null;
-function renderLearningHome() {
+function renderLearningHome(evenHidden) {
   const root = document.getElementById(LEARNING_ROOT_ID);
   if (!root) return;
+  if (evenHidden !== true && !browseLive(root.closest("ytd-browse"), "/")) {
+    libraryRenderPending = true;
+    renderHiddenLibrary();
+    return;
+  }
   if (
     (dragState && root.contains(dragState.el)) ||
     (libraryComposing && root.contains(libraryComposing))
@@ -3264,7 +3437,7 @@ function handleAction(action, el, e) {
     const wasOpen = wrap.classList.contains("is-open");
     closeCardMenus();
     if (!wasOpen) {
-      wrap.appendChild(buildCardMenu());
+      wrap.appendChild(buildCardMenu(wrap));
       wrap.classList.add("is-open");
       el.setAttribute("aria-expanded", "true");
     }
@@ -3320,6 +3493,19 @@ function handleAction(action, el, e) {
     return;
   }
 
+  if (action === "sort-module" || action === "move-module" || action === "remove-module") {
+    const section = el.closest(".ytr-module");
+    const listId = section && section.dataset.plId;
+    const opener = el.closest(".ytr-card-ovf").querySelector(".ytr-card-ovf-btn");
+    if (!listId) return;
+    opener.focus({ preventScroll: true });
+    closeCardMenus();
+    if (action === "sort-module") setListSort(topicId, listId, el.dataset.sort);
+    else if (action === "move-module") moveModuleBy(topicId, listId, Number(el.dataset.step));
+    else removeModule(topicId, listId);
+    return;
+  }
+
   if (action === "add-playlist") {
     const input = rowInput(el);
     const id = parsePlaylistId(input ? input.value : "");
@@ -3358,7 +3544,7 @@ function handleAction(action, el, e) {
 }
 
 function onLearningClick(e) {
-  if (justDragged) {
+  if (justDragged || e.target.closest(".ytr-module .ytr-grip")) {
     e.preventDefault();
     e.stopPropagation();
     return;
@@ -3406,6 +3592,16 @@ function onLearningKeydown(e) {
     handleAction("add-tile", e.target);
     return;
   }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    const lecture = e.target.closest(".ytr-lec[data-lecture-id]");
+    if (!lecture) return;
+    e.preventDefault();
+    if (orphaned()) return;
+    moveLecture(topicIdOf(lecture), lecture.closest(".ytr-module").dataset.plId, lecture.dataset.lectureId, {
+      step: e.key === "ArrowUp" ? -1 : 1,
+    });
+    return;
+  }
   if (e.key !== "Enter") return;
   const input = e.target.closest("input.ytr-input");
   if (!input) return;
@@ -3430,24 +3626,27 @@ function clearDropMarkers() {
     .forEach((n) => n.classList.remove("ytr-drop-before", "ytr-drop-after"));
 }
 
+const DRAG_ITEMS = { topic: ".ytr-card", module: ".ytr-module", lecture: ".ytr-lec" };
+
 function onLearningDragStart(e) {
   const grip = e.target.closest(".ytr-grip");
   if (!grip) return;
   const kind = grip.getAttribute("data-drag");
-  if (kind !== "topic") return;
-  const card = grip.closest(".ytr-card");
+  const card = DRAG_ITEMS[kind] ? grip.closest(DRAG_ITEMS[kind]) : null;
   if (!card) return;
   if (orphaned()) {
     e.preventDefault();
     return;
   }
-  dragState = { el: card };
+  dragState = { el: card, kind };
   justDragged = false;
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = "move";
     try {
       e.dataTransfer.setData("text/plain", kind);
     } catch (_) {}
+    if (kind !== "topic")
+      e.dataTransfer.setDragImage(kind === "module" ? grip.parentElement : card, 12, 12);
   }
   const moved = dragState.el;
   setTimeout(() => {
@@ -3462,6 +3661,11 @@ function beforeOrAfter(e, el) {
 
 function dropCandidate(e) {
   if (!dragState) return null;
+  if (dragState.kind !== "topic") {
+    const item = e.target.closest(DRAG_ITEMS[dragState.kind]);
+    if (!item || item === dragState.el || item.parentElement !== dragState.el.parentElement) return null;
+    return { el: item, place: beforeOrAfter(e, item) };
+  }
   const card = e.target.closest(".ytr-card");
   if (
     !card ||
@@ -3494,6 +3698,22 @@ function onLearningDrop(e) {
   const state = dragState;
   clearDropMarkers();
   if (!cand) return;
+  if (state.kind !== "topic") {
+    justDragged = true;
+    const topicId = topicIdOf(state.el);
+    const listId = state.el.closest(".ytr-module").dataset.plId;
+    if (state.kind === "lecture")
+      moveLecture(topicId, listId, state.el.dataset.lectureId, {
+        targetId: cand.el.dataset.lectureId,
+        place: cand.place,
+      });
+    else
+      mutateTopics((s) => {
+        const t = s.topics.find((x) => x.id === topicId);
+        if (t) spliceById(t.playlists, listId, cand.el.dataset.plId, cand.place);
+      });
+    return;
+  }
   const movedId = state.el.getAttribute("data-topic-id");
   const targetId = cand.el.getAttribute("data-topic-id");
   if (!movedId || !targetId || movedId === targetId) return;
@@ -3531,6 +3751,105 @@ function spliceById(arr, movedId, targetId, place) {
   if (to < 0) to = 0;
   if (to > arr.length) to = arr.length;
   arr.splice(to, 0, moved);
+}
+
+function moveModuleBy(topicId, listId, step) {
+  mutateTopics((s) => {
+    const t = s.topics.find((x) => x.id === topicId);
+    const pls = t && Array.isArray(t.playlists) ? t.playlists : [];
+    const beside = pls[pls.findIndex((pl) => pl.id === listId) + step];
+    if (beside) spliceById(pls, listId, beside.id, step < 0 ? "before" : "after");
+  });
+}
+
+function setListSort(topicId, listId, sort, done) {
+  mutateTopics((s) => {
+    const t = s.topics.find((x) => x.id === topicId);
+    const pl = t && Array.isArray(t.playlists) && t.playlists.find((x) => x.id === listId);
+    if (!pl) return;
+    if (LIST_SORTS.includes(sort)) pl.sort = sort;
+    else delete pl.sort;
+  }, done);
+}
+
+const ownOrderPending = new Set();
+
+function moveLecture(topicId, listId, videoId, to) {
+  const topic = topicsCache.find((t) => t.id === topicId);
+  const pl = topic && Array.isArray(topic.playlists) && topic.playlists.find((x) => x.id === listId);
+  if (!pl || !videoId) return;
+  const key = topicId + "|" + listId;
+  const sort = ownOrderPending.has(key) ? SORT_OWN : listSortOf(pl);
+  if (sort !== SORT_OWN) ownOrderPending.add(key);
+  let moved = false;
+  writeLocal(
+    PROGRESS_KEY,
+    (progress) => {
+      const rec = progress[listId];
+      const rows = sortedVideos(rec, sort).slice();
+      const shown = rows.filter((v) => v.title);
+      const at = shown.findIndex((v) => v.id === videoId);
+      const target = to.step ? shown[at + to.step] : shown.find((v) => v.id === to.targetId);
+      if (at < 0 || !target || target.id === videoId) return false;
+      spliceById(rows, videoId, target.id, to.step ? (to.step < 0 ? "before" : "after") : to.place);
+      rec.own = rows.map((v) => v.id);
+      return (moved = true);
+    },
+    (ok) => {
+      if (sort === SORT_OWN) return;
+      if (!ok || !moved) ownOrderPending.delete(key);
+      else setListSort(topicId, listId, SORT_OWN, () => ownOrderPending.delete(key));
+    }
+  );
+}
+
+function removeModule(topicId, listId) {
+  const record = progressCache[listId];
+  const title = (record && record.title) || "Playlist";
+  let gone = null;
+  let at = -1;
+  mutateTopics(
+    (s) => {
+      const t = s.topics.find((x) => x.id === topicId);
+      const pls = t && Array.isArray(t.playlists) ? t.playlists : [];
+      at = pls.findIndex((pl) => pl.id === listId);
+      gone = at < 0 ? null : pls.splice(at, 1)[0];
+    },
+    (wrote) => {
+      if (!wrote || !gone) return;
+      showSavedToast(["Removed ", { user: title }], {
+        library: true,
+        undo: () => restoreModule(topicId, gone, at, record),
+      });
+    }
+  );
+}
+
+function restoreModule(topicId, pl, at, record) {
+  writeLocal(
+    PROGRESS_KEY,
+    (progress) => {
+      if (!record || progress[pl.id]) return false;
+      progress[pl.id] = record;
+      return true;
+    },
+    () => {
+      let back = false;
+      mutateTopics(
+        (s) => {
+          const t = s.topics.find((x) => x.id === topicId);
+          back = !!t;
+          if (!t) return;
+          t.playlists = Array.isArray(t.playlists) ? t.playlists : [];
+          if (!t.playlists.some((x) => x.id === pl.id)) t.playlists.splice(at, 0, pl);
+        },
+        (wrote) => {
+          if (wrote && !back)
+            showSavedToast(["That topic no longer exists, so the playlist wasn't put back."], { library: true });
+        }
+      );
+    }
+  );
 }
 
 function homeBrowse() {
@@ -3571,10 +3890,8 @@ function mountLearningHome() {
   const existing = document.getElementById(LEARNING_ROOT_ID);
   const target = learningMountTarget(browse);
   if (existing && existing.parentElement === target) {
-    if (hinted) {
-      currentTopicId = hinted;
-      renderLearningHome();
-    }
+    if (hinted) currentTopicId = hinted;
+    if (hinted || libraryRenderPending) renderLearningHome();
     return;
   }
   if (existing) {
@@ -4345,6 +4662,7 @@ const CHANNEL_ASK_EVENT = "yt-rework:channels";
 const CHANNEL_ASK_ATTR = "data-ytr-ask";
 const CHANNEL_ID_ATTR = "data-ytr-ask-id";
 const CHANNEL_HANDLE_ATTR = "data-ytr-ask-handle";
+const CHANNEL_NONE_ATTR = "data-ytr-ask-none";
 const ANSWER_ID = /^UC[\w-]{22}$/;
 const ANSWER_HANDLE = /^\/@[\p{L}\p{N}\p{M}._%-]{1,100}$/u;
 const channelAnswers = new WeakMap();
@@ -4517,7 +4835,9 @@ function askChannelNames(asks) {
     lockup.removeAttribute(CHANNEL_ASK_ATTR);
     lockup.removeAttribute(CHANNEL_ID_ATTR);
     lockup.removeAttribute(CHANNEL_HANDLE_ATTR);
-    if (handle || id) channelAnswers.set(lockup, { vid, handle, id, names: [handle, id].filter(Boolean) });
+    const none = lockup.hasAttribute(CHANNEL_NONE_ATTR);
+    lockup.removeAttribute(CHANNEL_NONE_ATTR);
+    if (handle || id || none) channelAnswers.set(lockup, { vid, handle, id, names: [handle, id].filter(Boolean) });
     else channelAnswers.delete(lockup);
   }
 }
@@ -4584,7 +4904,7 @@ function askMenuRowChannel(row) {
   const vid = lockup && subsRowVideoId(lockup);
   if (!vid) return;
   const answer = channelAnswers.get(lockup);
-  if (!answer || answer.vid !== vid) askChannelNames([[lockup, vid]]);
+  if (!answer || answer.vid !== vid || !answer.names.length) askChannelNames([[lockup, vid]]);
 }
 
 function answerNamesBlocked(answer) {
@@ -4784,12 +5104,11 @@ function stopBlockedSweep() {
 function reapplyBlockedSweep() {
   stopBlockedSweep();
   if (onSearchRoute()) return;
+  const idle = () =>
+    (!reworkEnabled || isEmptyKind(blockedCache)) && !document.querySelector("[data-ytr-blocked]");
+  if (idle()) return;
   restampBlocked();
-  if (
-    (!reworkEnabled || isEmptyKind(blockedCache)) &&
-    !document.querySelector("[data-ytr-blocked]")
-  )
-    return;
+  if (idle()) return;
   watchRestampInputs();
   let ticks = 0;
   blockedSweepTimer = setInterval(() => {
@@ -5139,6 +5458,7 @@ function wireNativeBlockMenu() {
   }
   nativeMenuObserver = new MutationObserver(() => {
     if (nativeMenuTimer) return;
+    if (!nativeBlockDrop && !(lastMenuRow && Date.now() - lastMenuAt < MENU_TRIGGER_MAX_AGE_MS)) return;
     nativeMenuTimer = setTimeout(() => {
       nativeMenuTimer = null;
       tryInjectNativeBlockItem();
@@ -5970,9 +6290,7 @@ function courseRows(ctx) {
   const rows = [];
   const pls = Array.isArray(ctx.topic.playlists) ? ctx.topic.playlists : [];
   pls.forEach((pl) => {
-    const rec = progressCache[pl.id];
-    const vids = rec && Array.isArray(rec.videos) ? rec.videos : [];
-    vids.forEach((v) => {
+    lecturesOf(pl).forEach((v) => {
       if (v.title) rows.push({ video: v, listId: pl.id });
     });
   });
@@ -6691,6 +7009,52 @@ document.addEventListener(
   true
 );
 
+const COURSE_END_MS = 3000;
+let lectureEnd = null;
+
+function lectureEndOf() {
+  if (!reworkEnabled || !ctxAlive() || speedAdShowing()) return null;
+  const ctx = resolveCourseContext();
+  if (!ctx || ctx.listId !== currentListId()) return null;
+  if (!listSortOf(ctx.topic.playlists.find((pl) => pl.id === ctx.listId))) return null;
+  if (courseIndexOf(courseRows(ctx)) < 0) return null;
+  return { from: currentWatchVideoId(), next: courseAdjacentLectures(ctx).next, at: Date.now() };
+}
+
+function forgetLectureEnd() {
+  lectureEnd = null;
+  window.removeEventListener("yt-navigate", steerAutoplay, true);
+  window.removeEventListener("pointerdown", forgetLectureEnd, true);
+  window.removeEventListener("keydown", forgetLectureEnd, true);
+}
+
+function steerAutoplay(e) {
+  const end = lectureEnd;
+  forgetLectureEnd();
+  if (!end || Date.now() - end.at > COURSE_END_MS || currentWatchVideoId() !== end.from) return;
+  e.stopImmediatePropagation();
+  if (!end.next) return;
+  setTimeout(() => {
+    if (currentWatchVideoId() !== end.from) return;
+    const url = new URL(resumeUrl(end.next));
+    if (!hopInApp(url)) location.assign(url.href);
+  }, 0);
+}
+
+document.addEventListener(
+  "ended",
+  (e) => {
+    if (!e.target || e.target.tagName !== "VIDEO" || !e.target.closest("#movie_player")) return;
+    forgetLectureEnd();
+    lectureEnd = lectureEndOf();
+    if (!lectureEnd) return;
+    window.addEventListener("yt-navigate", steerAutoplay, true);
+    window.addEventListener("pointerdown", forgetLectureEnd, true);
+    window.addEventListener("keydown", forgetLectureEnd, true);
+  },
+  true
+);
+
 const ARCHIVED_KEY = "archived";
 
 let archivedCache = {};
@@ -7108,7 +7472,7 @@ function setVipFilter(on) {
 function subsList(browse) {
   const list = browse.querySelector("ytd-rich-grid-renderer > #contents");
   if (list) return list;
-  const cont = browse.querySelector("ytd-continuation-item-renderer");
+  const cont = browse.querySelector(CONTINUATION);
   return cont && cont.parentElement;
 }
 
@@ -7233,7 +7597,7 @@ function drawVipStatus(browse, v) {
     text = vipRowShown(browse)
       ? "Looked through the latest " + n + " videos."
       : "No VIP videos in the latest " + n + ".";
-    more = !!browse.querySelector("ytd-continuation-item-renderer");
+    more = !!browse.querySelector(CONTINUATION);
   }
   let note = el.querySelector(".ytr-vip-note");
   if (!note) {
@@ -7364,7 +7728,7 @@ function shortsOnlyNow(w) {
   const list = w.list;
   w.seen = null;
   for (const el of list.children) {
-    if (el.localName === "ytd-continuation-item-renderer" || !el.offsetHeight) continue;
+    if (el.matches(CONTINUATION) || !el.offsetHeight) continue;
     w.seen = el;
     return false;
   }

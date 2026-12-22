@@ -218,6 +218,19 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.2.71** (22 December 2026; not released yet) — Playlists in a course can be organized, and
+  YouTube's holiday logos no longer draw through the LearnTube wordmark. **Organize ▾** beside each
+  playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
+  dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
+  Resume, Previous, Next and Up next follow that order. So does autoplay: on the real site YouTube
+  went on to its own next video when a lecture ended, whatever order the course was in. A video that
+  LearnTube first met in the watch page's playlist panel was put at the end of the course; it now
+  takes its place in the playlist. YouTube's logo has a second part for drawings and animations,
+  which LearnTube did not hide; it does now, and the slide-out menu shows the wordmark too. Also:
+  the VIP filter and the all-Shorts line recognise the new name of YouTube's "load more" element,
+  which so far only playlist pages use; the Library is no longer rebuilt on every progress save
+  while another page is showing; tooltips and pop-ups no longer make LearnTube measure the page; and
+  a row whose data names no channel is asked about once instead of on every pass.
 - **v1.2.70** (7 December 2026; released as `v1.2.70`) — Blocking a channel now holds on
   every page. A channel goes by two names, its @handle and its id (UC…), and a block was saved under
   one of them. So a hashtag page, which names channels only by id, still showed a channel blocked
