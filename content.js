@@ -2296,10 +2296,7 @@ function backfillMissingPlaylistScrapes() {
 }
 
 function isLectureComplete(v) {
-  if (!v) return false;
-  if (v.done === true) return true;
-  if (v.done === false) return false;
-  return !!v.watched;
+  return !!v && (typeof v.done === "boolean" ? v.done : !!v.watched);
 }
 
 const SORT_REVERSED = "reversed";
@@ -2385,20 +2382,31 @@ function lecturesOf(pl) {
   return memo.videos;
 }
 
+let progressCountedFor = null;
+let progressCounts = null;
+
 function topicProgress(topic) {
-  const playlists = Array.isArray(topic.playlists) ? topic.playlists : [];
+  if (progressCountedFor !== progressCache) {
+    progressCountedFor = progressCache;
+    progressCounts = new WeakMap();
+  }
+  let counts = progressCounts.get(topic);
+  if (counts) return counts;
   let total = 0;
   let watched = 0;
   let next = null;
-  playlists.forEach((pl) => {
-    lecturesOf(pl).forEach((v) => {
-      total += 1;
+  for (const pl of Array.isArray(topic.playlists) ? topic.playlists : []) {
+    const vids = lecturesOf(pl);
+    total += vids.length;
+    for (const v of vids) {
       if (isLectureComplete(v)) watched += 1;
       else if (!next) next = { videoId: v.id, listId: pl.id };
-    });
-  });
+    }
+  }
   const pct = total > 0 ? Math.round((watched / total) * 100) : 0;
-  return { pct, watched, total, next };
+  counts = { pct, watched, total, next };
+  progressCounts.set(topic, counts);
+  return counts;
 }
 
 function resumeUrl(next) {
@@ -4097,15 +4105,16 @@ function stampSubsRow(row, vid, chan) {
 }
 
 function markRow(row, name, value) {
-  if (!value) {
-    if (row.hasAttribute(name)) row.removeAttribute(name);
-  } else if (row.getAttribute(name) !== value) row.setAttribute(name, value);
+  if (value) {
+    if (row.getAttribute(name) !== value) row.setAttribute(name, value);
+  } else row.removeAttribute(name);
 }
 
 function markSubsRow(row, vid, chan) {
-  markRow(row, "data-ytr-read", vid && readCache[vid] && "1");
-  markRow(row, "data-ytr-archived", vid && archivedCache[vid] && "1");
-  markRow(row, "data-ytr-star", chan && String(starsCache[chan] || 0));
+  applyReadState(row, vid);
+  if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
+    markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
+  if (chan || row.hasAttribute("data-ytr-star")) markRow(row, "data-ytr-star", chan && String(starsCache[chan] || 0));
 }
 
 function refreshSubsRows(browse) {
@@ -4473,13 +4482,16 @@ function blockCreator(key, other) {
   reapplyBlockedSweep();
 }
 
-const BLOCK_CONTEXT_EXCLUDE_SELECTOR = [
+const BLOCK_PLAYLIST_CONTEXTS = [
   "ytd-playlist-video-renderer",
   "ytd-playlist-video-list-renderer",
   "yt-playlist-video-list-view-model",
   "ytd-playlist-panel-renderer",
   'ytd-browse[page-subtype="playlist"]',
 ].join(",");
+
+const BLOCK_EXCLUDED =
+  'ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"], ' + BLOCK_PLAYLIST_CONTEXTS;
 
 const BLOCK_STAMP_ROWS = "ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model";
 const BLOCK_RICH_ROWS =
@@ -4767,23 +4779,20 @@ function menuOtherName(row, key) {
   return answer && answer.id && answer.handle === key ? answer.id : null;
 }
 
-function stampBlockedRow(row, forms, asks, waiting, teach) {
-  if (!reworkEnabled || !forms.any) {
-    row.removeAttribute("data-ytr-blocked");
-    return;
-  }
-  const ck = row.getAttribute("data-ytr-chan") || blockRowChannelKey(row);
+function stampBlockedRow(row, ck, forms, asks, waiting, teach, shell) {
   let blocked = !!ck && forms.names.has(ck);
   if (blocked) askForPair(row, ck, forms, asks, teach);
   else if (linkLeavesDoubt(ck, forms)) blocked = dataBlocked(row, asks, waiting);
-  if (blocked !== null) row.toggleAttribute("data-ytr-blocked", blocked);
+  if (blocked === null) {
+    if (shell) waiting.push(shell);
+    return;
+  }
+  markBlocked(row, blocked);
+  if (shell) markBlocked(shell, blocked);
 }
 
-function blockRowExcluded(row) {
-  return !!(
-    row.closest('ytd-browse[page-subtype="subscriptions"], ytd-browse[page-subtype="channels"]') ||
-    row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR)
-  );
+function markBlocked(row, blocked) {
+  if (row.hasAttribute("data-ytr-blocked") !== blocked) row.toggleAttribute("data-ytr-blocked", blocked);
 }
 
 function restampBlocked(quiet) {
@@ -4791,19 +4800,29 @@ function restampBlocked(quiet) {
   const hb = homeBrowse();
   const homeLeft = !!hb && !browseLive(hb, "/");
   const forms = blockedNameForms();
+  const none = !reworkEnabled || !forms.any;
+  for (const row of document.querySelectorAll("[data-ytr-blocked]"))
+    if ((none || row.closest(BLOCK_EXCLUDED)) && !(homeLeft && hb.contains(row))) row.removeAttribute("data-ytr-blocked");
+  if (none) return;
   const asks = [];
   const waiting = [];
   const teach = [];
-  if (hb && !homeLeft) hb.querySelectorAll("ytd-rich-item-renderer").forEach((row) => stampBlockedRow(row, forms, asks, waiting, teach));
-  const plain = location.pathname === "/" || location.pathname === "/watch";
-  document.querySelectorAll(plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS).forEach((row) => {
-    if (blockRowExcluded(row)) {
-      row.removeAttribute("data-ytr-blocked");
-      return;
+  const done = new Set();
+  if (hb && !homeLeft)
+    for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
+      const lockup = row.querySelector("yt-lockup-view-model");
+      const key = blockRowChannelKey(lockup || row);
+      const own = row.getAttribute("data-ytr-chan") || key;
+      if (lockup && own === key && holdsOnly(row, lockup)) {
+        done.add(lockup);
+        stampBlockedRow(lockup, key, forms, asks, waiting, teach, row);
+      } else stampBlockedRow(row, own || blockRowChannelKey(row), forms, asks, waiting, teach);
     }
-    if (homeLeft && hb.contains(row)) return;
-    stampBlockedRow(row, forms, asks, waiting, teach);
-  });
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  const rows = document.querySelectorAll(`:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)`);
+  for (const row of rows)
+    if (!done.has(row) && !(homeLeft && hb.contains(row)))
+      stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   if (!quiet) stampWaitingRows(asks, waiting, teach);
 }
 
@@ -4917,8 +4936,8 @@ function stampLateBlockedRows(records) {
   const teach = [];
   for (const row of rows) {
     if (!row.isConnected) continue;
-    if (blockRowExcluded(row)) row.removeAttribute("data-ytr-blocked");
-    else stampBlockedRow(row, forms, asks, waiting, teach);
+    if (!forms.any || row.closest(BLOCK_EXCLUDED)) markBlocked(row, false);
+    else stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   }
   stampWaitingRows(asks, waiting, teach);
 }
@@ -5008,15 +5027,14 @@ const BLOCK_META_SCOPE_SELECTOR = [
   ".yt-lockup-view-model__content-image",
 ].join(",");
 
+const BLOCK_META_LINKS =
+  `:scope :is(${BLOCK_META_SCOPE_SELECTOR}) ` + 'a:is([href*="/@"], [href*="/channel/"], [href*="/c/"], [href*="/user/"])';
+
 function blockRowChannelKey(row) {
   if (!row) return null;
-  const scopes = row.querySelectorAll(BLOCK_META_SCOPE_SELECTOR);
-  for (let i = 0; i < scopes.length; i++) {
-    const anchors = scopes[i].querySelectorAll("a[href]");
-    for (let j = 0; j < anchors.length; j++) {
-      const ck = normalizeChannelKey(anchors[j].getAttribute("href"));
-      if (ck) return ck;
-    }
+  for (const link of row.querySelectorAll(BLOCK_META_LINKS)) {
+    const ck = normalizeChannelKey(link.getAttribute("href"));
+    if (ck) return ck;
   }
   return subsRowChannelKey(row);
 }
@@ -5035,7 +5053,7 @@ function rememberMenuTrigger(e) {
   const row = t.closest(BLOCK_ROW_SELECTOR);
   const isTrigger =
     !!row &&
-    !row.closest(BLOCK_CONTEXT_EXCLUDE_SELECTOR) &&
+    !row.closest(BLOCK_PLAYLIST_CONTEXTS) &&
     !t.closest("a[href]") &&
     !t.closest(BLOCK_TRIGGER_EXCLUDE_SELECTOR) &&
     !!t.closest(BLOCK_TRIGGER_SELECTOR);
@@ -5828,7 +5846,7 @@ function subsRowVideoId(row) {
 }
 
 function applyReadState(row, vid) {
-  markRow(row, "data-ytr-read", vid && readCache[vid] && "1");
+  if (!!readCache[vid] !== row.hasAttribute("data-ytr-read")) markRow(row, "data-ytr-read", readCache[vid] && "1");
 }
 
 const SAVED_ROW_ATTR = "data-ytr-saved";
@@ -7042,6 +7060,7 @@ let starsSelfWrite = false;
 
 function normalizeChannelKey(href) {
   if (!href) return null;
+  if (/^\/@[\w.-]+$/.test(href)) return href.slice(1).toLowerCase();
   let path = href;
   try {
     path = new URL(href, location.origin).pathname;
@@ -7098,12 +7117,14 @@ const starsNearby = new IntersectionObserver(
 );
 
 function buildStarControl(chan, name) {
-  const stars = makeEl("span", { className: "ytr-stars", attrs: { role: "group" } });
+  if (!emptyStars) emptyStars = makeEl("span", { className: "ytr-stars", attrs: { role: "group" } });
+  const stars = emptyStars.cloneNode(true);
   drawSubsStars(stars, chan, name);
-  if (!stars.firstChild) starsNearby.observe(stars);
+  starsNearby.observe(stars);
   return stars;
 }
 
+let emptyStars = null;
 let fiveStars = null;
 
 function fillStars(stars) {
@@ -7131,7 +7152,6 @@ function fillStars(stars) {
 
 function paintStars(stars) {
   const rating = starRatings.get(stars).rating;
-  if (rating && !stars.firstChild) return fillStars(stars);
   for (const b of stars.children) {
     const filled = Number(b.dataset.star) <= rating;
     b.classList.toggle("is-filled", filled);
