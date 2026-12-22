@@ -218,28 +218,28 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.2.71** (22 December 2026; not released yet) — Playlists in a course can be organized, and
-  YouTube's holiday logos no longer draw through the LearnTube wordmark. **Organize ▾** beside each
+- **v1.3.0** (not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
   playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
   dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
   Resume, Previous, Next and Up next follow that order. So does autoplay: on the real site YouTube
-  went on to its own next video when a lecture ended, whatever order the course was in. A video that
-  LearnTube first met in the watch page's playlist panel was put at the end of the course; it now
-  takes its place in the playlist. YouTube's logo has a second part for drawings and animations,
-  which LearnTube did not hide; it does now, and the slide-out menu shows the wordmark too. Also:
-  the VIP filter and the all-Shorts line recognise the new name of YouTube's "load more" element,
-  which so far only playlist pages use; the Library is no longer rebuilt on every progress save
-  while another page is showing; tooltips and pop-ups no longer make LearnTube measure the page; and
-  a row whose data names no channel is asked about once instead of on every pass. YouTube is also
-  rolling out a watch page with a column of buttons at the right edge. There the column covered the
-  fullscreen button and part of **Next lecture**, and its Comments, More videos and Playlist buttons
-  opened panels LearnTube hides, so they did nothing useful. The player now leaves the column its own
-  space and only the working buttons stay. Also fixed on the real site: "Block this channel" could
-  sit outside the visible part of YouTube's menu; the player's controls shrank after a video ended;
-  YouTube's playlist panel came back in a narrow window; the Comments pop-up on a playlist page was
-  empty; Up next could open below the edge of the window; and the popup listed some blocked channels
-  by a raw id (UC…). A channel blocked from now on is listed by its name on the device it was
-  blocked on.
+  went on to its own next video when a lecture ended, whatever order the course was in.
+- **v1.2.71** (23 December 2026; not released yet) — LearnTube fits YouTube's new watch page, and
+  YouTube's holiday logos no longer draw through the wordmark. YouTube's logo has a second part for
+  drawings and animations, which LearnTube did not hide; it does now, and the slide-out menu shows the
+  wordmark too. YouTube is rolling out a watch page with a column of buttons at the right edge. There
+  the column covered the fullscreen button and part of **Next lecture**, and its Comments, More videos
+  and Playlist buttons opened panels LearnTube hides. The player now leaves the column its own space
+  and only the working buttons stay. A video that LearnTube first met in the watch page's playlist
+  panel was put at the end of the course (9, 8, … 1, 10); it now takes its place in the playlist. Also
+  fixed on the real site: "Block this channel" could sit outside the visible part of YouTube's menu;
+  the player's controls shrank after a video ended; YouTube's playlist panel came back in a narrow
+  window; the Comments pop-up on a playlist page was empty; Up next could open below the edge of the
+  window; and the popup listed some blocked channels by a raw id (UC…). A channel blocked from now on
+  is listed by its name on the device it was blocked on. Less work: the Library is no longer rebuilt
+  on every progress save while another page is showing; tooltips and pop-ups no longer make LearnTube
+  measure the page; and a row whose data names no channel is asked about once instead of on every
+  pass. The VIP filter and the all-Shorts line recognise the new name of YouTube's "load more"
+  element, which so far only playlist pages use.
 - **v1.2.70** (7 December 2026; released as `v1.2.70`) — Blocking a channel now holds on
   every page. A channel goes by two names, its @handle and its id (UC…), and a block was saved under
   one of them. So a hashtag page, which names channels only by id, still showed a channel blocked
