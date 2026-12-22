@@ -135,6 +135,8 @@ install steps, see the [README](../README.md).
   @handle with its id. Blocks sync across your devices; unblock from the
   popup's Blocked list, which lists each channel once, though a channel blocked
   under each of its names is listed twice until those two blocks become one.
+  A channel saved by its id alone is listed by its shown name on the device you
+  blocked it on, and by the id on your other devices.
   Blocking is context-aware, so it never hides rows inside a playlist or course, on the watch-page queue, on
   your own Subscriptions feed, or on a channel's own page — those are always
   left alone, and the search results page is left alone too (see below).

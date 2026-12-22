@@ -5370,6 +5370,31 @@ function closeNativeMenu() {
   document.dispatchEvent(esc("keyup"));
 }
 
+const BLOCKED_NAMES_KEY = "blockedNames";
+const BLOCKED_NAME_MAX = 80;
+
+function rowChannelText(row) {
+  const linked = subsRowChannelName(row);
+  if (linked) return linked;
+  const byline = subsRowByline(row);
+  const first =
+    byline &&
+    byline.querySelector(".ytContentMetadataViewModelMetadataText, .yt-content-metadata-view-model__metadata-text, span");
+  return first ? first.textContent.trim() : "";
+}
+
+function keepBlockedName(id, name) {
+  if (!name) return;
+  writeLocal(BLOCKED_NAMES_KEY, (names) => {
+    const live = blockedNameForms().names;
+    Object.keys(names).forEach((key) => {
+      if (!live.has(key)) delete names[key];
+    });
+    names[id] = name.slice(0, BLOCKED_NAME_MAX);
+    return true;
+  });
+}
+
 function onNativeBlockActivate(e) {
   e.preventDefault();
   e.stopPropagation();
@@ -5389,7 +5414,9 @@ function onNativeBlockActivate(e) {
     removeNativeBlockItem();
     return;
   }
-  blockCreator(ck, menuOtherName(lastMenuRow, ck));
+  const other = menuOtherName(lastMenuRow, ck);
+  blockCreator(ck, other);
+  if (!other && ck.startsWith("UC")) keepBlockedName(ck, rowChannelText(lastMenuRow));
   closeNativeMenu();
   removeNativeBlockItem();
 }
@@ -5481,6 +5508,7 @@ function injectNativeBlockItem() {
   const built = buildNativeBlockItem(ck, open.gen);
   list.appendChild(built.sep);
   list.appendChild(built.item);
+  window.dispatchEvent(new Event("resize"));
   nativeBlockDrop = open.drop;
   blockDebug("injected into the " + open.gen + " menu for " + ck);
 }
@@ -6913,6 +6941,8 @@ function onRoomClick(e) {
     upNextOpen = !upNextOpen;
     const ctx = resolveCourseContext();
     if (ctx) renderFocusStrip(ctx);
+    const list = upNextOpen && document.querySelector("#" + FOCUS_STRIP_ID + " .ytr-fs-upnext");
+    if (list) list.scrollIntoView({ block: "nearest" });
     return;
   }
 

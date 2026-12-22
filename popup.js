@@ -339,10 +339,15 @@ function writeSettings(mutate) {
   writeSync(SETTINGS_KEY, mutate);
 }
 
+let blockedNames = {};
+
 function render() {
-  chrome.storage.sync.get(SYNC_KEYS, (res) => {
-    const s = res[SETTINGS_KEY];
-    renderFrom(s && typeof s === "object" ? s : DEFAULT_SETTINGS, syncValue(res, BLOCKED_KEY));
+  chrome.storage.local.get({ blockedNames: {} }, (local) => {
+    blockedNames = (local && local.blockedNames) || {};
+    chrome.storage.sync.get(SYNC_KEYS, (res) => {
+      const s = res[SETTINGS_KEY];
+      renderFrom(s && typeof s === "object" ? s : DEFAULT_SETTINGS, syncValue(res, BLOCKED_KEY));
+    });
   });
 }
 
@@ -461,7 +466,9 @@ function blockedChannels(blocked) {
       key: group.keys.find((k) => k[0] === "@") || group.keys[0],
       keys: group.keys,
       names: Array.from(group.names),
-      label: displayChannelKey(handle || group.keys[0]),
+      label: handle
+        ? displayChannelKey(handle)
+        : (hasOwn(blockedNames, group.keys[0]) && blockedNames[group.keys[0]]) || displayChannelKey(group.keys[0]),
       time: group.time,
     };
   }).sort((a, b) => b.time - a.time);
@@ -605,4 +612,5 @@ blockedList.addEventListener("click", (e) => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && SYNC_KEYS.some((k) => changes[k])) render();
+  if (area === "local" && changes.blockedNames) render();
 });
