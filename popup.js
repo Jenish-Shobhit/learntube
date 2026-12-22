@@ -122,48 +122,31 @@ function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
 
+const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
+const JSON_ODD_TEXT = /[<\u2028\u2029]|\\(?:ud[89a-f]..|.)/g;
+const JSON_LONG_NUMBER = /-?\d[\d.e+-]{8,}|-?\d+[.e][\d.e+-]*/g;
+const utf8 = new TextEncoder();
+
+function numberBytes(n) {
+  if (Number.isInteger(n) && n >= -2147483648 && n <= 2147483647) return String(n).length;
+  const a = Math.abs(n);
+  if (a >= 1e12 || a < 1e-6) return n.toExponential().length;
+  const t = String(n);
+  return t.length + (/[.e]/.test(t) ? 0 : 2);
+}
+
 function jsonBytes(v) {
-  if (v === null) return 4;
-  if (typeof v === "boolean") return v ? 4 : 5;
-  if (typeof v === "number") {
-    if (!isFinite(v)) return 4;
-    if (Number.isInteger(v) && v >= -2147483648 && v <= 2147483647) return String(v).length;
-    const a = Math.abs(v);
-    if (a >= 1e12 || a < 1e-6) return v.toExponential().length;
-    const t = String(v);
-    return t.length + (/[.e]/.test(t) ? 0 : 2);
+  const text = JSON.stringify(v);
+  if (!text) return 0;
+  let n = utf8.encode(text).length;
+  for (const odd of text.match(JSON_ODD_TEXT) || []) {
+    if (odd === "<") n += 5;
+    else if (odd.length === 1) n += 3;
+    else if (odd.length === 6) n -= 3;
   }
-  if (typeof v === "string") {
-    let n = 2;
-    for (let i = 0; i < v.length; i++) {
-      const c = v.charCodeAt(i);
-      if (c === 0x22 || c === 0x5c || c === 8 || c === 9 || c === 10 || c === 12 || c === 13) n += 2;
-      else if (c < 0x20 || c === 0x3c || c === 0x2028 || c === 0x2029) n += 6;
-      else if (c < 0x80) n += 1;
-      else if (c < 0x800) n += 2;
-      else if (c >= 0xd800 && c < 0xdc00 && (v.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-        n += 4;
-        i++;
-      } else n += 3;
-    }
-    return n;
-  }
-  if (typeof v !== "object") return 0;
-  let n = 2;
-  let count = 0;
-  if (Array.isArray(v)) {
-    v.forEach((x) => {
-      n += x === undefined || typeof x === "function" ? 4 : jsonBytes(x);
-      count++;
-    });
-  } else {
-    Object.keys(v).forEach((k) => {
-      if (v[k] === undefined || typeof v[k] === "function") return;
-      n += jsonBytes(k) + 1 + jsonBytes(v[k]);
-      count++;
-    });
-  }
-  return n + Math.max(count - 1, 0);
+  for (const num of text.replace(JSON_STRING, "").match(JSON_LONG_NUMBER) || [])
+    n += numberBytes(Number(num)) - num.length;
+  return n;
 }
 
 function fingerprint(value) {
