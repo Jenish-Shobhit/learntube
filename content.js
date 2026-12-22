@@ -336,41 +336,38 @@ function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
 
-const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
-const JSON_ODD_TEXT = /[<\u2028\u2029]|\\(?:ud[89a-f]..|.)/g;
-const JSON_LONG_NUMBER = /-?\d[\d.e+-]{8,}|-?\d+[.e][\d.e+-]*/g;
-const utf8 = new TextEncoder();
-
-function numberBytes(n) {
-  if (Number.isInteger(n) && n >= -2147483648 && n <= 2147483647) return String(n).length;
-  const a = Math.abs(n);
-  if (a >= 1e12 || a < 1e-6) return n.toExponential().length;
-  const t = String(n);
-  return t.length + (/[.e]/.test(t) ? 0 : 2);
-}
-
 function jsonBytes(v) {
   const text = JSON.stringify(v);
   if (!text) return 0;
-  let n = utf8.encode(text).length;
-  for (const odd of text.match(JSON_ODD_TEXT) || []) {
+  let n = new TextEncoder().encode(text).length;
+  for (const odd of text.match(/[<\u2028\u2029]|\\(?:ud[89a-f]..|.)/g) || []) {
     if (odd === "<") n += 5;
     else if (odd.length === 1) n += 3;
     else if (odd.length === 6) n -= 3;
   }
-  for (const num of text.replace(JSON_STRING, "").match(JSON_LONG_NUMBER) || [])
-    n += numberBytes(Number(num)) - num.length;
+  const noStrings = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, "");
+  for (const num of noStrings.match(/-?\d[\d.e+-]{8,}|-?\d+[.e][\d.e+-]*/g) || []) {
+    const x = Number(num);
+    if (Number.isInteger(x) && x >= -2147483648 && x <= 2147483647) continue;
+    const a = Math.abs(x);
+    const t = a >= 1e12 || a < 1e-6 ? x.toExponential() : String(x);
+    n += t.length + (/[.e]/.test(t) ? 0 : 2) - num.length;
+  }
   return n;
 }
 
 function fingerprint(value) {
   const str = canonJSON(value);
+  const known = fingerprint.known || (fingerprint.known = new Map());
+  if (known.has(str)) return known.get(str);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return (h >>> 0).toString(36);
+  if (known.size > 3) known.clear();
+  known.set(str, (h >>> 0).toString(36));
+  return known.get(str);
 }
 
 function mirrorTag(settings) {
