@@ -2897,9 +2897,11 @@ function renderLearningInto(root) {
 }
 
 function openCourse(topicId) {
-  if (peekOn) setPeek(false);
+  const peeked = peekOn;
+  peekOn = false;
   currentTopicId = topicId;
   renderLearningHome();
+  if (peeked) setPeek(false);
 }
 
 function closeCourse() {
@@ -3535,14 +3537,15 @@ function handleAction(action, el, e) {
   }
 
   if (action === "peek-toggle") {
-    setPeek(!peekOn);
+    peekOn = !peekOn && reworkEnabled;
     renderLearningHome();
+    setPeek(peekOn);
     decorateHomeWithRetry();
     return;
   }
 
   if (action === "peek-view") {
-    if (setPeekView(el.dataset.view)) renderLearningHome();
+    setPeekView(el.dataset.view);
     return;
   }
 
@@ -4351,19 +4354,18 @@ function mutatePeekView(view, done) {
 
 function setPeekView(view) {
   const next = view === "list" ? "list" : "grid";
-  if (next === peekView) return false;
-  peekView = next;
-  document.documentElement.setAttribute("data-ytr-peek-view", peekView);
-  mutatePeekView(peekView, (ok) => {
-    if (ok) return;
-    peekView = syncSettingsOf(syncRaw).peekView === "list" ? "list" : "grid";
-    if (reworkEnabled)
-      document.documentElement.setAttribute("data-ytr-peek-view", peekView);
-    renderLearningHome();
-    if (peekOn) decorateHomeWithRetry();
+  if (next === peekView) return;
+  showPeekView(next);
+  mutatePeekView(next, (ok) => {
+    if (!ok) showPeekView(syncSettingsOf(syncRaw).peekView === "list" ? "list" : "grid");
   });
+}
+
+function showPeekView(view) {
+  peekView = view;
+  renderLearningHome();
+  if (reworkEnabled) document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   if (peekOn) decorateHomeWithRetry();
-  return true;
 }
 
 const homeFeed = makeFeedWatch(HOME_ROW_TAG, homeFeedShown, decorateHome);
@@ -6173,7 +6175,9 @@ function setRoomActive(on) {
   if (next === roomActive) return;
   roomActive = next;
   document.documentElement.toggleAttribute("data-ytr-room", roomActive);
-  window.dispatchEvent(new Event("resize"));
+  const resized = () => window.dispatchEvent(new Event("resize"));
+  if (location.pathname === "/watch") resized();
+  else requestAnimationFrame(() => setTimeout(resized, 0));
 }
 
 let roomColumnObserver = null;
