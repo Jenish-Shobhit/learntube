@@ -1611,9 +1611,11 @@ function durationBadgeByClassFor(renderer) {
   return renderer.querySelector('[class*="thumbnailBadge" i] [class*="text" i]');
 }
 
+const DURATION = /^\d{1,2}(:\d{2}){1,2}$/;
+
 function playlistVideoDurationOf(el) {
   const label = el && el.textContent ? el.textContent.trim() : "";
-  return parseDurationToSeconds(label) !== null ? label : null;
+  return DURATION.test(label) ? label : null;
 }
 
 function playlistIndexElementFor(renderer) {
@@ -1644,9 +1646,27 @@ function sameProgressVideos(a, b) {
   return true;
 }
 
-function mergeProgressRecord(stored, freshVideos, title, complete) {
-  const prevRec = stored || {};
-  const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
+function linesUp(prev, fresh) {
+  let last = 0;
+  for (let i = 0; i < fresh.length; i++) {
+    const f = fresh[i];
+    const p = i < prev.length ? prev[i] : f;
+    if (
+      p.id !== f.id ||
+      !(f.ratio <= p.ratio) ||
+      (f.watched && !p.watched) ||
+      (f.title && f.title !== p.title) ||
+      (f.duration && f.duration !== p.duration) ||
+      (f.order && f.order !== p.order) ||
+      p.order < last
+    )
+      return false;
+    last = p.order || last;
+  }
+  return true;
+}
+
+function mergeProgressVideos(prev, freshVideos, complete) {
   const freshById = new Map(freshVideos.map((v) => [v.id, v]));
   let merged = [];
   const used = new Set();
@@ -1682,12 +1702,19 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
       .sort((a, b) => a.key - b.key || a.i - b.i)
       .map((x) => x.v);
   }
+  return merged;
+}
+
+function mergeProgressRecord(stored, freshVideos, title, complete) {
+  const prevRec = stored || {};
+  const prev = Array.isArray(prevRec.videos) ? prevRec.videos : [];
   const newTitle = (title && title.trim()) || prevRec.title || "";
-  if (
-    (prevRec.title || "") === newTitle &&
-    sameProgressVideos(prev, merged)
-  )
-    return null;
+  const lined = (!complete || prev.length <= freshVideos.length) && linesUp(prev, freshVideos);
+  if (lined && prev.length >= freshVideos.length && (prevRec.title || "") === newTitle) return null;
+  const merged = lined
+    ? prev.concat(freshVideos.slice(prev.length))
+    : mergeProgressVideos(prev, freshVideos, complete);
+  if (!lined && (prevRec.title || "") === newTitle && sameProgressVideos(prev, merged)) return null;
   const next = {
     updatedAt: Date.now(),
     title: newTitle,
@@ -1798,60 +1825,57 @@ function isTrackedList(listId) {
 const PLAYLIST_ANY_ROWS = PLAYLIST_PAGE_ROWS + ", " + PLAYLIST_PANEL_ROWS;
 const ROW_LOOKUP_ANCESTOR_TAGS =
   "ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model, ytd-thumbnail-overlay-time-status-renderer";
-let playlistRowLookups = new WeakMap();
-let playlistRowLookupsRoot = null;
+let playlistRowsKnown = new WeakMap();
+let playlistRowsRootSeen = null;
+let playlistRowEditCount = 0;
 const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
 
 function forgetEditedPlaylistRows(records) {
+  if (records.length) playlistRowEditCount++;
   for (const rec of records) {
     const node = rec.target;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     let row = el && el.closest(PLAYLIST_ANY_ROWS);
     while (row) {
-      playlistRowLookups.delete(row);
+      playlistRowsKnown.delete(row);
       row = row.parentElement && row.parentElement.closest(PLAYLIST_ANY_ROWS);
     }
     for (const added of rec.addedNodes) {
       if (added.nodeType !== Node.ELEMENT_NODE) continue;
-      if (added.matches(PLAYLIST_ANY_ROWS)) playlistRowLookups.delete(added);
+      if (added.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(added);
       added
         .querySelectorAll(PLAYLIST_ANY_ROWS)
-        .forEach((inner) => playlistRowLookups.delete(inner));
+        .forEach((inner) => playlistRowsKnown.delete(inner));
     }
   }
 }
 
-function playlistRowLookupsOn(surface) {
-  if (surface.closest(ROW_LOOKUP_ANCESTOR_TAGS)) {
-    dropPlaylistRowLookups();
+function playlistRowsKnownIn(root) {
+  if (root.closest(ROW_LOOKUP_ANCESTOR_TAGS)) {
+    dropPlaylistRowsKnown();
     return null;
   }
-  if (playlistRowLookupsRoot === surface) {
+  if (playlistRowsRootSeen === root) {
     forgetEditedPlaylistRows(playlistRowEdits.takeRecords());
-    return playlistRowLookups;
+    return playlistRowsKnown;
   }
-  dropPlaylistRowLookups();
-  playlistRowLookupsRoot = surface;
-  playlistRowEdits.observe(surface, {
+  dropPlaylistRowsKnown();
+  playlistRowsRootSeen = root;
+  playlistRowEdits.observe(root, {
     childList: true,
     subtree: true,
     attributes: true,
     characterData: true,
   });
-  return playlistRowLookups;
+  return playlistRowsKnown;
 }
 
-function dropPlaylistRowLookups() {
-  if (!playlistRowLookupsRoot) return;
+function dropPlaylistRowsKnown() {
+  if (!playlistRowsRootSeen) return;
   playlistRowEdits.disconnect();
-  playlistRowLookups = new WeakMap();
-  playlistRowLookupsRoot = null;
-}
-
-function rowLookup(found, key, find, renderer) {
-  if (!found) return find(renderer);
-  if (!(key in found)) found[key] = find(renderer);
-  return found[key];
+  playlistRowsKnown = new WeakMap();
+  playlistRowsRootSeen = null;
+  playlistScraped = null;
 }
 
 function followsKnownOrder(rec, videos) {
@@ -1870,6 +1894,33 @@ function followsKnownOrder(rec, videos) {
 
 let playlistScrapeReadout = "";
 
+function readPlaylistRow(row, onPlaylistPage) {
+  const link = playlistRowLinkFor(row);
+  const href = link && link.getAttribute("href");
+  const url = rowLinkUrl(href);
+  const list = url && url.searchParams.get("list");
+  const id = url && (url.searchParams.get("v") || videoIdFromHref(href));
+  if (!list || !id) return { list, video: null, steady: true };
+  const bar = progressBarFor(row);
+  const ratio = progressRatioOf(bar);
+  const video = { id, watched: ratio >= WATCHED_RATIO, ratio };
+  const title = playlistVideoTitleOf(playlistVideoTitleElementFor(row));
+  if (title) video.title = title;
+  const duration = playlistVideoDurationOf(durationBadgeFor(row) || durationBadgeByClassFor(row));
+  if (duration) video.duration = duration;
+  const order = playlistVideoOrderOf(onPlaylistPage ? playlistIndexElementFor(row) : null, url);
+  if (order) video.order = order;
+  return { list, video, steady: !bar || bar.style.width.endsWith("%") };
+}
+
+function playlistRowsRoot(surface, renderers, onPlaylistPage) {
+  if (onPlaylistPage) return surface;
+  const panel = renderers[0].closest("ytd-playlist-panel-renderer");
+  return panel && panel.contains(renderers[renderers.length - 1]) ? panel : null;
+}
+
+let playlistScraped = null;
+
 function scrapePlaylistPage() {
   if (!reworkEnabled) return;
   if (!ctxAlive()) return;
@@ -1886,67 +1937,50 @@ function scrapePlaylistPage() {
   if (onPlaylistPage) playlistRowsScraped = listId + ":" + renderers.length;
   if (renderers.length === 0) return;
 
-  const lookups = onPlaylistPage ? playlistRowLookupsOn(surface) : null;
+  const root = playlistRowsRoot(surface, renderers, onPlaylistPage);
+  const known = root && playlistRowsKnownIn(root);
+  const title = scrapePlaylistTitle(surface, listId);
+  const before = playlistScraped;
+  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0]];
+  if (known && before && before.edits === playlistRowEditCount && inputs.every((v, i) => v === before.inputs[i]))
+    return !!title;
+
   const seen = new Set();
-  const videos = [];
+  let videos = [];
   let unreadable = false;
-  renderers.forEach((r) => {
-    let found = null;
-    if (lookups) {
-      found = lookups.get(r);
-      if (!found) lookups.set(r, (found = {}));
+  let steady = true;
+  for (const row of renderers) {
+    let read = known && known.get(row);
+    if (!read) {
+      read = readPlaylistRow(row, onPlaylistPage);
+      if (!read.steady) steady = false;
+      else if (known) known.set(row, read);
     }
-    const a = rowLookup(found, "link", playlistRowLinkFor, r);
-    const href = a && a.getAttribute("href");
-    let url;
-    if (found && found.href === href) url = found.url;
-    else {
-      url = rowLinkUrl(href);
-      if (found) {
-        found.href = href;
-        found.url = url;
-      }
+    if (read.list !== listId || !read.video) {
+      if (!read.list || read.list === listId) unreadable = true;
+    } else if (!seen.has(read.video.id)) {
+      seen.add(read.video.id);
+      videos.push(read.video);
     }
-    const rowList = url && url.searchParams.get("list");
-    if (rowList !== listId) {
-      if (!rowList) unreadable = true;
-      return;
-    }
-    const id = url.searchParams.get("v") || videoIdFromHref(href);
-    if (!id) unreadable = true;
-    if (!id || seen.has(id)) return;
-    seen.add(id);
-    const ratio = progressRatioOf(rowLookup(found, "bar", progressBarFor, r));
-    const video = { id, watched: ratio >= WATCHED_RATIO, ratio };
-    const vTitle = playlistVideoTitleOf(
-      rowLookup(found, "title", playlistVideoTitleElementFor, r)
-    );
-    if (vTitle) video.title = vTitle;
-    const vDuration = playlistVideoDurationOf(
-      rowLookup(found, "badge", durationBadgeFor, r) || durationBadgeByClassFor(r)
-    );
-    if (vDuration) video.duration = vDuration;
-    const vOrder = playlistVideoOrderOf(
-      onPlaylistPage ? rowLookup(found, "index", playlistIndexElementFor, r) : null,
-      url
-    );
-    if (vOrder) video.order = vOrder;
-    videos.push(video);
-  });
+  }
   if (videos.length === 0) return;
   if (!onPlaylistPage && !followsKnownOrder(progressCache[listId], videos))
-    videos.forEach((v) => delete v.order);
+    videos = videos.map((v) => {
+      const copy = Object.assign({}, v);
+      delete copy.order;
+      return copy;
+    });
 
   const complete =
     onPlaylistPage &&
     !unreadable &&
+    playlistHeaderCount(surface) === videos.length &&
     videos.every((v, i) => v.order === i + 1) &&
     !surface.querySelector(PLAYLIST_ROW_CONTINUATION) &&
-    !surface.querySelector(PLAYLIST_ALERTS) &&
-    playlistHeaderCount(surface) === videos.length;
+    !surface.querySelector(PLAYLIST_ALERTS);
 
-  const title = scrapePlaylistTitle(surface, listId);
   const fresh = writePlaylistProgress(listId, videos, title, complete);
+  playlistScraped = !fresh && steady ? { inputs, edits: playlistRowEditCount } : null;
   const readout = JSON.stringify([listId, videos, title, complete]);
   const settled = !fresh && !!title && readout === playlistScrapeReadout;
   playlistScrapeReadout = readout;
@@ -1983,7 +2017,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
-      dropPlaylistRowLookups();
+      dropPlaylistRowsKnown();
       return true;
     }
     const settled = scrapePlaylistPage();
@@ -1991,7 +2025,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       playlistRowObserver.connect();
     else {
       playlistRowObserver.disconnect();
-      dropPlaylistRowLookups();
+      if (!reworkEnabled) dropPlaylistRowsKnown();
     }
     return settled && Date.now() >= scrapeHoldUntil ? "idle" : false;
   },
@@ -2092,7 +2126,7 @@ function resumeRatioOf(renderer) {
 
 function durationOrNull(label) {
   const s = typeof label === "string" ? label.replace(/\s+/g, " ").trim() : "";
-  return s && parseDurationToSeconds(s) !== null ? s : null;
+  return s && DURATION.test(s) ? s : null;
 }
 
 function lockupDurationOf(lockup) {
@@ -4295,16 +4329,6 @@ function enclosingRows(node, selector) {
 }
 
 const BLOCKED_LOCKUP = "yt-lockup-view-model[data-ytr-blocked]";
-function parseDurationToSeconds(text) {
-  const s = (text || "").trim();
-  if (!s || !/^\d{1,2}(:\d{2}){1,2}$/.test(s)) return null;
-  const parts = s.split(":").map((n) => parseInt(n, 10));
-  if (parts.some((n) => Number.isNaN(n))) return null;
-  let secs = 0;
-  for (const p of parts) secs = secs * 60 + p;
-  return secs;
-}
-
 function setPeek(on) {
   peekOn = !!on && reworkEnabled;
   document.documentElement.toggleAttribute("data-ytr-peek", peekOn);
@@ -6116,15 +6140,16 @@ function resolveCourseContext() {
   return null;
 }
 
+let courseRowsFor = [];
+let courseRowsKnown = [];
+
 function courseRows(ctx) {
-  const rows = [];
-  const pls = Array.isArray(ctx.topic.playlists) ? ctx.topic.playlists : [];
-  pls.forEach((pl) => {
-    lecturesOf(pl).forEach((v) => {
-      if (v.title) rows.push({ video: v, listId: pl.id });
-    });
-  });
-  return rows;
+  if (courseRowsFor[0] === ctx.topic && courseRowsFor[1] === progressCache) return courseRowsKnown;
+  courseRowsFor = [ctx.topic, progressCache];
+  courseRowsKnown = [];
+  for (const pl of Array.isArray(ctx.topic.playlists) ? ctx.topic.playlists : [])
+    for (const v of lecturesOf(pl)) if (v.title) courseRowsKnown.push({ video: v, listId: pl.id });
+  return courseRowsKnown;
 }
 
 function courseIndexOf(rows) {
@@ -6140,26 +6165,12 @@ function courseIndexOf(rows) {
   return rows.findIndex((r) => r.video.id === cur);
 }
 
-function courseAdjacentLectures(ctx) {
+function courseSpot(ctx) {
   const rows = courseRows(ctx);
   const i = courseIndexOf(rows);
-  if (i < 0) return { prev: null, next: null };
   const at = (n) =>
-    rows[n] ? { videoId: rows[n].video.id, listId: rows[n].listId } : null;
-  return { prev: at(i - 1), next: at(i + 1) };
-}
-
-function lecturePositionInCourse(ctx) {
-  const rows = courseRows(ctx);
-  const i = courseIndexOf(rows);
-  return i < 0 ? null : { n: i + 1, total: rows.length };
-}
-
-function upcomingLectures(ctx) {
-  const rows = courseRows(ctx);
-  const i = courseIndexOf(rows);
-  if (i < 0) return [];
-  return rows.slice(i + 1);
+    i >= 0 && rows[n] ? { videoId: rows[n].video.id, listId: rows[n].listId } : null;
+  return { rows, i, prev: at(i - 1), next: at(i + 1) };
 }
 
 let roomActive = false;
@@ -6553,9 +6564,9 @@ let focusStripDrawn = { el: null, sig: "" };
 function renderFocusStrip(ctx) {
   const strip = document.getElementById(FOCUS_STRIP_ID);
   if (!strip || !ctx) return;
-  const where = lecturePositionInCourse(ctx);
-  const upcoming = upcomingLectures(ctx);
-  const { prev, next } = courseAdjacentLectures(ctx);
+  const { rows, i, prev, next } = courseSpot(ctx);
+  const where = i < 0 ? null : { n: i + 1, total: rows.length };
+  const upcoming = i < 0 ? [] : rows.slice(i + 1);
   const sig = JSON.stringify([
     currentWatchVideoId(),
     ctx.listId,
@@ -6850,8 +6861,8 @@ function lectureEndOf() {
   const ctx = resolveCourseContext();
   if (!ctx || ctx.listId !== currentListId()) return null;
   if (!listSortOf(ctx.topic.playlists.find((pl) => pl.id === ctx.listId))) return null;
-  if (courseIndexOf(courseRows(ctx)) < 0) return null;
-  return { from: currentWatchVideoId(), next: courseAdjacentLectures(ctx).next, at: Date.now() };
+  const { i, next } = courseSpot(ctx);
+  return i < 0 ? null : { from: currentWatchVideoId(), next, at: Date.now() };
 }
 
 function forgetLectureEnd() {
