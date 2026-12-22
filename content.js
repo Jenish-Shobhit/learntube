@@ -4829,12 +4829,19 @@ function restampBlocked(quiet) {
   const none = !reworkEnabled || !forms.any;
   for (const row of document.querySelectorAll("[data-ytr-blocked]"))
     if ((none || row.closest(BLOCK_EXCLUDED)) && !(homeLeft && hb.contains(row))) row.removeAttribute("data-ytr-blocked");
-  if (none) return;
+  if (none) {
+    stampedPages = new WeakMap();
+    return;
+  }
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  const pages = [...document.querySelectorAll(ROW_PAGES)].filter(
+    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain)
+  );
   const asks = [];
   const waiting = [];
   const teach = [];
   const done = new Set();
-  if (hb && !homeLeft)
+  if (pages.includes(hb))
     for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
       const lockup = row.querySelector("yt-lockup-view-model");
       const only = !!lockup && holdsOnly(row, lockup);
@@ -4845,12 +4852,17 @@ function restampBlocked(quiet) {
         stampBlockedRow(lockup, key, forms, asks, waiting, teach, row);
       } else stampBlockedRow(row, own, forms, asks, waiting, teach);
     }
-  const plain = location.pathname === "/" || location.pathname === "/watch";
-  const rows = document.querySelectorAll(`:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)`);
-  for (const row of rows)
-    if (!done.has(row) && !(homeLeft && hb.contains(row)))
-      stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
-  if (!quiet) stampWaitingRows(asks, waiting, teach);
+  const unseen = togglesCache.hideWatchSuggestions === false ? "" : `:not(${HIDDEN_SUGGESTIONS})`;
+  const rows = `:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)${unseen}`;
+  const outside = document.querySelectorAll(`${rows}:not(:is(${ROW_PAGES}) *)`);
+  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(rows))])
+    for (const row of found)
+      if (!done.has(row))
+        stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
+  if (quiet) return;
+  stampWaitingRows(asks, waiting, teach);
+  if (asks.length) return;
+  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain);
 }
 
 function blockedOnlyJoined(prev) {
@@ -4882,11 +4894,40 @@ function restampJoinedNames() {
 const RESTAMP_INPUT_ATTRIBUTES = [
   "href", "class", "id", "hidden", "page-subtype", "data-ytr-chan", "data-ytr-blocked",
 ];
+const RESTAMP_INPUTS = {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: RESTAMP_INPUT_ATTRIBUTES,
+};
 let blockedSweepTimer = null;
 let pageChangedSinceRestamp = false;
 let restampedPath = null;
 let restampedEnabled = null;
 let restampedBlocked = null;
+const ROW_PAGES = "ytd-browse, ytd-watch-flexy";
+const HIDDEN_SUGGESTIONS = ":is(#related, ytd-watch-next-secondary-results-renderer) *";
+let stampedPages = new WeakMap();
+
+function noteStampedPage(page, forms, plain) {
+  const stamped = { forms, plain, toggles: togglesCache, changed: false };
+  stamped.note = (records) => {
+    if (records.every((rec) => rec.target === page && rec.attributeName === "hidden")) return;
+    stamped.changed = true;
+    stamped.observer.disconnect();
+  };
+  stamped.observer = new MutationObserver(stamped.note);
+  stamped.observer.observe(page, RESTAMP_INPUTS);
+  stampedPages.set(page, stamped);
+}
+
+function pageStampsHold(page, forms, plain) {
+  const stamped = stampedPages.get(page);
+  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache || (stamped.plain && !plain)) return false;
+  stamped.note(stamped.observer.takeRecords());
+  return !stamped.changed || page.hasAttribute("hidden");
+}
+
 const restampInputObserver = new MutationObserver(() => {
   pageChangedSinceRestamp = true;
   restampInputObserver.disconnect();
@@ -4897,12 +4938,7 @@ function watchRestampInputs() {
   restampedPath = location.pathname;
   restampedEnabled = reworkEnabled;
   restampedBlocked = blockedCache;
-  restampInputObserver.observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: RESTAMP_INPUT_ATTRIBUTES,
-  });
+  restampInputObserver.observe(document, RESTAMP_INPUTS);
 }
 
 function restampInputsChanged() {
