@@ -72,6 +72,23 @@ alternative, so an alternative that is a tag loses one class when written out: w
 class, start that selector with `:root.yt-rework` instead of `html.yt-rework` (the same element, one
 class more and one tag less), which is why nine selectors in the stylesheet begin that way.
 
+## Working on several branches at once
+`main` takes each pull request as **one new squashed commit**. A branch that was started from another
+unmerged branch still carries the old commits, so git sees the same change twice and reports conflicts
+in files nobody touched twice. This happened with #121 and #122. To keep it from happening again:
+
+1. Start every branch and worktree from `origin/main`, never from another unmerged branch.
+2. Do not edit `manifest.json`'s version, the log in this file or `PRIVACY.md` in a side branch.
+   Write those lines last, when that branch is the next one to merge.
+3. Merge one branch at a time. Right after each merge, run the check below and update every branch it
+   names, before writing more code in it.
+4. Do not leave a large branch waiting. If something must be split out of it, merge the split-out part
+   and update the large branch the same hour.
+
+```sh
+npm run branches    # every local branch and worktree: does it merge cleanly, and if not, the command that fixes it
+```
+
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
 The store **rejects** an upload whose version isn't higher than the live one.
@@ -218,7 +235,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.3.0** (not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
+- **v1.3.0** (23 December 2026; not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
   playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
   dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
   Resume, Previous, Next and Up next follow that order. So does autoplay: on the real site YouTube
