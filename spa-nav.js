@@ -150,7 +150,10 @@
       if (!isObject(data) || data.contentId !== vid) return;
       const metadata = data.metadata;
       const channel = avatarChannel(metadata) || firstChannel(metadata);
-      if (!channel) return;
+      if (!channel) {
+        if (isObject(metadata) && Object.keys(metadata).length) row.setAttribute("data-ytr-ask-none", "");
+        return;
+      }
       row.setAttribute("data-ytr-ask-id", channel.id);
       if (channel.base) row.setAttribute("data-ytr-ask-handle", channel.base);
     } catch (_) {}
