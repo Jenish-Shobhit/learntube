@@ -419,6 +419,22 @@ async function run() {
     );
     if (steered === lectureId(4)) ok("course: when a lecture ends, autoplay follows the course order");
     else problem(`course: when a lecture ended, the page went to "${steered}", expected ${lectureId(4)}`);
+
+    await tab.goto(`${ORIGIN}/watch?v=${lectureId(1)}&list=${COURSE_LIST}`);
+    await tab.waitForSelector(".ytr-pill-next");
+    const carriedOn = await tab.evaluate(
+      () =>
+        new Promise((resolve) => {
+          document
+            .querySelector("ytd-app")
+            .addEventListener("yt-navigate", (e) => resolve(e.detail?.endpoint?.watchEndpoint?.videoId));
+          document.getElementById("movie_player").classList.add("ended-mode");
+          document.querySelector("video").dispatchEvent(new Event("ended"));
+          setTimeout(() => resolve("nothing"), 3000);
+        })
+    );
+    if (carriedOn === lectureId(2)) ok("course: the next lecture plays even when YouTube has nothing after the one that ended");
+    else problem(`course: with no next video from YouTube, the page went to "${carriedOn}", expected ${lectureId(2)}`);
   } catch (e) {
     problem(`course check: ${e.message.split("\n")[0]}`);
   } finally {

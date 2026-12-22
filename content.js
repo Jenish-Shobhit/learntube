@@ -1163,6 +1163,15 @@ window.addEventListener("yt-navigate-finish", () => {
   if (!updatedNoticeShown && !ctxAlive()) showUpdatedNotice();
 });
 
+function readableTopics(topics) {
+  const readable = (x) => !!x && typeof x.id === "string";
+  return topics.filter(readable).map((t) =>
+    Array.isArray(t.playlists) && !t.playlists.every(readable)
+      ? Object.assign({}, t, { playlists: t.playlists.filter(readable) })
+      : t
+  );
+}
+
 function mutateTopics(fn, done, quiet) {
   writeSync(
     TOPICS_KEY,
@@ -1368,6 +1377,17 @@ function pruneOrphanSaved() {
   });
 }
 
+function entriesOfList(topics, listId) {
+  return topics.flatMap((t) =>
+    (t && Array.isArray(t.playlists) ? t.playlists : []).filter((pl) => pl && pl.id === listId)
+  );
+}
+
+function listEntry(topics, listId) {
+  const sort = listSortOf(entriesOfList(topics, listId)[0]);
+  return sort ? { id: listId, sort } : { id: listId };
+}
+
 function addPlaylistToTopic(topicId, listId, done) {
   if (!topicId || !listId) {
     if (done) done(false);
@@ -1381,7 +1401,7 @@ function addPlaylistToTopic(topicId, listId, done) {
       if (!t) return;
       t.playlists = Array.isArray(t.playlists) ? t.playlists : [];
       if (!t.playlists.some((p) => p && p.id === listId))
-        t.playlists.push({ id: listId });
+        t.playlists.push(listEntry(s.topics, listId));
       ok = true;
     },
     (wrote) => {
@@ -1402,7 +1422,7 @@ function createTopicWithPlaylist(name, listId, done) {
       s.topics.push({
         id: newTopicId(),
         name: clean,
-        playlists: [{ id: listId }],
+        playlists: [listEntry(s.topics, listId)],
         videos: [],
       });
     },
@@ -1662,11 +1682,11 @@ function mergeProgressRecord(stored, freshVideos, title, complete) {
     if (!used.has(f.id)) merged.push(f);
   });
   if (complete) merged = merged.filter((v) => freshById.has(v.id));
-  if (merged.length > 1 && merged.some((v) => typeof v.order === "number")) {
+  if (merged.length > 1 && freshVideos.some((v) => typeof v.order === "number")) {
     let anchor = 0;
     merged = merged
       .map((v, i) => {
-        if (typeof v.order === "number") anchor = v.order;
+        if (freshById.has(v.id) && typeof v.order === "number") anchor = v.order;
         return { v, key: anchor, i };
       })
       .sort((a, b) => a.key - b.key || a.i - b.i)
@@ -1736,6 +1756,17 @@ function pruneOrphanProgress() {
     orphans.forEach((id) => delete progress[id]);
     return orphans.length > 0;
   });
+}
+
+const PRUNE_AFTER_CHANGE_MS = 30000;
+let pruneTimer = 0;
+
+function pruneOrphansLater() {
+  clearTimeout(pruneTimer);
+  pruneTimer = setTimeout(() => {
+    pruneOrphanProgress();
+    pruneOrphanSaved();
+  }, PRUNE_AFTER_CHANGE_MS);
 }
 
 function scrapePlaylistTitle(surface, listId) {
@@ -1833,6 +1864,20 @@ function rowLookup(found, key, find, renderer) {
   return found[key];
 }
 
+function followsKnownOrder(rec, videos) {
+  const known = new Map();
+  (rec && Array.isArray(rec.videos) ? rec.videos : []).forEach((v, i) => {
+    if (typeof v.order === "number") known.set(v.id, i);
+  });
+  let last = -1;
+  return videos.every((v) => {
+    if (!known.has(v.id)) return true;
+    const follows = known.get(v.id) > last;
+    last = known.get(v.id);
+    return follows;
+  });
+}
+
 let playlistScrapeReadout = "";
 
 function scrapePlaylistPage() {
@@ -1899,6 +1944,8 @@ function scrapePlaylistPage() {
     videos.push(video);
   });
   if (videos.length === 0) return;
+  if (!onPlaylistPage && !followsKnownOrder(progressCache[listId], videos))
+    videos.forEach((v) => delete v.order);
 
   const complete =
     onPlaylistPage &&
@@ -2274,9 +2321,12 @@ function listSortOf(pl) {
   return pl && LIST_SORTS.includes(pl.sort) ? pl.sort : "";
 }
 
+const TITLE_NUMBER_WORDS =
+  "chapter lecture lesson episode module session tutorial section class video part unit week day lec ch ep pt".split(" ");
 const TITLE_NUMBER_FORMS = [
+  /^[^\p{L}\p{N}]*(\d{1,3})[.-](\d{1,3})(?!\d)/u,
   /^[^\p{L}\p{N}]*(\d{1,4})\s*[.):\]|/–—-]/u,
-  /(?<!\p{L})(?:chapter|lecture|lesson|episode|module|session|tutorial|section|class|video|part|unit|week|day|lec|ch|ep|pt)\s*[#.:-]?\s*(\d{1,4})(?!\d)/iu,
+  ...TITLE_NUMBER_WORDS.map((word) => new RegExp("(?<!\\p{L})" + word + "\\s*[#.:-]?\\s*(\\d{1,4})(?!\\d)", "iu")),
   /#\s?(\d{1,4})(?!\d)/u,
   /^[^\p{L}\p{N}]*(\d{1,4})(?!\d)/u,
   /(?<!\d)(\d{1,4})[^\p{L}\p{N}]*$/u,
@@ -2288,7 +2338,8 @@ function titleNumbersOf(vids) {
   TITLE_NUMBER_FORMS.forEach((form) => {
     const numbers = vids.map((v) => {
       const m = form.exec(v.title || "");
-      return m ? Number(m[1]) : null;
+      if (!m) return null;
+      return m[2] ? Number(m[1]) * 1000 + Number(m[2]) : Number(m[1]);
     });
     const count = new Set(numbers.filter((n) => n !== null)).size;
     if (count > bestCount) {
@@ -3172,6 +3223,7 @@ function libraryFocusSnapshot(root, el) {
     key: libraryControlKey(el),
     courseId: shownCourseId(root),
     inAddTile: !!el.closest(".ytr-add-tile"),
+    organize: el.matches(".ytr-module-organize"),
     keyboard: el.matches(":focus-visible"),
   };
 }
@@ -3182,6 +3234,7 @@ function libraryFocusTarget(root, before) {
   if (courseId === before.courseId) {
     const same = findLibraryControl(root, before.key);
     if (same) return same;
+    if (before.organize) return root.querySelector(".ytr-module-organize") || root.querySelector(".ytr-back");
     return before.inAddTile
       ? root.querySelector('[data-action="add-tile"]')
       : null;
@@ -3500,7 +3553,7 @@ function handleAction(action, el, e) {
     if (!listId) return;
     opener.focus({ preventScroll: true });
     closeCardMenus();
-    if (action === "sort-module") setListSort(topicId, listId, el.dataset.sort);
+    if (action === "sort-module") setListSort(listId, el.dataset.sort);
     else if (action === "move-module") moveModuleBy(topicId, listId, Number(el.dataset.step));
     else removeModule(topicId, listId);
     return;
@@ -3762,13 +3815,12 @@ function moveModuleBy(topicId, listId, step) {
   });
 }
 
-function setListSort(topicId, listId, sort, done) {
+function setListSort(listId, sort, done) {
   mutateTopics((s) => {
-    const t = s.topics.find((x) => x.id === topicId);
-    const pl = t && Array.isArray(t.playlists) && t.playlists.find((x) => x.id === listId);
-    if (!pl) return;
-    if (LIST_SORTS.includes(sort)) pl.sort = sort;
-    else delete pl.sort;
+    entriesOfList(s.topics, listId).forEach((pl) => {
+      if (LIST_SORTS.includes(sort)) pl.sort = sort;
+      else delete pl.sort;
+    });
   }, done);
 }
 
@@ -3778,9 +3830,8 @@ function moveLecture(topicId, listId, videoId, to) {
   const topic = topicsCache.find((t) => t.id === topicId);
   const pl = topic && Array.isArray(topic.playlists) && topic.playlists.find((x) => x.id === listId);
   if (!pl || !videoId) return;
-  const key = topicId + "|" + listId;
-  const sort = ownOrderPending.has(key) ? SORT_OWN : listSortOf(pl);
-  if (sort !== SORT_OWN) ownOrderPending.add(key);
+  const sort = ownOrderPending.has(listId) ? SORT_OWN : listSortOf(pl);
+  if (sort !== SORT_OWN) ownOrderPending.add(listId);
   let moved = false;
   writeLocal(
     PROGRESS_KEY,
@@ -3797,8 +3848,8 @@ function moveLecture(topicId, listId, videoId, to) {
     },
     (ok) => {
       if (sort === SORT_OWN) return;
-      if (!ok || !moved) ownOrderPending.delete(key);
-      else setListSort(topicId, listId, SORT_OWN, () => ownOrderPending.delete(key));
+      if (!ok || !moved) ownOrderPending.delete(listId);
+      else setListSort(listId, SORT_OWN, () => ownOrderPending.delete(listId));
     }
   );
 }
@@ -3841,7 +3892,8 @@ function restoreModule(topicId, pl, at, record) {
           back = !!t;
           if (!t) return;
           t.playlists = Array.isArray(t.playlists) ? t.playlists : [];
-          if (!t.playlists.some((x) => x.id === pl.id)) t.playlists.splice(at, 0, pl);
+          if (t.playlists.some((x) => x.id === pl.id)) return;
+          t.playlists.splice(at, 0, entriesOfList(s.topics, pl.id).length ? listEntry(s.topics, pl.id) : pl);
         },
         (wrote) => {
           if (wrote && !back)
@@ -7010,10 +7062,11 @@ document.addEventListener(
 );
 
 const COURSE_END_MS = 3000;
+const COURSE_HOP_MS = 1200;
 let lectureEnd = null;
 
 function lectureEndOf() {
-  if (!reworkEnabled || !ctxAlive() || speedAdShowing()) return null;
+  if (!reworkEnabled || !ctxAlive()) return null;
   const ctx = resolveCourseContext();
   if (!ctx || ctx.listId !== currentListId()) return null;
   if (!listSortOf(ctx.topic.playlists.find((pl) => pl.id === ctx.listId))) return null;
@@ -7033,12 +7086,21 @@ function steerAutoplay(e) {
   forgetLectureEnd();
   if (!end || Date.now() - end.at > COURSE_END_MS || currentWatchVideoId() !== end.from) return;
   e.stopImmediatePropagation();
-  if (!end.next) return;
-  setTimeout(() => {
-    if (currentWatchVideoId() !== end.from) return;
-    const url = new URL(resumeUrl(end.next));
-    if (!hopInApp(url)) location.assign(url.href);
-  }, 0);
+  if (end.next) setTimeout(() => playAfterLecture(end), 0);
+}
+
+function playAfterLecture(end) {
+  if (currentWatchVideoId() !== end.from) return;
+  const url = new URL(resumeUrl(end.next));
+  if (!hopInApp(url)) location.assign(url.href);
+}
+
+function playIfLeftEnded(end) {
+  if (lectureEnd !== end || speedAdShowing()) return;
+  const player = document.getElementById("movie_player");
+  if (!player || !player.classList.contains("ended-mode")) return;
+  forgetLectureEnd();
+  playAfterLecture(end);
 }
 
 document.addEventListener(
@@ -7046,8 +7108,9 @@ document.addEventListener(
   (e) => {
     if (!e.target || e.target.tagName !== "VIDEO" || !e.target.closest("#movie_player")) return;
     forgetLectureEnd();
-    lectureEnd = lectureEndOf();
-    if (!lectureEnd) return;
+    const end = (lectureEnd = lectureEndOf());
+    if (!end) return;
+    if (end.next) setTimeout(() => playIfLeftEnded(end), COURSE_HOP_MS);
     window.addEventListener("yt-navigate", steerAutoplay, true);
     window.addEventListener("pointerdown", forgetLectureEnd, true);
     window.addEventListener("keydown", forgetLectureEnd, true);
@@ -8040,7 +8103,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   if (reworkEnabled)
     document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   blockedCache = syncValue(syncRaw, BLOCKED_KEY);
-  topicsCache = syncValue(syncRaw, TOPICS_KEY);
+  topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
   topicsSeeded = true;
   pruneOrphanProgress();
   pruneOrphanSaved();
@@ -8136,7 +8199,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       JSON.stringify(prev.toggles || {}) !== JSON.stringify(next.toggles || {});
     const blockedChanged = differs(BLOCKED_KEY);
 
-    topicsCache = syncValue(syncRaw, TOPICS_KEY);
+    topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
     topicsSeeded = true;
     if (starsChanged) starsCache = syncValue(syncRaw, STARS_KEY);
     togglesCache = readToggles(next);
@@ -8219,8 +8282,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       else reapplyBlockedSweep();
     }
     if (topicsChanged) {
-      pruneOrphanProgress();
-      pruneOrphanSaved();
+      pruneOrphansLater();
       scrapePlaylistPageWithRetry();
       mountLearningHome();
       renderLearningHome();
