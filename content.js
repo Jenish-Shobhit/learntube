@@ -279,12 +279,15 @@ const STAGE_PICK_MS = 1500;
 const STAGE_WAIT_MS = 6000;
 const STAGE_POSTER_MS = 1200;
 const STAGE_TITLE_MS = 4000;
+const STAGE_PAINT_MS = 60;
 const STAGE_CARD =
   "ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-playlist-video-renderer, ytd-grid-video-renderer, .ytr-lec, .ytr-continue";
 let stagePick = null;
 let stage = null;
+let stageReplaying = false;
 
 function noteStagePick(e) {
+  if (stageReplaying) return;
   stagePick = null;
   if (!roomActive || location.pathname === "/watch") return;
   const link = e.target.closest && e.target.closest("a[href]");
@@ -293,7 +296,42 @@ function noteStagePick(e) {
   if (inner && inner !== link && link.contains(inner)) return;
   const url = new URL(link.href, location.href);
   const id = url.origin === location.origin && url.pathname === "/watch" && url.searchParams.get("v");
-  if (id) stagePick = { id, link, at: Date.now() };
+  if (!id) return;
+  stagePick = { id, link, at: Date.now() };
+  if (e.isTrusted && !inLearnTubeUi(link) && link.closest(STAGE_CARD)) replayAfterStage(e, link);
+}
+
+function replayAfterStage(e, link) {
+  const { target } = e;
+  const { detail, screenX, screenY, clientX, clientY } = e;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  takeStagePick(true);
+  const mine = stage;
+  let sent = false;
+  const send = () => {
+    if (sent || stage !== mine) return;
+    sent = true;
+    const again = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      detail,
+      screenX,
+      screenY,
+      clientX,
+      clientY,
+    });
+    stageReplaying = true;
+    try {
+      (link.contains(target) && link.isConnected ? target : link).dispatchEvent(again);
+    } finally {
+      stageReplaying = false;
+    }
+  };
+  requestAnimationFrame(() => setTimeout(send, 0));
+  setTimeout(send, STAGE_PAINT_MS);
 }
 
 function dropStage() {
@@ -308,8 +346,16 @@ function dropStageBox(s) {
   s.box.remove();
 }
 
+function stageCardFor(id) {
+  for (const a of document.querySelectorAll(`a[href*="${CSS.escape(id)}"]`)) {
+    const card = !a.closest("[hidden]") && a.closest(STAGE_CARD);
+    if (card) return card;
+  }
+  return null;
+}
+
 function raiseStage({ id, link }, early) {
-  const card = link.closest(STAGE_CARD) || link;
+  const card = link.closest(STAGE_CARD) || stageCardFor(id) || link;
   const heading =
     card.querySelector("#video-title, .ytr-lec-title, .ytr-cont-title") || card.querySelector("h3");
   const thumb = [...card.querySelectorAll("img")].find(
@@ -346,7 +392,7 @@ function stageDone(s) {
   const now = Date.now();
   if (!s.page) s.page = document.querySelector("ytd-watch-flexy");
   const here = currentWatchVideoId() === s.id && !!s.page && !s.page.hidden;
-  if (!here) return !!s.over || now - s.at > STAGE_WAIT_MS;
+  if (!here) return !!s.over || now - s.at > (s.early ? STAGE_PICK_MS : STAGE_WAIT_MS);
   if (!s.over) {
     s.over = now;
     s.el.classList.add("is-over");
