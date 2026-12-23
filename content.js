@@ -4101,9 +4101,11 @@ function saveMoves() {
   writeLocal(
     PROGRESS_KEY,
     (progress) => {
+      const failed = new Set();
       const next = lectures.reduce((before, move) => {
-        const after = withLectureMoved(before, move);
+        const after = failed.has(move.listId) ? before : withLectureMoved(before, move);
         move.landed = after !== before;
+        if (!move.landed) failed.add(move.listId);
         move.inProgress = true;
         return after;
       }, progress);
@@ -4199,8 +4201,12 @@ function onGripPress(e) {
     frame: 0,
     ends: new AbortController(),
   };
+  try {
+    grip.setPointerCapture(e.pointerId);
+  } catch (_) {
+    return;
+  }
   dragState = drag;
-  grip.setPointerCapture(e.pointerId);
   const on = (type, fn) => window.addEventListener(type, fn, { capture: true, signal: drag.ends.signal });
   const mine = (fn) => (ev) => {
     if (ev.pointerId === drag.pointerId) fn(ev);
@@ -4208,7 +4214,7 @@ function onGripPress(e) {
   on("pointermove", mine((ev) => onDragMove(drag, ev)));
   on("pointerup", mine((ev) => onDragRelease(drag, ev)));
   on("pointercancel", mine(() => endDrag(drag, true)));
-  on("lostpointercapture", mine(() => endDrag(drag, true)));
+  on("lostpointercapture", mine(() => endDrag(drag, false)));
   on("keydown", (ev) => {
     if (ev.key !== "Escape") return;
     ev.preventDefault();
@@ -4228,7 +4234,7 @@ function onDragMove(drag, e) {
   drag.y = e.clientY;
   if (!drag.lifted) {
     if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < DRAG_START_PX) return;
-    if (orphaned()) return endDrag(drag, false);
+    if (!drag.el.isConnected || orphaned()) return endDrag(drag, false);
     liftDragged(drag);
   }
   queueDragFrame(drag);
@@ -4238,7 +4244,7 @@ function onDragRelease(drag, e) {
   drag.x = e.clientX;
   drag.y = e.clientY;
   if (!drag.lifted) return endDrag(drag, true);
-  if (orphaned()) return endDrag(drag, true);
+  if (!drag.el.isConnected || orphaned()) return endDrag(drag, true);
   placeDragged(drag);
   const { from, at, ids } = drag;
   endDrag(drag, true, at === from ? null : newMove(drag.spot, drag.id, ids[at], at < from ? "before" : "after"));
