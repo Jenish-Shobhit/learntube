@@ -258,13 +258,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.3.6** (23 December 2026; not released yet) — Subscriptions opens with about half the work, the one
-  slow case is gone, and the numbers now live in the repository. **Subscriptions:** LearnTube's controls are
+- **v1.3.6** (23 December 2026; not released yet) — Every page opens with less work, Subscriptions and
+  playlists most, and the numbers now live in the repository. **Subscriptions:** LearnTube's controls are
   made for the first 24 videos and for rows within about a screen and a half of view; the rest are made as
   you scroll to them. Before, a feed whose rows arrived before your saved data was gone over twice.
   **Starting:** the start-up work runs once, when both kinds of saved data are there, instead of once for
   each; blocked channels are still hidden the moment the settings arrive. The playlist button no longer
-  makes Chrome recalculate the page's styles.
+  makes Chrome recalculate the page's styles, and Home's part of the page is looked for only where YouTube
+  keeps it instead of in the whole page. **Result,** v1.3.5 to v1.3.6: Subscriptions 23.0 to 15.0 ms,
+  playlist page 16.4 to 8.4, lecture page 14.6 to 11.1, Home 8.3 to 6.9, 50 more Subscriptions rows 1.6 to 0.3.
   **Numbers:** `npm run score` times old releases and your copy side by side and writes
   [docs/BENCHMARKS.md](docs/BENCHMARKS.md), next to the counted steps. Checked against v1.3.5 with random
   feeds, 23 ways a blocked video could show, dragging, opening videos and side panels on the real site
