@@ -1142,21 +1142,10 @@ html.yt-rework #yt-rework-learning .ytr-lec:hover .ytr-grip,
 html.yt-rework #yt-rework-learning .ytr-lec:focus-visible .ytr-grip {
   opacity: 0.8;
 }
-html.yt-rework #yt-rework-learning .ytr-module.is-dragging,
-html.yt-rework #yt-rework-learning .ytr-lec.is-dragging {
-  opacity: 0.4;
-}
-
-html.yt-rework #yt-rework-learning .ytr-card.is-dragging {
-  opacity: 0.4;
-  transform: scale(0.98);
-}
-
-html.yt-rework #yt-rework-learning .ytr-drop-before {
-  box-shadow: inset 0 2px 0 0 var(--lt-accent);
-}
-html.yt-rework #yt-rework-learning .ytr-drop-after {
-  box-shadow: inset 0 -2px 0 0 var(--lt-accent);
+@media (hover: none) {
+  html.yt-rework #yt-rework-learning .ytr-grip {
+    opacity: 0.8;
+  }
 }
 
 @keyframes ytr-rise {
@@ -1529,6 +1518,68 @@ html.yt-rework #yt-rework-learning .ytr-saved-title:focus-visible,
 html.yt-rework #yt-rework-learning .ytr-saved-remove:focus-visible {
   outline: none;
   box-shadow: var(--lt-focus-ring);
+}
+
+html.yt-rework #yt-rework-learning .ytr-grid,
+html.yt-rework #yt-rework-learning .ytr-modules,
+html.yt-rework #yt-rework-learning .ytr-lec-list {
+  overflow-anchor: none;
+}
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-card,
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-module,
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-lec {
+  transition: transform var(--lt-dur-med) var(--lt-ease-std);
+}
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-card {
+  transform: none;
+}
+html.yt-rework #yt-rework-learning .is-still > .ytr-card {
+  transition: none;
+}
+html.yt-rework #yt-rework-learning .ytr-modules.is-sorting {
+  box-sizing: border-box;
+}
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-module {
+  margin-top: 0;
+  padding: var(--lt-space-3) 0;
+}
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-module > .ytr-module-head {
+  margin-bottom: 0;
+}
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-module > .ytr-lec-list,
+html.yt-rework #yt-rework-learning .is-sorting > .ytr-module > .ytr-module-empty {
+  display: none;
+}
+html.yt-rework #yt-rework-learning .ytr-card.is-lifted,
+html.yt-rework #yt-rework-learning .ytr-module.is-lifted,
+html.yt-rework #yt-rework-learning .ytr-lec.is-lifted {
+  position: relative;
+  z-index: 3;
+  transition: none;
+  will-change: transform;
+}
+html.yt-rework #yt-rework-learning .ytr-card.is-lifted,
+html.yt-rework #yt-rework-learning .ytr-module.is-lifted::before,
+html.yt-rework #yt-rework-learning .ytr-lec.is-lifted::before {
+  background: var(--lt-surface);
+  box-shadow: 0 0 0 1px var(--lt-hairline), 0 2px 6px rgba(0, 0, 0, 0.08), 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+html.yt-rework #yt-rework-learning .ytr-module.is-lifted::before,
+html.yt-rework #yt-rework-learning .ytr-lec.is-lifted::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px 0 -20px;
+  z-index: -1;
+  border-radius: var(--lt-radius-ctl);
+}
+html.yt-rework #yt-rework-learning .is-lifted .ytr-grip {
+  opacity: 1;
+}
+html.yt-rework #ytr-drag-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  cursor: grabbing;
 }
 
 html.yt-rework #yt-rework-learning .ytr-course-empty {

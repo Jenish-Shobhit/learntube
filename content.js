@@ -2736,12 +2736,11 @@ function makeEl(tag, opts) {
 }
 
 function makeGrip(kind) {
-  const grip = makeEl("span", {
+  return makeEl("span", {
     className: "ytr-grip",
     text: "⋮⋮",
-    attrs: { "data-drag": kind, draggable: "true", "aria-hidden": "true" },
+    attrs: { "data-drag": kind, "aria-hidden": "true" },
   });
-  return grip;
 }
 
 function makeInputRow(inputClass, placeholder, action, btnLabel) {
@@ -3006,8 +3005,31 @@ function renderFeedBar() {
   return bar;
 }
 
+let libraryDrawn = [];
+
+function markLibraryDrawn() {
+  libraryDrawn = [topicsCache, progressCache, savedCache];
+}
+
+function libraryAsDrawn() {
+  const [topics, progress, saved] = libraryDrawn;
+  if (!topics || saved !== savedCache || !sameJSON(topics, topicsCache)) return false;
+  if (progress === progressCache) return true;
+  const open = topics.find((t) => t.id === currentTopicId);
+  if (!open) return false;
+  const look = (rec) => JSON.stringify(rec ? [rec.title, rec.videos, rec.own] : null);
+  return (Array.isArray(open.playlists) ? open.playlists : []).every(
+    (pl) => progress[pl.id] === progressCache[pl.id] || look(progress[pl.id]) === look(progressCache[pl.id])
+  );
+}
+
+function refreshLearningHome() {
+  if (libraryRenderPending || !libraryAsDrawn()) renderLearningHome();
+}
+
 function renderLearningInto(root) {
   root.textContent = "";
+  markLibraryDrawn();
 
   if (currentTopicId) {
     const openTopic = topicsCache.find((t) => t.id === currentTopicId);
@@ -3274,20 +3296,9 @@ function nextLectureTitle(next) {
   return (v && v.title) || "";
 }
 
-function renderCourseInto(root, topic) {
+function renderCourseHead(topic) {
   const prog = topicProgress(topic);
   const complete = prog.total > 0 && !prog.next;
-  const course = makeEl("div", {
-    className: "ytr-course",
-    attrs: { "data-topic-id": topic.id },
-  });
-
-  const backRow = makeEl("div", { className: "ytr-course-back-row" });
-  const back = makeEl("button", { className: "ytr-back", text: "‹ Library" });
-  back.dataset.action = "close-course";
-  backRow.append(back);
-  course.append(backRow);
-
   const head = makeEl("div", { className: "ytr-course-head" });
 
   const idblock = makeEl("div", { className: "ytr-course-id" });
@@ -3336,8 +3347,20 @@ function renderCourseInto(root, topic) {
     );
     head.append(wrap);
   }
+  return head;
+}
 
-  course.append(head);
+function renderCourseInto(root, topic) {
+  const course = makeEl("div", {
+    className: "ytr-course",
+    attrs: { "data-topic-id": topic.id },
+  });
+
+  const backRow = makeEl("div", { className: "ytr-course-back-row" });
+  const back = makeEl("button", { className: "ytr-back", text: "‹ Library" });
+  back.dataset.action = "close-course";
+  backRow.append(back);
+  course.append(backRow, renderCourseHead(topic));
 
   const playlists = Array.isArray(topic.playlists) ? topic.playlists : [];
   if (playlists.length === 0) {
@@ -3753,7 +3776,7 @@ function handleAction(action, el, e) {
     opener.focus({ preventScroll: true });
     closeCardMenus();
     if (action === "sort-module") setListSort(listId, el.dataset.sort);
-    else if (action === "move-module") moveModuleBy(topicId, listId, Number(el.dataset.step));
+    else if (action === "move-module") moveByStep({ kind: "module", topicId }, listId, Number(el.dataset.step));
     else removeModule(topicId, listId);
     return;
   }
@@ -3796,7 +3819,7 @@ function handleAction(action, el, e) {
 }
 
 function onLearningClick(e) {
-  if (justDragged || e.target.closest(".ytr-module .ytr-grip")) {
+  if ((justDragged && e.detail > 0) || e.target.closest(".ytr-grip")) {
     e.preventDefault();
     e.stopPropagation();
     return;
@@ -3849,9 +3872,7 @@ function onLearningKeydown(e) {
     if (!lecture) return;
     e.preventDefault();
     if (orphaned()) return;
-    moveLecture(topicIdOf(lecture), lecture.closest(".ytr-module").dataset.plId, lecture.dataset.lectureId, {
-      step: e.key === "ArrowUp" ? -1 : 1,
-    });
+    moveByStep(sortSpotOf(lecture, "lecture"), lecture.dataset.lectureId, e.key === "ArrowUp" ? -1 : 1);
     return;
   }
   if (e.key !== "Enter") return;
@@ -3870,187 +3891,519 @@ function onLearningComposition(e) {
     setTimeout(renderLearningHome, 0);
 }
 
-function clearDropMarkers() {
+const SORTABLE = {
+  topic: { box: ".ytr-grid", item: ".ytr-card", key: "topicId" },
+  module: { box: ".ytr-modules", item: ".ytr-module", key: "plId" },
+  lecture: { box: ".ytr-lec-list", item: ".ytr-lec", key: "lectureId" },
+};
+
+function sortSpotOf(el, kind) {
+  if (kind === "topic") return { kind };
+  const topicId = topicIdOf(el);
+  return kind === "module" ? { kind, topicId } : { kind, topicId, listId: el.closest(".ytr-module").dataset.plId };
+}
+
+function sortBox(spot) {
   const root = document.getElementById(LEARNING_ROOT_ID);
-  if (!root) return;
-  root
-    .querySelectorAll(".ytr-drop-before, .ytr-drop-after")
-    .forEach((n) => n.classList.remove("ytr-drop-before", "ytr-drop-after"));
+  if (!root || (spot.kind !== "topic" && shownCourseId(root) !== spot.topicId)) return null;
+  const { box } = SORTABLE[spot.kind];
+  if (spot.kind !== "lecture") return root.querySelector(box);
+  const modules = Array.from(root.querySelectorAll(".ytr-modules > .ytr-module"));
+  const section = modules.find((el) => el.dataset.plId === spot.listId);
+  return section ? section.querySelector(box) : null;
 }
 
-const DRAG_ITEMS = { topic: ".ytr-card", module: ".ytr-module", lecture: ".ytr-lec" };
-
-function onLearningDragStart(e) {
-  const grip = e.target.closest(".ytr-grip");
-  if (!grip) return;
-  const kind = grip.getAttribute("data-drag");
-  const card = DRAG_ITEMS[kind] ? grip.closest(DRAG_ITEMS[kind]) : null;
-  if (!card) return;
-  if (orphaned()) {
-    e.preventDefault();
-    return;
-  }
-  dragState = { el: card, kind };
-  justDragged = false;
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = "move";
-    try {
-      e.dataTransfer.setData("text/plain", kind);
-    } catch (_) {}
-    if (kind !== "topic")
-      e.dataTransfer.setDragImage(kind === "module" ? grip.parentElement : card, 12, 12);
-  }
-  const moved = dragState.el;
-  setTimeout(() => {
-    if (dragState && dragState.el === moved) moved.classList.add("is-dragging");
-  }, 0);
+function sortItems(spot) {
+  const box = sortBox(spot);
+  const { key } = SORTABLE[spot.kind];
+  return new Map((box ? Array.from(box.children) : []).filter((el) => el.dataset[key]).map((el) => [el.dataset[key], el]));
 }
 
-function beforeOrAfter(e, el) {
-  const r = el.getBoundingClientRect();
-  return e.clientY < r.top + r.height / 2 ? "before" : "after";
+function cachedOrder(spot) {
+  if (spot.kind === "topic") return topicsCache.map((t) => t.id);
+  const topic = topicsCache.find((t) => t.id === spot.topicId);
+  const pls = topic && Array.isArray(topic.playlists) ? topic.playlists : [];
+  if (spot.kind === "module") return pls.map((pl) => pl.id);
+  return lecturesOf(pls.find((pl) => pl.id === spot.listId))
+    .filter((v) => v.title)
+    .map((v) => v.id);
 }
 
-function dropCandidate(e) {
-  if (!dragState) return null;
-  if (dragState.kind !== "topic") {
-    const item = e.target.closest(DRAG_ITEMS[dragState.kind]);
-    if (!item || item === dragState.el || item.parentElement !== dragState.el.parentElement) return null;
-    return { el: item, place: beforeOrAfter(e, item) };
-  }
-  const card = e.target.closest(".ytr-card");
-  if (
-    !card ||
-    card === dragState.el ||
-    !card.closest(".ytr-grid") ||
-    !card.getAttribute("data-topic-id")
-  ) {
-    return null;
-  }
-  return { el: card, place: beforeOrAfter(e, card) };
+const SLIDE_MS = 180;
+const SLIDE_EASE = "cubic-bezier(0.2, 0, 0, 1)";
+const MODULE_SLIDE_PX = 160;
+const slides = new Map();
+
+function endSlide(el) {
+  const run = slides.get(el);
+  if (!run) return;
+  slides.delete(el);
+  run.cancel();
+  el.classList.remove("is-lifted");
 }
 
-function onLearningDragOver(e) {
-  if (!dragState) return;
-  const cand = dropCandidate(e);
-  e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-  clearDropMarkers();
-  if (cand) {
-    cand.el.classList.add(
-      cand.place === "before" ? "ytr-drop-before" : "ytr-drop-after"
-    );
-  }
+function endSlides() {
+  Array.from(slides.keys()).forEach(endSlide);
 }
 
-function onLearningDrop(e) {
-  if (!dragState) return;
-  e.preventDefault();
-  const cand = dropCandidate(e);
-  const state = dragState;
-  clearDropMarkers();
-  if (!cand) return;
-  if (state.kind !== "topic") {
-    justDragged = true;
-    const topicId = topicIdOf(state.el);
-    const listId = state.el.closest(".ytr-module").dataset.plId;
-    if (state.kind === "lecture")
-      moveLecture(topicId, listId, state.el.dataset.lectureId, {
-        targetId: cand.el.dataset.lectureId,
-        place: cand.place,
-      });
-    else
-      mutateTopics((s) => {
-        const t = s.topics.find((x) => x.id === topicId);
-        if (t) spliceById(t.playlists, listId, cand.el.dataset.plId, cand.place);
-      });
-    return;
-  }
-  const movedId = state.el.getAttribute("data-topic-id");
-  const targetId = cand.el.getAttribute("data-topic-id");
-  if (!movedId || !targetId || movedId === targetId) return;
-  justDragged = true;
-  reorderPersist(movedId, targetId, cand.place);
+function slide(el, from, lifted) {
+  const run = el.animate([Object.assign({ offset: 0 }, from)], { duration: SLIDE_MS, easing: SLIDE_EASE });
+  slides.set(el, run);
+  el.classList.toggle("is-lifted", lifted);
+  run.onfinish = () => {
+    if (slides.get(el) === run) endSlide(el);
+  };
 }
 
-function onLearningDragEnd() {
-  if (dragState && dragState.el) dragState.el.classList.remove("is-dragging");
-  clearDropMarkers();
-  dragState = null;
-  setTimeout(() => {
-    justDragged = false;
-  }, 0);
-  if (libraryRenderPending) renderLearningHome();
-}
-
-function reorderPersist(movedId, targetId, place) {
-  mutateTopics((s) => {
-    spliceById(s.topics, movedId, targetId, place);
+function slideAround(spot, liftedId, change) {
+  const from = new Map();
+  sortItems(spot).forEach((el, id) => from.set(id, el.getBoundingClientRect()));
+  endSlides();
+  change();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = sortBox(spot);
+  if (!box) return;
+  box.classList.add("is-still");
+  const items = sortItems(spot);
+  const to = new Map();
+  items.forEach((el, id) => to.set(id, el.getBoundingClientRect()));
+  box.classList.remove("is-still");
+  const shown = (r) => r.bottom > 0 && r.top < window.innerHeight;
+  items.forEach((el, id) => {
+    const a = from.get(id);
+    const b = to.get(id);
+    if (!a || !(shown(a) || shown(b))) return;
+    let x = a.left - b.left;
+    let y = a.top - b.top;
+    const lifted = id === liftedId;
+    const far = spot.kind === "module" && !lifted && Math.abs(y) > MODULE_SLIDE_PX;
+    if (far) y = Math.sign(y) * MODULE_SLIDE_PX;
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) x = y = 0;
+    if (x || y)
+      slide(
+        el,
+        Object.assign({ transform: "translate(" + x + "px, " + y + "px)" }, far ? { opacity: 0 } : null),
+        lifted
+      );
+    if (spot.kind !== "module" || a.height === b.height) return;
+    const list = el.querySelector(".ytr-lec-list");
+    if (list) slide(list, { opacity: 0 }, false);
   });
 }
+
+let progressInStore = {};
+let unsavedMoves = [];
+let movesSaving = false;
+const MOVES_SAVE_GAP_MS = 100;
 
 function spliceById(arr, movedId, targetId, place) {
   if (!Array.isArray(arr)) return;
-  const from = arr.findIndex((x) => x.id === movedId);
+  const from = arr.findIndex((x) => x && x.id === movedId);
   if (from < 0) return;
   const [moved] = arr.splice(from, 1);
-  let to = arr.findIndex((x) => x.id === targetId);
-  if (to < 0) {
-    arr.splice(from, 0, moved);
-    return;
-  }
-  if (place === "after") to += 1;
-  if (to < 0) to = 0;
-  if (to > arr.length) to = arr.length;
-  arr.splice(to, 0, moved);
+  const to = arr.findIndex((x) => x && x.id === targetId);
+  arr.splice(to < 0 ? from : place === "after" ? to + 1 : to, 0, moved);
 }
 
-function moveModuleBy(topicId, listId, step) {
-  mutateTopics((s) => {
-    const t = s.topics.find((x) => x.id === topicId);
-    const pls = t && Array.isArray(t.playlists) ? t.playlists : [];
-    const beside = pls[pls.findIndex((pl) => pl.id === listId) + step];
-    if (beside) spliceById(pls, listId, beside.id, step < 0 ? "before" : "after");
+function withLectureMoved(progress, move) {
+  const rec = progress[move.listId];
+  const rows = sortedVideos(rec, move.sort).slice();
+  if (![move.id, move.targetId].every((id) => rows.some((v) => v.id === id))) return progress;
+  spliceById(rows, move.id, move.targetId, move.place);
+  return Object.assign({}, progress, {
+    [move.listId]: Object.assign({}, rec, { own: rows.map((v) => v.id) }),
   });
 }
 
-function setListSort(listId, sort, done) {
+function moveInTopics(topics, move) {
+  if (move.kind === "topic") return spliceById(topics, move.id, move.targetId, move.place);
+  if (move.kind === "lecture") return entriesOfList(topics, move.listId).forEach((pl) => (pl.sort = SORT_OWN));
+  const topic = topics.find((t) => t && t.id === move.topicId);
+  if (topic) spliceById(topic.playlists, move.id, move.targetId, move.place);
+}
+
+function withTopicsMoved(topics, moves) {
+  if (!moves.length) return topics;
+  const copy = JSON.parse(JSON.stringify(topics));
+  moves.forEach((move) => moveInTopics(copy, move));
+  return copy;
+}
+
+function touchesTopics(move) {
+  return move.kind !== "lecture" || move.sort !== SORT_OWN;
+}
+
+function storedTopics() {
+  const moves = unsavedMoves.filter((move) => touchesTopics(move) && !move.inTopics);
+  return readableTopics(withTopicsMoved(syncValue(syncRaw, TOPICS_KEY), moves));
+}
+
+function storedProgress() {
+  return unsavedMoves
+    .filter((move) => move.kind === "lecture" && !move.inProgress)
+    .reduce(withLectureMoved, progressInStore);
+}
+
+function showMove(move) {
+  unsavedMoves.push(move);
+  if (move.kind === "lecture") progressCache = withLectureMoved(progressCache, move);
+  if (touchesTopics(move)) topicsCache = withTopicsMoved(topicsCache, [move]);
+  if (libraryRenderPending || !showMoveInPlace(move)) renderLearningHome();
+}
+
+function showMoveInPlace(move) {
+  const root = document.getElementById(LEARNING_ROOT_ID);
+  const items = sortItems(move);
+  const el = items.get(move.id);
+  const target = items.get(move.targetId);
+  if (!el || !target) return false;
+  const active = document.activeElement;
+  const focused = el.contains(active);
+  if (move.place === "before") target.before(el);
+  else target.after(el);
+  if (Array.from(sortItems(move).keys()).join() !== cachedOrder(move).join()) return false;
+  const topic = move.kind !== "topic" && topicsCache.find((t) => t.id === move.topicId);
+  const was = root.querySelector(topic ? ".ytr-course-head" : ".ytr-continue");
+  const now = topic ? renderCourseHead(topic) : renderContinue();
+  if (!was !== !now) return false;
+  if (was && !was.isEqualNode(now)) {
+    if (was.contains(active) || (savedToast && was.contains(savedToast.el))) return false;
+    was.replaceWith(now);
+  }
+  if (focused) active.focus({ preventScroll: true });
+  markLibraryDrawn();
+  return true;
+}
+
+function saveMoves() {
+  if (movesSaving || !unsavedMoves.length) return;
+  movesSaving = true;
+  const batch = unsavedMoves.slice();
+  const lectures = batch.filter((move) => move.kind === "lecture");
+  const saveInTopics = (ok) => {
+    lectures.forEach((move) => (move.lost = !ok || !move.landed));
+    if (!ok && !orphaned()) showSyncNotice(syncFailureText());
+    const rest = batch.filter((move) => touchesTopics(move) && !move.lost);
+    if (!rest.length) return settleMoves(batch);
+    mutateTopics(
+      (s) =>
+        rest.forEach((move) => {
+          moveInTopics(s.topics, move);
+          move.inTopics = true;
+        }),
+      (wrote) => {
+        rest.forEach((move) => (move.lost = !wrote));
+        settleMoves(batch);
+      }
+    );
+  };
+  if (!lectures.length) return saveInTopics(true);
+  writeLocal(
+    PROGRESS_KEY,
+    (progress) => {
+      const next = lectures.reduce((before, move) => {
+        const after = withLectureMoved(before, move);
+        move.landed = after !== before;
+        move.inProgress = true;
+        return after;
+      }, progress);
+      if (next === progress) return false;
+      Object.assign(progress, next);
+      return true;
+    },
+    saveInTopics
+  );
+}
+
+function settleMoves(batch) {
+  const lost = batch.filter((move) => move.lost);
+  const undone = new Set(lost.filter((move) => move.kind === "lecture").map((move) => move.listId));
+  unsavedMoves = unsavedMoves.filter((move) => !batch.includes(move) && !undone.has(move.listId));
+  if (lost.length) {
+    const redraw = () => {
+      progressCache = storedProgress();
+      topicsCache = storedTopics();
+      refreshLearningHome();
+    };
+    if (dragState) redraw();
+    else slideAround(lost[0], null, redraw);
+  }
+  setTimeout(() => {
+    movesSaving = false;
+    saveMoves();
+  }, MOVES_SAVE_GAP_MS);
+}
+
+function newMove(spot, id, targetId, place) {
+  const move = Object.assign({ id, targetId, place }, spot);
+  if (spot.kind === "lecture") {
+    const topic = topicsCache.find((t) => t.id === spot.topicId);
+    move.sort = listSortOf(topic && entriesOfList([topic], spot.listId)[0]);
+  }
+  return move;
+}
+
+function gripTop(spot, id) {
+  const el = sortItems(spot).get(id);
+  const grip = el && el.querySelector(".ytr-grip");
+  return grip ? grip.getBoundingClientRect().top : null;
+}
+
+function holdGripAt(spot, id, top) {
+  const now = gripTop(spot, id);
+  if (now !== null && top !== null) window.scrollBy({ top: now - top, behavior: "instant" });
+}
+
+function moveByStep(spot, id, step) {
+  const order = cachedOrder(spot);
+  const target = order[order.indexOf(id) + step];
+  if (dragState || !target || !order.includes(id)) return;
+  closeCardMenus();
+  slideAround(spot, id, () => {
+    const top = spot.kind === "module" ? gripTop(spot, id) : null;
+    showMove(newMove(spot, id, target, step < 0 ? "before" : "after"));
+    if (spot.kind === "module") return holdGripAt(spot, id, top);
+    const el = sortItems(spot).get(id);
+    if (el && el.contains(document.activeElement)) focusInView(document.activeElement);
+  });
+  saveMoves();
+}
+
+const DRAG_START_PX = 4;
+const DRAG_EDGE_PX = 72;
+const DRAG_SCROLL_PX_S = 1800;
+const DRAG_SHIELD_ID = "ytr-drag-shield";
+
+function onGripDefault(e) {
+  if (dragState) e.preventDefault();
+}
+
+function onGripPress(e) {
+  if (dragState) return;
+  justDragged = false;
+  const grip = e.target.closest(".ytr-grip");
+  if (!grip || !e.isPrimary || e.button !== 0 || e.ctrlKey || orphaned()) return;
+  const kind = grip.dataset.drag;
+  const el = grip.closest(SORTABLE[kind].item);
+  const drag = {
+    el,
+    grip,
+    id: el.dataset[SORTABLE[kind].key],
+    spot: sortSpotOf(el, kind),
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    x: e.clientX,
+    y: e.clientY,
+    lifted: false,
+    frame: 0,
+    ends: new AbortController(),
+  };
+  dragState = drag;
+  grip.setPointerCapture(e.pointerId);
+  const on = (type, fn) => window.addEventListener(type, fn, { capture: true, signal: drag.ends.signal });
+  const mine = (fn) => (ev) => {
+    if (ev.pointerId === drag.pointerId) fn(ev);
+  };
+  on("pointermove", mine((ev) => onDragMove(drag, ev)));
+  on("pointerup", mine((ev) => onDragRelease(drag, ev)));
+  on("pointercancel", mine(() => endDrag(drag, true)));
+  on("lostpointercapture", mine(() => endDrag(drag, true)));
+  on("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    endDrag(drag, false);
+  });
+  on("scroll", () => queueDragFrame(drag));
+  on("blur", (ev) => {
+    if (ev.target === window) endDrag(drag, false);
+  });
+  on("resize", () => endDrag(drag, false));
+  on("yt-navigate-start", () => endDrag(drag, false));
+}
+
+function onDragMove(drag, e) {
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.lifted) {
+    if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < DRAG_START_PX) return;
+    if (orphaned()) return endDrag(drag, false);
+    liftDragged(drag);
+  }
+  queueDragFrame(drag);
+}
+
+function onDragRelease(drag, e) {
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.lifted) return endDrag(drag, true);
+  if (orphaned()) return endDrag(drag, true);
+  placeDragged(drag);
+  const { from, at, ids } = drag;
+  endDrag(drag, true, at === from ? null : newMove(drag.spot, drag.id, ids[at], at < from ? "before" : "after"));
+}
+
+function liftDragged(drag) {
+  const { spot, el } = drag;
+  closeCardMenus();
+  endSlides();
+  document.getElementById(LEARNING_ROOT_ID).classList.remove("ytr-animate");
+  drag.lifted = true;
+  drag.box = sortBox(spot);
+  const items = sortItems(spot);
+  drag.ids = Array.from(items.keys());
+  drag.els = Array.from(items.values());
+  drag.from = drag.at = drag.els.indexOf(el);
+  drag.roomTop = mastheadBottom();
+  drag.roomBottom = window.innerHeight;
+  const measure = () => {
+    drag.scrollX = window.scrollX;
+    drag.scrollY = window.scrollY;
+    drag.slots = drag.els.map((item) => {
+      const r = item.getBoundingClientRect();
+      return { x: r.left + drag.scrollX, y: r.top + drag.scrollY, w: r.width, h: r.height };
+    });
+  };
+  if (spot.kind === "module")
+    slideAround(spot, null, () => {
+      const top = gripTop(spot, drag.id);
+      drag.box.style.minHeight = drag.box.offsetHeight + "px";
+      drag.box.classList.add("is-sorting");
+      drag.box.style.paddingTop = Math.max(0, top - gripTop(spot, drag.id)) + "px";
+      measure();
+      drag.gripY = gripTop(spot, drag.id) + drag.scrollY - drag.slots[drag.from].y;
+    });
+  else {
+    drag.box.classList.add("is-sorting", "is-still");
+    measure();
+    drag.box.classList.remove("is-still");
+  }
+  const [a, b] = drag.slots;
+  drag.step = drag.slots[drag.from].h + (b ? b.y - a.y - a.h : 0);
+  endSlide(el);
+  el.classList.add("is-lifted");
+  document.body.append(makeEl("div", { attrs: { id: DRAG_SHIELD_ID } }));
+}
+
+function queueDragFrame(drag) {
+  if (drag.lifted && !drag.frame) drag.frame = requestAnimationFrame((now) => onDragFrame(drag, now));
+}
+
+function onDragFrame(drag, now) {
+  drag.frame = 0;
+  if (!drag.el.isConnected || orphaned()) return endDrag(drag, false);
+  const scrolling = scrollWhileDragging(drag, now);
+  placeDragged(drag);
+  if (scrolling) queueDragFrame(drag);
+}
+
+function scrollWhileDragging(drag, now) {
+  const first = drag.slots[0];
+  const last = drag.slots[drag.slots.length - 1];
+  const above = drag.y < drag.startY ? (drag.roomTop + DRAG_EDGE_PX - drag.y) / DRAG_EDGE_PX : 0;
+  const below = drag.y > drag.startY ? (drag.y - drag.roomBottom + DRAG_EDGE_PX) / DRAG_EDGE_PX : 0;
+  const pull = Math.min(1, Math.max(above, below));
+  const seen = window.scrollY;
+  const left =
+    above > below
+      ? seen + drag.roomTop - (first.y - DRAG_EDGE_PX)
+      : last.y + last.h + DRAG_EDGE_PX - (seen + drag.roomBottom);
+  if (pull <= 0 || left < 1) {
+    drag.scrolledAt = 0;
+    return false;
+  }
+  const elapsed = drag.scrolledAt ? Math.min(50, now - drag.scrolledAt) : 16;
+  drag.scrolledAt = now;
+  const due = (drag.scrollDue || 0) + (pull * pull * DRAG_SCROLL_PX_S * elapsed) / 1000;
+  const whole = Math.min(Math.floor(due), left);
+  drag.scrollDue = due - Math.floor(due);
+  if (whole >= 1) {
+    window.scrollBy({ top: above > below ? -whole : whole, behavior: "instant" });
+    if (window.scrollY === seen) return false;
+  }
+  return true;
+}
+
+function dragSlot(drag, at) {
+  const slot = drag.slots[at];
+  if (drag.spot.kind === "topic" || at <= drag.from) return slot;
+  return { x: slot.x, y: slot.y + slot.h - drag.slots[drag.from].h };
+}
+
+function placeDragged(drag) {
+  const { slots, from, spot } = drag;
+  const grid = spot.kind === "topic";
+  const home = slots[from];
+  const scrollY = window.scrollY;
+  const x = grid ? drag.x - drag.startX + window.scrollX - drag.scrollX : 0;
+  const end = dragSlot(drag, slots.length - 1).y;
+  const y = Math.min(
+    end + home.h / 2,
+    Math.max(slots[0].y - home.h / 2, home.y + drag.y - drag.startY + scrollY - drag.scrollY)
+  );
+  drag.el.style.transform = "translate(" + x + "px, " + (y - home.y) + "px)";
+  let at = from;
+  let best = Infinity;
+  slots.forEach((_, i) => {
+    const slot = dragSlot(drag, i);
+    const away = Math.round(Math.abs(y - slot.y)) * 1e4 + Math.abs(home.x + x - slot.x);
+    if (away < best) {
+      best = away;
+      at = i;
+    }
+  });
+  if (at === drag.at) return;
+  const low = Math.min(from, at, drag.at);
+  const high = Math.max(from, at, drag.at);
+  for (let i = low; i <= high; i++) {
+    if (i === from) continue;
+    const shift = i > from && i <= at ? -1 : i < from && i >= at ? 1 : 0;
+    const to = grid ? slots[i + shift] : { x: slots[i].x, y: slots[i].y + shift * drag.step };
+    const style = drag.els[i].style;
+    const near = Math.abs(slots[i].y - scrollY - drag.roomBottom / 2) < drag.roomBottom;
+    style.transition = near ? "" : "none";
+    style.transform = shift ? "translate(" + (to.x - slots[i].x) + "px, " + (to.y - slots[i].y) + "px)" : "";
+  }
+  drag.at = at;
+}
+
+function endDrag(drag, released, move) {
+  if (dragState !== drag) return;
+  dragState = null;
+  drag.ends.abort();
+  cancelAnimationFrame(drag.frame);
+  if (drag.grip.hasPointerCapture(drag.pointerId)) drag.grip.releasePointerCapture(drag.pointerId);
+  justDragged = true;
+  const over = () => setTimeout(() => (justDragged = false), 0);
+  if (released) over();
+  else window.addEventListener("pointerup", over, { capture: true, once: true });
+  if (!drag.lifted) {
+    if (libraryRenderPending) renderLearningHome();
+    return;
+  }
+  document.getElementById(DRAG_SHIELD_ID).remove();
+  const { spot, id, box, els } = drag;
+  const top = dragSlot(drag, move ? drag.at : drag.from).y - window.scrollY + drag.gripY;
+  slideAround(spot, id, () => {
+    box.classList.remove("is-sorting");
+    box.style.minHeight = box.style.paddingTop = "";
+    els.forEach((el) => (el.style.transform = el.style.transition = ""));
+    drag.el.classList.remove("is-lifted");
+    if (move) showMove(move);
+    else if (libraryRenderPending) renderLearningHome();
+    if (spot.kind === "module") holdGripAt(spot, id, top);
+  });
+  if (move) saveMoves();
+}
+
+function setListSort(listId, sort) {
   mutateTopics((s) => {
     entriesOfList(s.topics, listId).forEach((pl) => {
       if (LIST_SORTS.includes(sort)) pl.sort = sort;
       else delete pl.sort;
     });
-  }, done);
-}
-
-const ownOrderPending = new Set();
-
-function moveLecture(topicId, listId, videoId, to) {
-  const topic = topicsCache.find((t) => t.id === topicId);
-  const pl = topic && Array.isArray(topic.playlists) && topic.playlists.find((x) => x.id === listId);
-  if (!pl || !videoId) return;
-  const sort = ownOrderPending.has(listId) ? SORT_OWN : listSortOf(pl);
-  if (sort !== SORT_OWN) ownOrderPending.add(listId);
-  let moved = false;
-  writeLocal(
-    PROGRESS_KEY,
-    (progress) => {
-      const rec = progress[listId];
-      const rows = sortedVideos(rec, sort).slice();
-      const shown = rows.filter((v) => v.title);
-      const at = shown.findIndex((v) => v.id === videoId);
-      const target = to.step ? shown[at + to.step] : shown.find((v) => v.id === to.targetId);
-      if (at < 0 || !target || target.id === videoId) return false;
-      spliceById(rows, videoId, target.id, to.step ? (to.step < 0 ? "before" : "after") : to.place);
-      rec.own = rows.map((v) => v.id);
-      return (moved = true);
-    },
-    (ok) => {
-      if (sort === SORT_OWN) return;
-      if (!ok || !moved) ownOrderPending.delete(listId);
-      else setListSort(listId, SORT_OWN, () => ownOrderPending.delete(listId));
-    }
-  );
+  });
 }
 
 function removeModule(topicId, listId) {
@@ -4123,6 +4476,7 @@ function learningMountTarget(browse) {
 }
 
 function removeLearningHome() {
+  if (dragState) endDrag(dragState, false);
   const existing = document.getElementById(LEARNING_ROOT_ID);
   if (existing) existing.remove();
   currentTopicId = null;
@@ -4146,6 +4500,7 @@ function mountLearningHome() {
     return;
   }
   if (existing) {
+    if (dragState) endDrag(dragState, false);
     existing.remove();
     currentTopicId = null;
     addTileOpen = false;
@@ -4158,10 +4513,8 @@ function mountLearningHome() {
   root.addEventListener("keydown", onLearningKeydown);
   root.addEventListener("compositionstart", onLearningComposition);
   root.addEventListener("compositionend", onLearningComposition);
-  root.addEventListener("dragstart", onLearningDragStart);
-  root.addEventListener("dragover", onLearningDragOver);
-  root.addEventListener("drop", onLearningDrop);
-  root.addEventListener("dragend", onLearningDragEnd);
+  root.addEventListener("pointerdown", onGripPress);
+  ["mousedown", "dragstart", "contextmenu"].forEach((type) => root.addEventListener(type, onGripDefault));
   renderLearningInto(root);
   target.prepend(root);
 
@@ -8120,7 +8473,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   if (reworkEnabled)
     document.documentElement.setAttribute("data-ytr-peek-view", peekView);
   blockedCache = syncValue(syncRaw, BLOCKED_KEY);
-  topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
+  topicsCache = storedTopics();
   topicsSeeded = true;
   pruneOrphanProgress();
   pruneOrphanSaved();
@@ -8152,7 +8505,8 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
 chrome.storage.local.get(
   { [PROGRESS_KEY]: {}, [READ_KEY]: {}, [ARCHIVED_KEY]: {}, [SAVED_KEY]: {} },
   (res) => {
-    progressCache = res[PROGRESS_KEY] || {};
+    progressInStore = res[PROGRESS_KEY] || {};
+    progressCache = storedProgress();
     progressSeeded = true;
     readCache = res[READ_KEY] || {};
     archivedCache = res[ARCHIVED_KEY] || {};
@@ -8174,9 +8528,10 @@ chrome.storage.local.get(
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[PROGRESS_KEY]) {
-    progressCache = changes[PROGRESS_KEY].newValue || {};
+    progressInStore = changes[PROGRESS_KEY].newValue || {};
+    progressCache = storedProgress();
     adoptScrapedTopicNames();
-    renderLearningHome();
+    refreshLearningHome();
     if (location.pathname === "/watch") roomTickWithRetry();
   }
   if (area === "local" && changes[READ_KEY]) {
@@ -8215,7 +8570,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       JSON.stringify(prev.toggles || {}) !== JSON.stringify(next.toggles || {});
     const blockedChanged = differs(BLOCKED_KEY);
 
-    topicsCache = readableTopics(syncValue(syncRaw, TOPICS_KEY));
+    topicsCache = storedTopics();
     topicsSeeded = true;
     if (starsChanged) starsCache = syncValue(syncRaw, STARS_KEY);
     togglesCache = readToggles(next);
@@ -8299,7 +8654,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       pruneOrphansLater();
       scrapePlaylistPageWithRetry();
       mountLearningHome();
-      renderLearningHome();
+      refreshLearningHome();
       if (location.pathname === "/watch") {
         roomTickWithRetry();
         fillSavedFromWatch();
