@@ -994,6 +994,7 @@ function migrateLegacy(tries = 0) {
 }
 
 const SYNC_NOTICE_ID = "ytr-sync-notice";
+const TOAST_BUTTON_CLASS = "ytr-toast-btn";
 const SYNC_NOTICE_MS = 9000;
 const SYNC_FULL_HINT = {
   [TOPICS_KEY]: "that Library change wasn't saved. Remove a few saved videos or delete a topic you've finished to make room.",
@@ -1242,7 +1243,7 @@ function showSavedToast(parts, opts) {
         el.append(typeof p === "string" ? p : makeEl("span", { text: p.user, attrs: { dir: "auto" } }))
       );
       if (!opts.undo) return;
-      const undo = makeEl("button", { text: "Undo", attrs: { type: "button" } });
+      const undo = makeEl("button", { className: TOAST_BUTTON_CLASS, text: "Undo", attrs: { type: "button" } });
       undo.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1312,6 +1313,7 @@ function showUpdatedNotice() {
   clearTimeout(syncNoticeTimer);
   const reload = document.createElement("button");
   reload.type = "button";
+  reload.className = TOAST_BUTTON_CLASS;
   reload.textContent = "Reload";
   reload.addEventListener("click", (e) => {
     e.stopPropagation();
