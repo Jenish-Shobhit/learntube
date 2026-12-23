@@ -267,11 +267,135 @@ function hopInApp(url) {
     spaHop = previous;
     return false;
   }
+  if (stagePick) takeStagePick(true);
   setTimeout(() => {
     if (!hop.started) location.assign(url.href);
   }, SPA_NAV_GRACE_MS);
   return true;
 }
+
+const STAGE_ID = "yt-rework-stage";
+const STAGE_PICK_MS = 1500;
+const STAGE_WAIT_MS = 6000;
+const STAGE_POSTER_MS = 1200;
+const STAGE_TITLE_MS = 4000;
+const STAGE_CARD =
+  "ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-playlist-video-renderer, ytd-grid-video-renderer, .ytr-lec, .ytr-continue";
+let stagePick = null;
+let stage = null;
+
+function noteStagePick(e) {
+  stagePick = null;
+  if (!roomActive || location.pathname === "/watch") return;
+  const link = e.target.closest && e.target.closest("a[href]");
+  if (!link || !isSameTabActivation(e, link)) return;
+  const inner = e.target.closest("button, [role='button'], ytd-thumbnail-overlay-toggle-button-renderer");
+  if (inner && inner !== link && link.contains(inner)) return;
+  const url = new URL(link.href, location.href);
+  const id = url.origin === location.origin && url.pathname === "/watch" && url.searchParams.get("v");
+  if (id) stagePick = { id, link, at: Date.now() };
+}
+
+function dropStage() {
+  if (!stage) return;
+  stage.sight.disconnect();
+  stage.el.remove();
+  stage = null;
+}
+
+function dropStageBox(s) {
+  s.sight.disconnect();
+  s.box.remove();
+}
+
+function raiseStage({ id, link }, early) {
+  const card = link.closest(STAGE_CARD) || link;
+  const heading =
+    card.querySelector("#video-title, .ytr-lec-title, .ytr-cont-title") || card.querySelector("h3");
+  const thumb = [...card.querySelectorAll("img")].find(
+    (i) => i.naturalWidth && /\/vi(?:_webp)?\//.test(i.currentSrc) && i.currentSrc.includes("/" + id + "/")
+  );
+  const el = makeEl("div", { attrs: { "aria-hidden": "true" } });
+  el.id = STAGE_ID;
+  if (/(?:^|; )wide=1/.test(document.cookie)) el.className = "is-wide";
+  const box = makeEl("div", { className: "ytr-stage-box" });
+  if (thumb) {
+    const poster = makeEl("img", { className: "ytr-stage-poster", attrs: { alt: "", decoding: "sync" } });
+    poster.src = thumb.currentSrc;
+    box.append(poster);
+  }
+  const title = makeEl("div", { className: "ytr-stage-title", text: heading ? heading.textContent.trim() : "" });
+  el.append(box, title);
+  const mine = { el, box, title, id, early, at: Date.now(), over: 0, page: null, player: null };
+  mine.sight = new IntersectionObserver((entries) => {
+    const real = entries[entries.length - 1].boundingClientRect;
+    const drawn = box.getBoundingClientRect();
+    if (["top", "left", "width", "height"].some((side) => Math.abs(real[side] - drawn[side]) > 4)) dropStageBox(mine);
+  });
+  stage = mine;
+  document.body.append(el);
+  const watch = () => {
+    if (stage !== mine) return;
+    if (stageDone(mine)) dropStage();
+    else requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+}
+
+function stageDone(s) {
+  const now = Date.now();
+  if (!s.page) s.page = document.querySelector("ytd-watch-flexy");
+  const here = currentWatchVideoId() === s.id && !!s.page && !s.page.hidden;
+  if (!here) return !!s.over || now - s.at > STAGE_WAIT_MS;
+  if (!s.over) {
+    s.over = now;
+    s.el.classList.add("is-over");
+  }
+  if (now - s.over > STAGE_TITLE_MS) return true;
+  if (s.box.isConnected) {
+    if (!s.player) {
+      s.player = document.getElementById("movie_player");
+      if (s.player) s.sight.observe(s.player);
+    }
+    const video = s.player && s.player.querySelector("video");
+    if (
+      now - s.over > STAGE_POSTER_MS ||
+      (s.player && s.player.classList.contains("ad-showing")) ||
+      (video && video.readyState > 1 && video.currentTime > 0)
+    )
+      dropStageBox(s);
+  }
+  if (s.title.isConnected) {
+    const real = s.page.getAttribute("video-id") === s.id && s.page.querySelector("ytd-watch-metadata h1");
+    if (!s.title.textContent || (real && real.textContent.trim())) s.title.remove();
+  }
+  return !s.el.firstChild;
+}
+
+function takeStagePick(early) {
+  const pick = stagePick;
+  stagePick = null;
+  dropStage();
+  if (pick && Date.now() - pick.at < STAGE_PICK_MS) raiseStage(pick, early);
+}
+
+function dropStageOnMove() {
+  if (stage && stage.over) dropStage();
+}
+
+window.addEventListener("click", noteStagePick, true);
+window.addEventListener("yt-navigate-start", () => {
+  if (stage && stage.early) stage.early = false;
+  else takeStagePick(false);
+});
+window.addEventListener("yt-navigate-finish", () => {
+  if (stage && currentWatchVideoId() !== stage.id) dropStage();
+});
+window.addEventListener("popstate", dropStage);
+window.addEventListener("yt-navigate-error", dropStage);
+window.addEventListener("wheel", dropStageOnMove, { passive: true });
+window.addEventListener("touchmove", dropStageOnMove, { passive: true });
+window.addEventListener("keydown", dropStageOnMove, true);
 
 const LEGACY_FIELD = {
   [TOPICS_KEY]: "topics",
@@ -6224,14 +6348,12 @@ function courseSpot(ctx) {
 
 let roomActive = false;
 
-function setRoomActive(on) {
-  const next = !!on && reworkEnabled && togglesCache.hideWatchSuggestions !== false;
+function syncRoomActive() {
+  const next = reworkEnabled && togglesCache.hideWatchSuggestions !== false;
   if (next === roomActive) return;
   roomActive = next;
   document.documentElement.toggleAttribute("data-ytr-room", roomActive);
-  const resized = () => window.dispatchEvent(new Event("resize"));
-  if (location.pathname === "/watch") resized();
-  else requestAnimationFrame(() => setTimeout(resized, 0));
+  if (location.pathname === "/watch") window.dispatchEvent(new Event("resize"));
 }
 
 let roomColumnObserver = null;
@@ -6240,7 +6362,7 @@ let roomColumnWidth = 0;
 let roomNudgeTimer = 0;
 
 function trackRoomColumn() {
-  const el = roomActive
+  const el = roomActive && location.pathname === "/watch"
     ? document.querySelector("ytd-watch-flexy > #columns > #primary")
     : null;
   if (el === roomColumnEl) return;
@@ -6762,7 +6884,7 @@ function onRoomClick(e) {
 
 function roomTick() {
   if (!reworkEnabled) {
-    setRoomActive(false);
+    syncRoomActive();
     trackRoomColumn();
     removeFocusStrip();
     removeSpeedBar();
@@ -6774,7 +6896,7 @@ function roomTick() {
     return !speedArmed;
   }
   const onWatch = location.pathname === "/watch";
-  setRoomActive(onWatch);
+  syncRoomActive();
   trackRoomColumn();
   const speedOn = togglesCache.speedButtons !== false;
   if (!onWatch || !speedOn) {

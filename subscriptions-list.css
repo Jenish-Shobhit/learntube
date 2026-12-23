@@ -1412,6 +1412,10 @@ html.yt-rework #yt-rework-learning .ytr-lec {
 html.yt-rework #yt-rework-learning .ytr-lec:hover {
   background: var(--lt-surface-2);
 }
+html.yt-rework #yt-rework-learning .ytr-lec:active {
+  background: var(--lt-accent-soft);
+  transition: none;
+}
 html.yt-rework #yt-rework-learning .ytr-lec-mark {
   all: unset;
   box-sizing: border-box;
@@ -1770,6 +1774,77 @@ html.yt-rework[data-ytr-room] ytd-watch-flexy #secondary-inner > #donation-shelf
 html.yt-rework[data-ytr-room] ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
 html.yt-rework[data-ytr-room]:not([data-ytr-show-comments]) ytd-watch-flexy #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
   display: none !important;
+}
+
+html.yt-rework #yt-rework-stage {
+  --stage-width: min(100cqw - 32px, 1280px);
+  --stage-height: clamp(360px, var(--stage-width) * 9 / 16, 100vh - 116px);
+  container-type: inline-size;
+  position: fixed;
+  inset: var(--ytd-toolbar-height, 56px) 0 0;
+  z-index: 2010;
+  overflow: hidden;
+  background: var(--yt-spec-base-background, #fff);
+}
+html.yt-rework #yt-rework-stage.is-over {
+  background: none;
+  pointer-events: none;
+}
+html.yt-rework #yt-rework-stage .ytr-stage-box {
+  position: absolute;
+  top: 12px;
+  left: calc((100% - var(--stage-width)) / 2);
+  right: calc((100% - var(--stage-width)) / 2);
+  height: var(--stage-height);
+  max-width: calc(var(--stage-height) * 16 / 9);
+  margin: 0 auto;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+html.yt-rework #yt-rework-stage .ytr-stage-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html.yt-rework #yt-rework-stage .ytr-stage-title {
+  position: absolute;
+  top: calc(var(--stage-height) + 70px);
+  left: calc((100% - var(--stage-width)) / 2);
+  width: var(--stage-width);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--yt-spec-base-background, #fff);
+  color: var(--yt-spec-text-primary, #0f0f0f);
+  font: 600 20px/28px "YouTube Marquee", Roboto, sans-serif;
+}
+html.yt-rework #yt-rework-stage.is-wide {
+  --stage-height: max(480px, min(100cqw * 9 / 16, 100vh - 169px));
+}
+html.yt-rework #yt-rework-stage.is-wide .ytr-stage-box {
+  top: 0;
+  left: 0;
+  right: 0;
+  max-width: none;
+  border-radius: 0;
+}
+html.yt-rework #yt-rework-stage.is-wide .ytr-stage-poster {
+  object-fit: contain;
+}
+@media (max-width: 1014px) {
+  html.yt-rework #yt-rework-stage,
+  html.yt-rework #yt-rework-stage.is-wide {
+    --stage-height: calc(100cqw * 9 / 16);
+  }
+  html.yt-rework #yt-rework-stage .ytr-stage-box {
+    top: 0;
+    left: 0;
+    right: 0;
+    max-width: none;
+    border-radius: 0;
+  }
 }
 
 html.yt-rework ytd-watch-flexy #yt-rework-focus-strip {

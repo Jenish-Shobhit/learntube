@@ -98,7 +98,9 @@ install steps, see the [README](../README.md).
   it, on its watch page or in your Subscriptions. Continue, Resume, the
   lecture rows, and a lecture page's Back / Previous / Next / Up next links
   switch pages in-app, as quickly as YouTube's own Next button, instead of
-  reloading YouTube. Whatever you're typing in the Library — a new topic name,
+  reloading YouTube. A video you click on any list page shows its place on the
+  watch page at once (its thumbnail, when the page has it, and its title) while
+  YouTube opens it. This is drawn only while watch suggestions are hidden. Whatever you're typing in the Library — a new topic name,
   a pasted link — stays put while progress updates from another tab.
   Press **Show feed** to reveal, on request, exactly what the algorithm would
   have shown you — underneath your topics, in a calm two-line List or a Grid

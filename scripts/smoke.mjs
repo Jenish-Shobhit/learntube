@@ -429,6 +429,48 @@ async function run() {
     if (await orderIs([1, 2, 4, 3])) ok("course: a removed playlist comes back in its order with Undo");
     else problem("course: Undo did not bring the removed playlist back in its order");
 
+    const opened = await tab.evaluate(
+      ([vid, list]) =>
+        new Promise((resolve) => {
+          const app = document.querySelector("ytd-app") || document.body.appendChild(document.createElement("ytd-app"));
+          const stage = () => document.getElementById("yt-rework-stage");
+          const seen = {};
+          const row = document.querySelector(`[data-lecture-id="${vid}"]`);
+          app.addEventListener(
+            "yt-navigate",
+            () => {
+              const box = document.querySelector("#yt-rework-stage .ytr-stage-box");
+              const width = Math.min(globalThis.innerWidth - 32, 1280);
+              const height = Math.max(360, Math.min((width * 9) / 16, globalThis.innerHeight - 116));
+              const drawn = box && box.getBoundingClientRect();
+              seen.first = !!drawn && Math.abs(drawn.height - height) < 1 && drawn.top === 68;
+              seen.title = stage()?.textContent === row.querySelector(".ytr-lec-title").textContent;
+              app.dispatchEvent(new CustomEvent("yt-navigate-start", { bubbles: true }));
+              const page = document.createElement("ytd-watch-flexy");
+              page.setAttribute("video-id", vid);
+              page.innerHTML = "<ytd-watch-metadata><h1>Lecture</h1></ytd-watch-metadata>";
+              globalThis.history.pushState(null, "", `/watch?v=${vid}&list=${list}`);
+              app.append(page);
+              setTimeout(() => {
+                seen.over = !stage() || stage().classList.contains("is-over");
+                document.dispatchEvent(new Event("wheel", { bubbles: true }));
+                seen.gone = !stage();
+                page.remove();
+                resolve(seen);
+              }, 200);
+            },
+            { once: true }
+          );
+          row.click();
+          seen.atOnce = !!stage();
+          setTimeout(() => resolve(seen), 3000);
+        }),
+      [lectureId(2), COURSE_LIST]
+    );
+    if (opened.atOnce && opened.first && opened.title && opened.over && opened.gone)
+      ok("course: a clicked lecture's place and title are drawn before YouTube is asked to open it, then make way for the page");
+    else problem(`course: opening a lecture gave ${JSON.stringify(opened)}`);
+
     await tab.goto(`${ORIGIN}/watch?v=${lectureId(2)}&list=${COURSE_LIST}`);
     await tab.waitForSelector(".ytr-pill-next");
     const rail = await tab.evaluate(() => ({

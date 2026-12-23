@@ -163,18 +163,40 @@
     for (const row of document.querySelectorAll("yt-lockup-view-model[" + ASKED + "]")) answerChannel(row);
   });
 
+  const PAINT_WAIT_MS = 60;
+  let waiting = null;
+
+  function afterPaint(job) {
+    waiting = job;
+    const once = () => {
+      if (waiting !== job) return;
+      waiting = null;
+      job();
+    };
+    requestAnimationFrame(() => setTimeout(once, 0));
+    setTimeout(once, PAINT_WAIT_MS);
+  }
+
+  const forgetWaiting = () => {
+    waiting = null;
+  };
+  window.addEventListener("yt-navigate-start", forgetWaiting);
+  window.addEventListener("popstate", forgetWaiting);
+
   document.addEventListener("yt-rework:navigate", (e) => {
     const app = document.querySelector("ytd-app");
     const endpoint = app && endpointFor(e.detail);
     if (!endpoint) return;
     e.preventDefault();
-    if (endpoint.browseEndpoint && location.pathname === "/watch") homeWithoutMiniplayer(app);
-    app.dispatchEvent(
-      new CustomEvent("yt-navigate", {
-        bubbles: true,
-        composed: true,
-        detail: { endpoint },
-      })
-    );
+    afterPaint(() => {
+      if (endpoint.browseEndpoint && location.pathname === "/watch") homeWithoutMiniplayer(app);
+      app.dispatchEvent(
+        new CustomEvent("yt-navigate", {
+          bubbles: true,
+          composed: true,
+          detail: { endpoint },
+        })
+      );
+    });
   });
 })();

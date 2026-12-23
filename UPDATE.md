@@ -254,6 +254,15 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.5** (23 December 2026; not released yet) — Opening a video answers the click at once. YouTube needs
+  about a quarter of a second before its watch page shows, with or without LearnTube, and until then
+  nothing on the screen moved. Now the video's place, its thumbnail when the page has it, and its title are
+  drawn first, where YouTube will put them, and make way when the page and the video are there. On the real
+  site a clicked lecture changes the screen after about 18 ms instead of 270; YouTube's own cards after about
+  its first frame, since its own code runs first. Not drawn in a new tab, when watch suggestions are shown,
+  or with LearnTube off. The one-column layout of the watch page is now in place before the page opens, so
+  the player no longer gets resized as it appears. Checked on the real site signed out: five window sizes,
+  theater mode, Back while opening, a second video in the same tab, a new tab, and no connection.
 - **v1.3.4** (23 December 2026; not released yet) — Changing pages is much lighter, and the playlist button
   no longer slows a playlist page down. LearnTube used to check every row again on each page change; now
   a page's rows are checked again only when that page changed, and a course's rows are kept while you
