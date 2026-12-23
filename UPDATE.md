@@ -259,14 +259,14 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   its watch page shows, with or without LearnTube, and until then nothing on the screen moved. Now the
   video's place, its thumbnail when the page has it, and its title are drawn first, where YouTube will put
   them, and make way when the page and the video are there. On the real site the screen changes about 12 to
-  75 ms after a click instead of 200 to 340. Not drawn for a new tab, when watch suggestions are shown, or
+  100 ms after a click instead of 200 to 340. Not drawn for a new tab, when watch suggestions are shown, or
   with LearnTube off. The one-column layout is in place before the watch page opens, so the player is no
   longer resized as it appears. **Reordering:** the lecture, playlist or topic card you drag follows the
   pointer, the others slide out of its way, and the page scrolls near its top and bottom edges. A drop is
   on screen in about 5 ms instead of 31 to 50, and the course is no longer drawn again after it (it was,
   once or twice). Alt+Up/Down and the menu's move work the same way. If a move can't be saved it slides
   back and says so. The course's data is still saved in one or two writes. Checked on the real site signed
-  out, with random moves against a simple model, and by three separate reviews.
+  out, with random moves against a simple model, and by two separate reviews.
 - **v1.3.4** (23 December 2026; not released yet) — Changing pages is much lighter, and the playlist button
   no longer slows a playlist page down. LearnTube used to check every row again on each page change; now
   a page's rows are checked again only when that page changed, and a course's rows are kept while you
