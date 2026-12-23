@@ -176,6 +176,7 @@ const OPEN_COURSE_HINT = "ytr-open-course";
 const OPEN_COURSE_HINT_TTL_MS = 60000;
 
 function armOpenCourseHint(topicId) {
+  openCourseHintDue = !!topicId;
   try {
     if (topicId)
       sessionStorage.setItem(
@@ -186,7 +187,10 @@ function armOpenCourseHint(topicId) {
   }
 }
 
+let openCourseHintDue = document.referrer.startsWith(location.origin + "/");
+
 function readOpenCourseHint() {
+  if (!openCourseHintDue) return null;
   try {
     const raw = sessionStorage.getItem(OPEN_COURSE_HINT);
     if (!raw) return null;
@@ -209,6 +213,7 @@ function readOpenCourseHint() {
 
 function takeOpenCourseHint() {
   const id = readOpenCourseHint();
+  openCourseHintDue = false;
   try {
     if (id) sessionStorage.removeItem(OPEN_COURSE_HINT);
   } catch (_) {}
@@ -506,6 +511,11 @@ function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
 
+function fitsIn(key, value, limit) {
+  const text = JSON.stringify(value) || "";
+  return key.length + text.length * 6 <= limit || syncBytes(key, value) <= limit;
+}
+
 function jsonBytes(v) {
   const text = JSON.stringify(v);
   if (!text) return 0;
@@ -591,7 +601,7 @@ function withMirror(settings, kinds, tagHolds) {
         tiers[0].every((k) => sameJSON(s[LEGACY_FIELD[k]], settings[LEGACY_FIELD[k]]));
       s[MIRROR_TAG] = same ? settings[MIRROR_TAG] : mirrorTag(s);
     }
-    if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
+    if (i === tiers.length - 1 || fitsIn(SETTINGS_KEY, s, MIRROR_BUDGET)) return s;
   }
 }
 
@@ -2511,7 +2521,7 @@ function listSortOf(pl) {
 
 const TITLE_NUMBER_WORDS =
   "chapter lecture lesson episode module session tutorial section class video part unit week day lec ch ep pt".split(" ");
-const TITLE_NUMBER_FORMS = [
+const titleNumberForms = () => [
   /^[^\p{L}\p{N}]*(\d{1,3})[.-](\d{1,3})(?!\d)/u,
   /^[^\p{L}\p{N}]*(\d{1,4})\s*[.):\]|/–—-]/u,
   ...TITLE_NUMBER_WORDS.map((word) => new RegExp("(?<!\\p{L})" + word + "\\s*[#.:-]?\\s*(\\d{1,4})(?!\\d)", "iu")),
@@ -2523,7 +2533,8 @@ const TITLE_NUMBER_FORMS = [
 function titleNumbersOf(vids) {
   let best = null;
   let bestCount = Math.max(1, vids.length / 2);
-  TITLE_NUMBER_FORMS.forEach((form) => {
+  if (!titleNumbersOf.forms) titleNumbersOf.forms = titleNumberForms();
+  titleNumbersOf.forms.forEach((form) => {
     const numbers = vids.map((v) => {
       const m = form.exec(v.title || "");
       if (!m) return null;
@@ -4557,28 +4568,67 @@ const SUBS_SHORTS_LOCKUP = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view
 const subsFeed = makeFeedWatch(SUBS_ROW_TAGS, subsObservable, decorateSubscriptions);
 let subsDrawnFor = [];
 
+const SUBS_ROWS_AT_ONCE = 24;
+let subsRowsShown = 0;
+let subsRowsLeft = false;
+let subsRowsReached = new WeakSet();
+const subsRowsNearby = new IntersectionObserver(
+  (entries) => {
+    const near = entries.filter((entry) => entry.isIntersecting).map((entry) => entry.target);
+    if (!near.length) return;
+    for (const top of near) {
+      subsRowsNearby.unobserve(top);
+      subsRowsReached.add(top);
+      subsFeed.again(top);
+    }
+    decorateSubscriptions();
+  },
+  { rootMargin: "150% 0px" }
+);
+
+function forgetSubsRowsLeft() {
+  subsRowsNearby.disconnect();
+  subsRowsReached = new WeakSet();
+  subsRowsShown = 0;
+  subsRowsLeft = false;
+}
+
+function subsRowCanWait(top) {
+  if (vipFilterOn || subsRowsShown < SUBS_ROWS_AT_ONCE || subsRowsReached.has(top)) return false;
+  subsRowsNearby.observe(top);
+  subsRowsLeft = true;
+  return true;
+}
+
 function subsObservable() {
   return reworkEnabled && !onSearchRoute() && browseLive(subsBrowse(), SUBS_PATH);
 }
 
 function decorateSubscriptions() {
+  if (!savedSeeded) return true;
   const browse = reworkEnabled ? subsBrowse() : null;
   if (!browse) subsFeed.watch(null);
   if (!browseLive(browse, SUBS_PATH)) return true;
   if (subsFeed.watch(browse)) {
+    forgetSubsRowsLeft();
     browse.addEventListener("click", onSubsClick, true);
     browse.addEventListener("mousedown", onSubsMouseDown, true);
   }
   if (subsDrawnFor[0] !== readCache || subsDrawnFor[1] !== archivedCache || subsDrawnFor[2] !== starsCache)
     refreshSubsRows(browse);
   let done = true;
-  const tops = subsFeed.take();
+  const tops = subsFeed.take(vipFilterOn && subsRowsLeft);
+  if (vipFilterOn) subsRowsLeft = false;
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
     const anyAd = ads.size > 0;
-    for (const top of tops)
-      if (browse.contains(top) && dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
+    for (const top of tops) {
+      if (!browse.contains(top) || subsRowCanWait(top)) continue;
+      if (dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
+      subsRowsReached.add(top);
+      if (!top.hasAttribute("data-ytr-archived")) subsRowsShown++;
+    }
   }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -5110,7 +5160,7 @@ function blockedNameForms() {
       } else single.push(key);
     }
     const lacking = (prefix) => single.some((key) => key.startsWith(prefix) && !paired.has(key));
-    const room = syncBytes(BLOCKED_KEY, blockedCache) + ID_ATTACH_BYTES <= ITEM_CAP - LEARN_HEADROOM;
+    const room = fitsIn(BLOCKED_KEY, blockedCache, ITEM_CAP - LEARN_HEADROOM - ID_ATTACH_BYTES);
     const lone = new Set(room ? single.filter((key) => channelName(key) && !paired.has(key)) : []);
     blockedFormsOf = blockedCache;
     blockedForms = { any: names.size > 0, names, ask, lone, idOnly: lacking("UC"), handleOnly: lacking("@") };
@@ -5392,7 +5442,7 @@ function restampBlocked(quiet) {
   const plain = location.pathname === "/" || location.pathname === "/watch";
   const feed = homeFeedNeedsStamps(forms);
   const pages = [...document.querySelectorAll(ROW_PAGES)].filter(
-    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain, feed)
+    (page) => !(homeLeft && page === hb) && !page.matches(BLOCK_EXCLUDED) && !pageStampsHold(page, forms, plain, feed)
   );
   stampBlockedPages(pages, hb, forms, plain, feed, quiet);
 }
@@ -6492,7 +6542,12 @@ function playlistAddTick() {
   return false;
 }
 
-const mountPlaylistAddWithRetry = makeBoundedRetry(playlistAddTick, 300, 10000, 3);
+const keepPlaylistAdd = makeBoundedRetry(playlistAddTick, 300, 10000, 3);
+
+function mountPlaylistAddWithRetry() {
+  if (!isPlaylistPage() || !reworkEnabled || document.hidden) return keepPlaylistAdd();
+  requestAnimationFrame(() => setTimeout(keepPlaylistAdd, 0));
+}
 window.addEventListener("popstate", mountPlaylistAddWithRetry);
 window.addEventListener("yt-navigate-finish", mountPlaylistAddWithRetry);
 
@@ -8563,10 +8618,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   blockedCache = syncValue(syncRaw, BLOCKED_KEY);
   topicsCache = storedTopics();
   topicsSeeded = true;
-  pruneOrphanProgress();
-  pruneOrphanSaved();
   starsCache = syncValue(syncRaw, STARS_KEY);
-  if (needsMigrate(syncRaw)) migrateLegacy();
   if (
     reworkEnabled &&
     togglesCache.startOnSubscriptions === true &&
@@ -8579,16 +8631,32 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   }
   redirectShorts();
   rewatchShortsOnly();
+  startOnPage();
+});
+
+function startOnPage() {
+  if (!topicsSeeded || !savedSeeded || documentDoomed) return;
+  pruneOrphanProgress();
+  pruneOrphanSaved();
+  adoptScrapedTopicNames();
   mountLearningHomeWithRetry();
   decorateSubscriptionsWithRetry();
   decorateHomeWithRetry();
+  roomTickWithRetry();
   wireNativeBlockMenuWithRetry();
   mountPlaylistAddWithRetry();
   scrapePlaylistPageWithRetry();
   reapplyBlockedSweep();
   backfillMissingPlaylistScrapes();
+  markCurrentWatchRead();
   fillSavedFromWatch();
-});
+  requestIdleCallback(
+    () => {
+      if (needsMigrate(syncRaw)) migrateLegacy();
+    },
+    { timeout: 2000 }
+  );
+}
 
 chrome.storage.local.get(
   { [PROGRESS_KEY]: {}, [READ_KEY]: {}, [ARCHIVED_KEY]: {}, [SAVED_KEY]: {} },
@@ -8600,17 +8668,7 @@ chrome.storage.local.get(
     archivedCache = res[ARCHIVED_KEY] || {};
     savedCache = res[SAVED_KEY] || {};
     savedSeeded = true;
-    pruneOrphanProgress();
-    pruneOrphanSaved();
-    adoptScrapedTopicNames();
-    renderLearningHome();
-    scrapePlaylistPageWithRetry();
-    refreshSubsRows();
-    refreshSubsSaved();
-    markCurrentWatchRead();
-    fillSavedFromWatch();
-    roomTickWithRetry();
-    backfillMissingPlaylistScrapes();
+    startOnPage();
   }
 );
 

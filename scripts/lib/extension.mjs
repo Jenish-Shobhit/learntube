@@ -1,6 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -122,4 +124,20 @@ export function stage(dir, manifest = readManifest()) {
     copyFileSync(src, dest);
   }
   return files;
+}
+
+export async function stageRef(ref, dest) {
+  const git = (...a) => execFileSync("git", a, { cwd: ROOT, maxBuffer: 1 << 30 });
+  const commit = git("rev-parse", "--verify", `${ref}^{commit}`).toString().trim();
+  const src = realpathSync(mkdtempSync(path.join(os.tmpdir(), "learntube-ref-")));
+  try {
+    execFileSync("tar", ["-x", "-C", src], { input: git("archive", "--format=tar", commit) });
+    const lib = path.join(src, "scripts", "lib", "extension.mjs");
+    mkdirSync(path.dirname(lib), { recursive: true });
+    copyFileSync(path.join(ROOT, "scripts", "lib", "extension.mjs"), lib);
+    (await import(pathToFileURL(lib).href)).stage(dest);
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+  }
+  return commit;
 }
