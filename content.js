@@ -4925,7 +4925,7 @@ function decorateHome() {
   const forms = blockedNameForms();
   const listView = peekOn && peekView === "list";
   const inputs = [forms, peekOn, listView && readCache];
-  homeFeed.watch(browse);
+  if (homeFeed.watch(browse) || homeFeedOwed) stampShownHomeFeed(browse);
   const rows = homeFeed.take(inputs.some((v, i) => v !== homeDrawnFor[i]));
   homeDrawnFor = inputs;
   let done = true;
@@ -5243,7 +5243,7 @@ function askChannelNames(asks) {
 }
 
 function blockAskAllowed(lockup) {
-  if (lockup.closest("ytd-search, ytd-browse[hidden], ytd-watch-flexy[hidden]")) return false;
+  if (!askHiddenHome && lockup.closest("ytd-search, ytd-browse[hidden], ytd-watch-flexy[hidden]")) return false;
   return togglesCache.hideWatchSuggestions === false || !lockup.closest("ytd-watch-flexy");
 }
 
@@ -5370,15 +5370,60 @@ function restampBlocked(quiet) {
     return;
   }
   const plain = location.pathname === "/" || location.pathname === "/watch";
+  const feed = homeFeedNeedsStamps(forms);
   const pages = [...document.querySelectorAll(ROW_PAGES)].filter(
-    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain)
+    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain, feed)
   );
+  stampBlockedPages(pages, hb, forms, plain, feed, quiet);
+}
+
+function homeFeedNeedsStamps(forms) {
+  return peekOn || togglesCache.replaceHome === false || forms.idOnly || forms.handleOnly;
+}
+
+let homeFeedOwed = false;
+let askHiddenHome = false;
+
+function stampShownHomeFeed(hb) {
+  homeFeedOwed = false;
+  const forms = blockedNameForms();
+  if (forms.any && !pageStampsHold(hb, forms, true, true)) stampBlockedPages([hb], hb, forms, true, true);
+}
+
+function stampLeftHomeFeed() {
+  const hb = homeBrowse();
+  if (!homeFeedOwed || !reworkEnabled || togglesCache.replaceHome !== false || !hb || browseLive(hb, "/")) return;
+  askHiddenHome = true;
+  stampShownHomeFeed(hb);
+  askHiddenHome = false;
+}
+
+const reusedHomeObserver = new MutationObserver((records) => {
+  const page = records[0].target;
+  const hb = homeBrowse();
+  if (page === hb) return;
+  reusedHomeObserver.disconnect();
+  if (!homeFeedOwed || !reworkEnabled || onSearchRoute()) return;
+  homeFeedOwed = false;
+  const forms = blockedNameForms();
+  if (forms.any) stampBlockedPages([page], hb, forms, false, false);
+});
+
+function oweHomeFeed(hb) {
+  homeFeedOwed = true;
+  reusedHomeObserver.disconnect();
+  reusedHomeObserver.observe(hb, { attributes: true, attributeFilter: ["page-subtype"] });
+}
+
+function stampBlockedPages(pages, hb, forms, plain, feed, quiet) {
   const asks = [];
   const waiting = [];
   const teach = [];
   const done = new Set();
+  const unfed = feed ? "" : `:not(${HOME_FEED} *)`;
+  if (!feed && pages.includes(hb)) oweHomeFeed(hb);
   if (pages.includes(hb))
-    for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
+    for (const row of hb.querySelectorAll(HOME_ROW_TAG + unfed)) {
       const lockup = row.querySelector("yt-lockup-view-model");
       const only = !!lockup && holdsOnly(row, lockup);
       const key = blockRowChannelKey(only ? lockup : row);
@@ -5391,14 +5436,14 @@ function restampBlocked(quiet) {
   const unseen = togglesCache.hideWatchSuggestions === false ? "" : `:not(${HIDDEN_SUGGESTIONS})`;
   const rows = `:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)${unseen}`;
   const outside = document.querySelectorAll(`${rows}:not(:is(${ROW_PAGES}) *)`);
-  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(rows))])
+  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(page === hb ? rows + unfed : rows))])
     for (const row of found)
       if (!done.has(row))
         stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   if (quiet) return;
   stampWaitingRows(asks, waiting, teach);
   if (asks.length) return;
-  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain);
+  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain, feed);
 }
 
 function blockedOnlyJoined(prev) {
@@ -5442,6 +5487,7 @@ let restampedPath = null;
 let restampedEnabled = null;
 let restampedBlocked = null;
 const ROW_PAGES = "ytd-browse, ytd-watch-flexy";
+const HOME_FEED = "ytd-rich-grid-renderer";
 const HIDDEN_SUGGESTIONS = ":is(#related, ytd-watch-next-secondary-results-renderer) *";
 const stampedPages = new WeakMap();
 
@@ -5451,9 +5497,9 @@ function forgetStampedPage(page) {
   stampedPages.delete(page);
 }
 
-function noteStampedPage(page, forms, plain) {
+function noteStampedPage(page, forms, plain, feed) {
   forgetStampedPage(page);
-  const stamped = { forms, plain, toggles: togglesCache, changed: false };
+  const stamped = { forms, plain, feed, toggles: togglesCache, changed: false };
   stamped.note = (records) => {
     if (records.every((rec) => rec.target === page && rec.attributeName === "hidden")) return;
     stamped.changed = true;
@@ -5464,9 +5510,10 @@ function noteStampedPage(page, forms, plain) {
   stampedPages.set(page, stamped);
 }
 
-function pageStampsHold(page, forms, plain) {
+function pageStampsHold(page, forms, plain, feed) {
   const stamped = stampedPages.get(page);
-  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache || (stamped.plain && !plain)) return false;
+  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache) return false;
+  if ((stamped.plain && !plain) || (feed && !stamped.feed)) return false;
   stamped.note(stamped.observer.takeRecords());
   return !stamped.changed;
 }
@@ -8649,6 +8696,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       renderLearningHome();
       roomTickWithRetry();
       decorateHomeWithRetry();
+      stampLeftHomeFeed();
       const suggestionsShown = (t) => t.hideWatchSuggestions === false;
       if (
         reworkEnabled &&
