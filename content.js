@@ -1992,6 +1992,7 @@ const playlistRowObserver = makeDecorateObserver(
     ctxAlive()
 );
 
+const READ_WHILE_LOADING_AFTER_MS = 1500;
 let scrapeHoldUntil = 0;
 window.addEventListener("popstate", () => {
   scrapeHoldUntil = Date.now() + 4000;
@@ -2006,11 +2007,12 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
-      const mayComeBack = !listId && reworkEnabled && playlistRowsRootSeen && playlistRowsRootSeen.isConnected;
+      const mayComeBack =
+        !listId && reworkEnabled && ctxAlive() && playlistRowsRootSeen && playlistRowsRootSeen.isConnected;
       if (!mayComeBack) dropPlaylistRowsKnown();
       return true;
     }
-    if (document.readyState === "loading") return false;
+    if (document.readyState === "loading" && performance.now() < READ_WHILE_LOADING_AFTER_MS) return false;
     const settled = scrapePlaylistPage();
     if (reworkEnabled && location.pathname === "/playlist")
       playlistRowObserver.connect();
@@ -4832,7 +4834,7 @@ function restampBlocked(quiet) {
   for (const row of document.querySelectorAll("[data-ytr-blocked]"))
     if ((none || row.closest(BLOCK_EXCLUDED)) && !(homeLeft && hb.contains(row))) row.removeAttribute("data-ytr-blocked");
   if (none) {
-    stampedPages = new WeakMap();
+    for (const page of document.querySelectorAll(ROW_PAGES)) forgetStampedPage(page);
     return;
   }
   const plain = location.pathname === "/" || location.pathname === "/watch";
@@ -4909,9 +4911,16 @@ let restampedEnabled = null;
 let restampedBlocked = null;
 const ROW_PAGES = "ytd-browse, ytd-watch-flexy";
 const HIDDEN_SUGGESTIONS = ":is(#related, ytd-watch-next-secondary-results-renderer) *";
-let stampedPages = new WeakMap();
+const stampedPages = new WeakMap();
+
+function forgetStampedPage(page) {
+  const stamped = stampedPages.get(page);
+  if (stamped) stamped.observer.disconnect();
+  stampedPages.delete(page);
+}
 
 function noteStampedPage(page, forms, plain) {
+  forgetStampedPage(page);
   const stamped = { forms, plain, toggles: togglesCache, changed: false };
   stamped.note = (records) => {
     if (records.every((rec) => rec.target === page && rec.attributeName === "hidden")) return;
@@ -4927,7 +4936,7 @@ function pageStampsHold(page, forms, plain) {
   const stamped = stampedPages.get(page);
   if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache || (stamped.plain && !plain)) return false;
   stamped.note(stamped.observer.takeRecords());
-  return !stamped.changed || page.hasAttribute("hidden");
+  return !stamped.changed;
 }
 
 const restampInputObserver = new MutationObserver(() => {
