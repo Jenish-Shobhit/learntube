@@ -3,6 +3,10 @@ name: CI
 # The same checks `npm test` runs locally. `main` only accepts a pull request
 # whose "CI passed" check is green, so that job is the one the branch rule
 # names: add or rename jobs freely, as long as "CI passed" still needs them.
+#
+# After a merge to `main` that raised the version, the jobs below "CI passed"
+# offer the tested zip for approval and then release it. UPDATE.md explains the
+# steps and docs/RELEASE-SETUP.md the one-time setup.
 
 on:
   pull_request:
@@ -13,8 +17,10 @@ on:
 permissions:
   contents: read
 
+# Every run on `main` gets a group of its own, so one that waits for approval
+# never holds up the checks of a later merge.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -50,6 +56,9 @@ jobs:
 
       - name: Check manifest, popup, permissions and version
         run: npm run check
+
+      - name: Test the release scripts against a pretend GitHub and store
+        run: npm run test:release
 
   # The zip is built here and nowhere else: a second build of the same code has
   # a different sha256. This job installs nothing, so no dev tool can touch it.
@@ -167,3 +176,171 @@ jobs:
               exit 1
             fi
           done
+
+  # Is there a version to release? If not, everything below is skipped. It also
+  # refuses to go on when the approval rule is missing, because GitHub would
+  # then create an open environment and release without asking.
+  plan:
+    name: Look for a new version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [package, ci-passed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to read the environment's rules
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      store: ${{ steps.plan.outputs.store }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Compare with the released versions
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          ZIP: ${{ needs.package.outputs.zip }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+          ZIP_URL: ${{ needs.package.outputs.artifact-url }}
+          STORE_UPLOAD: ${{ vars.CHROME_WEB_STORE_UPLOAD }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          GOOGLE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+        run: node scripts/release.mjs plan
+
+  # The two jobs below start waiting together, in the same environment, so that
+  # one approval covers both.
+  release:
+    name: Tag and release
+    if: needs.plan.outputs.release == 'true'
+    needs: [package, plan]
+    environment: chrome-web-store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Download the tested zip from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: tested
+          skip-decompress: true
+
+      - name: Make the tag and the GitHub release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+          ZIP_PATH: tested/${{ needs.package.outputs.zip }}
+        run: node scripts/release.mjs publish
+
+  # Off until the repository variable CHROME_WEB_STORE_UPLOAD is "true". "plan"
+  # reads it once, so the summary and this job can never disagree.
+  store:
+    name: Send to the Chrome Web Store
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.store == 'true'
+    needs: [package, plan]
+    environment: chrome-web-store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write # the short-lived sign-in to Google
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      ZIP: ${{ needs.package.outputs.zip }}
+      SHA256: ${{ needs.package.outputs.sha256 }}
+      ZIP_PATH: tested/${{ needs.package.outputs.zip }}
+      CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+      CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Download the tested zip from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: tested
+          skip-decompress: true
+
+      - name: Wait for the GitHub release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs wait
+
+      # A re-run finds the note an earlier try left after its upload.
+      - name: Look for an earlier upload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: uploaded-to-store.txt
+          path: earlier
+          merge-multiple: true
+
+      - name: Read the earlier upload's sha256
+        id: earlier
+        run: |
+          if [ -f earlier/uploaded-to-store.txt ]; then
+            echo "sha256=$(cat earlier/uploaded-to-store.txt)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign in to Google
+        id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Upload the zip
+        id: upload
+        env:
+          WEB_STORE_TOKEN: ${{ steps.google.outputs.access_token }}
+          UPLOADED_SHA256: ${{ steps.earlier.outputs.sha256 }}
+        run: node scripts/webstore.mjs upload
+
+      - name: Write down that it was uploaded
+        if: steps.upload.outputs.uploaded == 'true'
+        run: echo "$SHA256" > uploaded-to-store.txt
+
+      - name: Keep that note for a re-run
+        if: steps.upload.outputs.uploaded == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: uploaded-to-store.txt
+          archive: false
+          if-no-files-found: error
+          retention-days: 35
+
+      - name: Send it to Google for review
+        env:
+          WEB_STORE_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node scripts/webstore.mjs submit
