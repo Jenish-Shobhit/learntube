@@ -135,7 +135,9 @@ Chromium against a stub page (never the real YouTube). The dev tools are for
 checking only: the extension still has no build step and no dependencies.
 Comments are not allowed in the code, and lint fails on any it finds (the
 static check covers `popup.html`).
-[UPDATE.md](UPDATE.md) has the full release loop.
+[UPDATE.md](UPDATE.md) has the full release loop, and
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) shows what each version costs the
+browser (`npm run score` measures it again).
 
 ## License
 

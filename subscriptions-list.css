@@ -157,8 +157,6 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewMod
   gap: 1px !important;
 }
 
-html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__title,
-html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTitle,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__text-container > h3:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)),
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTextContainer > h3:has(> :is(.yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle)) {
   order: 2 !important;
@@ -166,6 +164,7 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewMod
 
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .yt-lockup-metadata-view-model__title,
 html.yt-rework ytd-browse[page-subtype="subscriptions"] .ytLockupMetadataViewModelTitle {
+  order: 2 !important;
   margin: 0 !important;
   font-size: 1.3rem !important;
   line-height: 1.4 !important;
@@ -197,10 +196,7 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-
   flex: 0 1 auto !important;
   min-width: 0 !important;
 }
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/@"],
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href*="/channel/"],
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/c/"],
-html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/user/"] {
+html.yt-rework ytd-browse[page-subtype="subscriptions"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a:is([href^="/@"], [href*="/channel/"], [href^="/c/"], [href^="/user/"]) {
   font-size: 1.4rem !important;
   font-weight: 800 !important;
   color: var(--lt-text) !important;
@@ -1208,9 +1204,14 @@ html.yt-rework #yt-rework-learning .ytr-back {
     border-color var(--lt-dur-med) var(--lt-ease-std) !important;
 }
 html.yt-rework #yt-rework-learning button,
-html.yt-rework #yt-rework-learning a,
+html.yt-rework #yt-rework-learning a.ytr-card-go,
+html.yt-rework #yt-rework-learning a.ytr-continue,
+html.yt-rework #yt-rework-learning a.ytr-lec,
+html.yt-rework #yt-rework-learning a.ytr-module-open,
+html.yt-rework #yt-rework-learning a.ytr-resume-btn,
+html.yt-rework #yt-rework-learning a.ytr-saved-title,
 html.yt-rework #yt-rework-learning input,
-html.yt-rework #yt-rework-learning [tabindex="0"] {
+html.yt-rework #yt-rework-learning .ytr-add-tile[tabindex="0"] {
   scroll-margin-top: 72px !important;
   scroll-margin-bottom: 8px !important;
 }
@@ -1694,14 +1695,8 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-subs-header .ytr-vi
   color: #1d1d1f !important;
 }
 
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:not([data-ytr-star]),
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="1"],
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="2"],
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="3"],
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:not([data-ytr-star]),
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="1"],
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="2"],
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="3"] {
+html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:is(:not([data-ytr-star]), [data-ytr-star="1"], [data-ytr-star="2"], [data-ytr-star="3"]),
+html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:is(:not([data-ytr-star]), [data-ytr-star="1"], [data-ytr-star="2"], [data-ytr-star="3"]) {
   display: none !important;
 }
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-continuation-item-renderer,
@@ -2325,10 +2320,7 @@ html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype
   flex: 0 1 auto !important;
   min-width: 0 !important;
 }
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/@"],
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href*="/channel/"],
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/c/"],
-html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a[href^="/user/"] {
+html.yt-rework[data-ytr-peek][data-ytr-peek-view="list"] ytd-browse[page-subtype="home"] :is(.yt-lockup-metadata-view-model__text-container, .ytLockupMetadataViewModelTextContainer) a:is([href^="/@"], [href*="/channel/"], [href^="/c/"], [href^="/user/"]) {
   font-size: 1.4rem !important;
   font-weight: 800 !important;
   color: var(--lt-text) !important;
@@ -2767,7 +2759,7 @@ html.yt-rework ytd-app:has(> #content > ytd-page-manager > ytd-watch-flexy:not([
   top: 68px !important;
   bottom: auto !important;
 }
-html.yt-rework #ytr-sync-notice > button {
+html.yt-rework #ytr-sync-notice > .ytr-toast-btn {
   margin-inline-start: 12px !important;
   padding: 3px 12px !important;
   border: 0 !important;
@@ -2812,7 +2804,7 @@ html.yt-rework #ytr-saved-toast {
   cursor: default !important;
   opacity: 1 !important;
 }
-html.yt-rework #ytr-saved-toast > button {
+html.yt-rework #ytr-saved-toast > .ytr-toast-btn {
   all: unset !important;
   box-sizing: border-box !important;
   margin-inline-start: 12px !important;
@@ -2827,6 +2819,6 @@ html.yt-rework #ytr-saved-toast > button {
   line-height: inherit !important;
   cursor: pointer !important;
 }
-html.yt-rework #ytr-saved-toast > button:focus-visible {
+html.yt-rework #ytr-saved-toast > .ytr-toast-btn:focus-visible {
   box-shadow: var(--lt-focus-ring) !important;
 }

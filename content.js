@@ -176,6 +176,7 @@ const OPEN_COURSE_HINT = "ytr-open-course";
 const OPEN_COURSE_HINT_TTL_MS = 60000;
 
 function armOpenCourseHint(topicId) {
+  openCourseHintDue = !!topicId;
   try {
     if (topicId)
       sessionStorage.setItem(
@@ -186,7 +187,10 @@ function armOpenCourseHint(topicId) {
   }
 }
 
+let openCourseHintDue = document.referrer.startsWith(location.origin + "/");
+
 function readOpenCourseHint() {
+  if (!openCourseHintDue) return null;
   try {
     const raw = sessionStorage.getItem(OPEN_COURSE_HINT);
     if (!raw) return null;
@@ -209,6 +213,7 @@ function readOpenCourseHint() {
 
 function takeOpenCourseHint() {
   const id = readOpenCourseHint();
+  openCourseHintDue = false;
   try {
     if (id) sessionStorage.removeItem(OPEN_COURSE_HINT);
   } catch (_) {}
@@ -506,6 +511,11 @@ function syncBytes(key, value) {
   return key.length + jsonBytes(value);
 }
 
+function fitsIn(key, value, limit) {
+  const text = JSON.stringify(value) || "";
+  return key.length + text.length * 6 <= limit || syncBytes(key, value) <= limit;
+}
+
 function jsonBytes(v) {
   const text = JSON.stringify(v);
   if (!text) return 0;
@@ -527,17 +537,18 @@ function jsonBytes(v) {
 }
 
 function fingerprint(value) {
-  const str = canonJSON(value);
+  const text = JSON.stringify(value);
   const known = fingerprint.known || (fingerprint.known = new Map());
-  if (known.has(str)) return known.get(str);
+  if (known.has(text)) return known.get(text);
+  const str = canonJSON(value);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   if (known.size > 3) known.clear();
-  known.set(str, (h >>> 0).toString(36));
-  return known.get(str);
+  known.set(text, (h >>> 0).toString(36));
+  return known.get(text);
 }
 
 function mirrorTag(settings) {
@@ -590,7 +601,7 @@ function withMirror(settings, kinds, tagHolds) {
         tiers[0].every((k) => sameJSON(s[LEGACY_FIELD[k]], settings[LEGACY_FIELD[k]]));
       s[MIRROR_TAG] = same ? settings[MIRROR_TAG] : mirrorTag(s);
     }
-    if (syncBytes(SETTINGS_KEY, s) <= MIRROR_BUDGET || i === tiers.length - 1) return s;
+    if (i === tiers.length - 1 || fitsIn(SETTINGS_KEY, s, MIRROR_BUDGET)) return s;
   }
 }
 
@@ -993,6 +1004,7 @@ function migrateLegacy(tries = 0) {
 }
 
 const SYNC_NOTICE_ID = "ytr-sync-notice";
+const TOAST_BUTTON_CLASS = "ytr-toast-btn";
 const SYNC_NOTICE_MS = 9000;
 const SYNC_FULL_HINT = {
   [TOPICS_KEY]: "that Library change wasn't saved. Remove a few saved videos or delete a topic you've finished to make room.",
@@ -1241,7 +1253,7 @@ function showSavedToast(parts, opts) {
         el.append(typeof p === "string" ? p : makeEl("span", { text: p.user, attrs: { dir: "auto" } }))
       );
       if (!opts.undo) return;
-      const undo = makeEl("button", { text: "Undo", attrs: { type: "button" } });
+      const undo = makeEl("button", { className: TOAST_BUTTON_CLASS, text: "Undo", attrs: { type: "button" } });
       undo.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1311,6 +1323,7 @@ function showUpdatedNotice() {
   clearTimeout(syncNoticeTimer);
   const reload = document.createElement("button");
   reload.type = "button";
+  reload.className = TOAST_BUTTON_CLASS;
   reload.textContent = "Reload";
   reload.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1355,6 +1368,7 @@ const SAVED_UNTITLED = "Saved video";
 
 let savedCache = {};
 let savedSeeded = false;
+let localAnswered = false;
 let savedIndexFor = null;
 let savedIndexMap = new Map();
 let savedMissingFor = [];
@@ -2508,7 +2522,7 @@ function listSortOf(pl) {
 
 const TITLE_NUMBER_WORDS =
   "chapter lecture lesson episode module session tutorial section class video part unit week day lec ch ep pt".split(" ");
-const TITLE_NUMBER_FORMS = [
+const titleNumberForms = () => [
   /^[^\p{L}\p{N}]*(\d{1,3})[.-](\d{1,3})(?!\d)/u,
   /^[^\p{L}\p{N}]*(\d{1,4})\s*[.):\]|/–—-]/u,
   ...TITLE_NUMBER_WORDS.map((word) => new RegExp("(?<!\\p{L})" + word + "\\s*[#.:-]?\\s*(\\d{1,4})(?!\\d)", "iu")),
@@ -2520,7 +2534,8 @@ const TITLE_NUMBER_FORMS = [
 function titleNumbersOf(vids) {
   let best = null;
   let bestCount = Math.max(1, vids.length / 2);
-  TITLE_NUMBER_FORMS.forEach((form) => {
+  if (!titleNumbersOf.forms) titleNumbersOf.forms = titleNumberForms();
+  titleNumbersOf.forms.forEach((form) => {
     const numbers = vids.map((v) => {
       const m = form.exec(v.title || "");
       if (!m) return null;
@@ -4462,8 +4477,18 @@ function restoreModule(topicId, pl, at, record) {
   );
 }
 
+function browseOf(subtype) {
+  const manager = document.getElementById("page-manager");
+  const selector = `ytd-browse[page-subtype="${subtype}"]`;
+  if (!manager || manager.localName !== "ytd-page-manager" || !manager.firstElementChild)
+    return document.querySelector(selector);
+  for (const page of manager.children)
+    if (page.localName === "ytd-browse" && page.matches(selector)) return page;
+  return null;
+}
+
 function homeBrowse() {
-  return document.querySelector('ytd-browse[page-subtype="home"]');
+  return browseOf("home");
 }
 
 function browseLive(browse, path) {
@@ -4544,7 +4569,7 @@ window.addEventListener("popstate", mountLearningHome);
 window.addEventListener("yt-navigate-finish", mountLearningHome);
 
 function subsBrowse() {
-  return document.querySelector('ytd-browse[page-subtype="subscriptions"]');
+  return browseOf("subscriptions");
 }
 
 const SUBS_PATH = "/feed/subscriptions";
@@ -4554,28 +4579,72 @@ const SUBS_SHORTS_LOCKUP = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view
 const subsFeed = makeFeedWatch(SUBS_ROW_TAGS, subsObservable, decorateSubscriptions);
 let subsDrawnFor = [];
 
+const SUBS_ROWS_AT_ONCE = 24;
+let subsRowsShown = 0;
+let subsRowsLeft = false;
+let subsRowsReached = new WeakSet();
+const subsRowsNearby = new IntersectionObserver(
+  (entries) => {
+    const near = entries.filter((entry) => entry.isIntersecting).map((entry) => entry.target);
+    if (!near.length) return;
+    for (const top of near) {
+      subsRowsNearby.unobserve(top);
+      subsRowsReached.add(top);
+      subsFeed.again(top);
+    }
+    decorateSubscriptions();
+    if (subsFeed.waiting()) decorateSubscriptionsWithRetry();
+  },
+  { rootMargin: "150% 0px" }
+);
+
+function forgetSubsRowsLeft() {
+  subsRowsNearby.disconnect();
+  subsRowsReached = new WeakSet();
+  subsRowsShown = 0;
+  subsRowsLeft = false;
+}
+
+function subsRowCanWait(top) {
+  if (vipFilterOn || subsRowsShown < SUBS_ROWS_AT_ONCE || subsRowsReached.has(top)) return false;
+  subsRowsNearby.observe(top);
+  subsRowsLeft = true;
+  return true;
+}
+
 function subsObservable() {
   return reworkEnabled && !onSearchRoute() && browseLive(subsBrowse(), SUBS_PATH);
 }
 
 function decorateSubscriptions() {
+  if (!localAnswered) return true;
   const browse = reworkEnabled ? subsBrowse() : null;
   if (!browse) subsFeed.watch(null);
   if (!browseLive(browse, SUBS_PATH)) return true;
   if (subsFeed.watch(browse)) {
+    forgetSubsRowsLeft();
     browse.addEventListener("click", onSubsClick, true);
     browse.addEventListener("mousedown", onSubsMouseDown, true);
   }
   if (subsDrawnFor[0] !== readCache || subsDrawnFor[1] !== archivedCache || subsDrawnFor[2] !== starsCache)
     refreshSubsRows(browse);
   let done = true;
-  const tops = subsFeed.take();
+  const tops = subsFeed.take(vipFilterOn && subsRowsLeft);
+  if (vipFilterOn && subsRowsLeft) {
+    subsRowsLeft = false;
+    subsRowsNearby.disconnect();
+  }
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
     const anyAd = ads.size > 0;
-    for (const top of tops)
-      if (browse.contains(top) && dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
+    for (const top of tops) {
+      if (!browse.contains(top) || subsRowCanWait(top)) continue;
+      if (dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
+      if (subsRowsReached.has(top) || !top.hasAttribute("data-ytr-vid")) continue;
+      subsRowsReached.add(top);
+      if (!top.hasAttribute("data-ytr-archived")) subsRowsShown++;
+    }
   }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -4612,7 +4681,7 @@ function clearSubsAd(row) {
   const chan = row.getAttribute("data-ytr-chan");
   if (!vid && !chan) return false;
   if ((!vid || vid === subsRowVideoId(row)) && (!chan || chan === subsRowChannelKey(row))) return false;
-  stampSubsRow(row, null, null);
+  stampSubsRow(row, null, null, subsMarksOf(null, null));
   removeRowControls(row, ".ytr-stars, .ytr-ovf");
   return true;
 }
@@ -4621,8 +4690,9 @@ function dressSubsRow(row, top, shell) {
   const vid = subsRowVideoId(row);
   const links = row.querySelectorAll(CHANNEL_LINKS);
   const chan = channelKeyOf(row, links);
-  let changed = stampSubsRow(row, vid, chan);
-  if (shell && stampSubsRow(shell, vid, chan)) changed = true;
+  const marks = subsMarksOf(vid, chan);
+  let changed = stampSubsRow(row, vid, chan, marks);
+  if (shell && stampSubsRow(shell, vid, chan, marks)) changed = true;
   const byline = subsRowByline(row);
   let waiting = (!vid || !byline) && !row.querySelector(SUBS_SHORTS_LOCKUP);
   if (byline) {
@@ -4637,7 +4707,7 @@ function dressSubsRow(row, top, shell) {
       else if (child.classList.contains("ytr-ovf")) ovf ||= child;
     if (stars && chan) drawSubsStars(stars, chan, name);
     else if (chan) fresh.push(buildStarControl(chan, name));
-    if (!ovf) fresh.push(buildOverflowControl(inSavedRow(byline), title));
+    if (!ovf) fresh.push(buildOverflowControl(shell ? marks.saved : inSavedRow(byline), title));
     else if (ovf.firstElementChild && (shell || byline.closest(SUBS_ROW_TAGS) === row))
       titleOvfButton(ovf.firstElementChild, title, inSavedRow(byline));
     if (fresh.length) {
@@ -4650,15 +4720,35 @@ function dressSubsRow(row, top, shell) {
   return changed;
 }
 
-function stampSubsRow(row, vid, chan) {
+function subsMarksOf(vid, chan) {
+  return {
+    read: !!readCache[vid],
+    archived: !!archivedCache[vid],
+    star: chan && starsCache[chan] ? String(starsCache[chan]) : null,
+    saved: !!vid && savedIndex().has(vid),
+  };
+}
+
+function stampNewSubsRow(row, vid, chan, marks) {
+  if (vid) row.setAttribute("data-ytr-vid", vid);
+  if (chan) row.setAttribute("data-ytr-chan", chan);
+  if (marks.read) row.setAttribute("data-ytr-read", "1");
+  if (marks.archived) row.setAttribute("data-ytr-archived", "1");
+  if (marks.star) row.setAttribute("data-ytr-star", marks.star);
+  if (marks.saved) applySavedState(row, vid);
+  return !!(vid || chan);
+}
+
+function stampSubsRow(row, vid, chan, marks) {
   const wasVid = row.getAttribute("data-ytr-vid");
   const wasChan = row.getAttribute("data-ytr-chan");
+  if (!wasVid && !wasChan) return stampNewSubsRow(row, vid, chan, marks);
   if (!vid && wasVid) row.removeAttribute("data-ytr-vid");
   else if (vid !== wasVid) row.setAttribute("data-ytr-vid", vid);
   if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
   else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
-  markSubsRow(row, vid, chan);
-  if (savedIndex().size || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
+  markSubsRow(row, marks);
+  if (marks.saved || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
   if (vid === wasVid && chan === wasChan) return false;
   if ((wasVid && vid !== wasVid) || (wasChan && chan !== wasChan)) closeOverflowMenuIn(row);
   if (wasChan && !chan) removeRowControls(row, ".ytr-stars");
@@ -4671,12 +4761,11 @@ function markRow(row, name, value) {
   } else row.removeAttribute(name);
 }
 
-function markSubsRow(row, vid, chan) {
-  applyReadState(row, vid);
-  if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
-    markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
-  const star = chan && starsCache[chan] ? String(starsCache[chan]) : null;
-  if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
+function markSubsRow(row, marks) {
+  if (marks.read !== row.hasAttribute("data-ytr-read")) markRow(row, "data-ytr-read", marks.read && "1");
+  if (marks.archived !== row.hasAttribute("data-ytr-archived"))
+    markRow(row, "data-ytr-archived", marks.archived && "1");
+  if (marks.star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", marks.star);
 }
 
 function refreshSubsRows(browse) {
@@ -4686,7 +4775,7 @@ function refreshSubsRows(browse) {
   for (const row of browse.querySelectorAll("[data-ytr-vid], [data-ytr-chan]")) {
     const star = row.getAttribute("data-ytr-star");
     const chan = row.getAttribute("data-ytr-chan");
-    markSubsRow(row, row.getAttribute("data-ytr-vid"), chan);
+    markSubsRow(row, subsMarksOf(row.getAttribute("data-ytr-vid"), chan));
     if (star === row.getAttribute("data-ytr-star")) continue;
     const stars = row.querySelector(".ytr-stars");
     if (stars) drawSubsStars(stars, chan, subsRowChannelName(row));
@@ -4726,6 +4815,7 @@ const decorateSubscriptionsWithRetry = makeBoundedRetry(
   () => {
     const browse = onSearchRoute() ? null : subsBrowse();
     if (browseLive(browse, SUBS_PATH)) return decorateSubscriptions() ? "idle" : false;
+    subsRowsShown = 0;
     stopVipLoad();
     dropArchiveToast();
     if (onSearchRoute()) return true;
@@ -4753,12 +4843,12 @@ function makeFeedWatch(rowTags, observable, pass) {
   const changed = new Set();
   let browse = null;
   let timer = 0;
+  const topRows = `:is(${rowTags}):not(:is(${rowTags}) *)`;
   const addRows = (node) => {
-    let top = null;
     if (node.localName === HOME_ROW_TAG) changed.add(node);
     else if (node.nodeType === 1 && node.matches(rowTags)) changed.add(node);
     else if (node.firstElementChild)
-      for (const row of node.querySelectorAll(rowTags)) if (!top || !top.contains(row)) changed.add((top = row));
+      for (const row of node.querySelectorAll(topRows)) changed.add(row);
   };
   const note = (records) => {
     let target = null;
@@ -4922,7 +5012,7 @@ function decorateHome() {
   const forms = blockedNameForms();
   const listView = peekOn && peekView === "list";
   const inputs = [forms, peekOn, listView && readCache];
-  homeFeed.watch(browse);
+  if (homeFeed.watch(browse) || homeFeedOwed) stampShownHomeFeed(browse);
   const rows = homeFeed.take(inputs.some((v, i) => v !== homeDrawnFor[i]));
   homeDrawnFor = inputs;
   let done = true;
@@ -5087,7 +5177,7 @@ function blockedNameForms() {
       } else single.push(key);
     }
     const lacking = (prefix) => single.some((key) => key.startsWith(prefix) && !paired.has(key));
-    const room = syncBytes(BLOCKED_KEY, blockedCache) + ID_ATTACH_BYTES <= ITEM_CAP - LEARN_HEADROOM;
+    const room = fitsIn(BLOCKED_KEY, blockedCache, ITEM_CAP - LEARN_HEADROOM - ID_ATTACH_BYTES);
     const lone = new Set(room ? single.filter((key) => channelName(key) && !paired.has(key)) : []);
     blockedFormsOf = blockedCache;
     blockedForms = { any: names.size > 0, names, ask, lone, idOnly: lacking("UC"), handleOnly: lacking("@") };
@@ -5240,7 +5330,7 @@ function askChannelNames(asks) {
 }
 
 function blockAskAllowed(lockup) {
-  if (lockup.closest("ytd-search, ytd-browse[hidden], ytd-watch-flexy[hidden]")) return false;
+  if (!askHiddenHome && lockup.closest("ytd-search, ytd-browse[hidden], ytd-watch-flexy[hidden]")) return false;
   return togglesCache.hideWatchSuggestions === false || !lockup.closest("ytd-watch-flexy");
 }
 
@@ -5367,15 +5457,63 @@ function restampBlocked(quiet) {
     return;
   }
   const plain = location.pathname === "/" || location.pathname === "/watch";
+  const feed = homeFeedNeedsStamps(forms);
   const pages = [...document.querySelectorAll(ROW_PAGES)].filter(
-    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain)
+    (page) => !(homeLeft && page === hb) && !page.matches(BLOCK_EXCLUDED) && !pageStampsHold(page, forms, plain, feed)
   );
+  stampBlockedPages(pages, hb, forms, plain, feed, quiet);
+}
+
+function homeFeedNeedsStamps(forms) {
+  return peekOn || togglesCache.replaceHome === false || forms.idOnly || forms.handleOnly;
+}
+
+let homeFeedOwed = false;
+let askHiddenHome = false;
+
+function stampShownHomeFeed(hb) {
+  homeFeedOwed = false;
+  const forms = blockedNameForms();
+  if (forms.any && !pageStampsHold(hb, forms, true, true)) stampBlockedPages([hb], hb, forms, true, true);
+}
+
+function stampLeftHomeFeed() {
+  const hb = homeBrowse();
+  if (!homeFeedOwed || !reworkEnabled || togglesCache.replaceHome !== false || !hb || browseLive(hb, "/")) return;
+  askHiddenHome = true;
+  stampShownHomeFeed(hb);
+  askHiddenHome = false;
+}
+
+const reusedHomeObserver = new MutationObserver((records) => {
+  const page = records[0].target;
+  const hb = homeBrowse();
+  if (page === hb) return;
+  reusedHomeObserver.disconnect();
+  if (!homeFeedOwed || !reworkEnabled || onSearchRoute()) return;
+  homeFeedOwed = false;
+  const forms = blockedNameForms();
+  if (!forms.any) return;
+  askHiddenHome = true;
+  stampBlockedPages([page], page, forms, true, true);
+  askHiddenHome = false;
+});
+
+function oweHomeFeed(hb) {
+  homeFeedOwed = true;
+  reusedHomeObserver.disconnect();
+  reusedHomeObserver.observe(hb, { attributes: true, attributeFilter: ["page-subtype"] });
+}
+
+function stampBlockedPages(pages, hb, forms, plain, feed, quiet) {
   const asks = [];
   const waiting = [];
   const teach = [];
   const done = new Set();
+  const unfed = feed ? "" : `:not(${HOME_FEED} *)`;
+  if (!feed && pages.includes(hb)) oweHomeFeed(hb);
   if (pages.includes(hb))
-    for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
+    for (const row of hb.querySelectorAll(HOME_ROW_TAG + unfed)) {
       const lockup = row.querySelector("yt-lockup-view-model");
       const only = !!lockup && holdsOnly(row, lockup);
       const key = blockRowChannelKey(only ? lockup : row);
@@ -5388,14 +5526,14 @@ function restampBlocked(quiet) {
   const unseen = togglesCache.hideWatchSuggestions === false ? "" : `:not(${HIDDEN_SUGGESTIONS})`;
   const rows = `:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)${unseen}`;
   const outside = document.querySelectorAll(`${rows}:not(:is(${ROW_PAGES}) *)`);
-  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(rows))])
+  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(page === hb ? rows + unfed : rows))])
     for (const row of found)
       if (!done.has(row))
         stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
   if (quiet) return;
   stampWaitingRows(asks, waiting, teach);
   if (asks.length) return;
-  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain);
+  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain, feed);
 }
 
 function blockedOnlyJoined(prev) {
@@ -5439,6 +5577,7 @@ let restampedPath = null;
 let restampedEnabled = null;
 let restampedBlocked = null;
 const ROW_PAGES = "ytd-browse, ytd-watch-flexy";
+const HOME_FEED = "ytd-rich-grid-renderer";
 const HIDDEN_SUGGESTIONS = ":is(#related, ytd-watch-next-secondary-results-renderer) *";
 const stampedPages = new WeakMap();
 
@@ -5448,9 +5587,9 @@ function forgetStampedPage(page) {
   stampedPages.delete(page);
 }
 
-function noteStampedPage(page, forms, plain) {
+function noteStampedPage(page, forms, plain, feed) {
   forgetStampedPage(page);
-  const stamped = { forms, plain, toggles: togglesCache, changed: false };
+  const stamped = { forms, plain, feed, toggles: togglesCache, changed: false };
   stamped.note = (records) => {
     if (records.every((rec) => rec.target === page && rec.attributeName === "hidden")) return;
     stamped.changed = true;
@@ -5461,9 +5600,10 @@ function noteStampedPage(page, forms, plain) {
   stampedPages.set(page, stamped);
 }
 
-function pageStampsHold(page, forms, plain) {
+function pageStampsHold(page, forms, plain, feed) {
   const stamped = stampedPages.get(page);
-  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache || (stamped.plain && !plain)) return false;
+  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache) return false;
+  if ((stamped.plain && !plain) || (feed && !stamped.feed)) return false;
   stamped.note(stamped.observer.takeRecords());
   return !stamped.changed;
 }
@@ -6422,7 +6562,12 @@ function playlistAddTick() {
   return false;
 }
 
-const mountPlaylistAddWithRetry = makeBoundedRetry(playlistAddTick, 300, 10000, 3);
+const keepPlaylistAdd = makeBoundedRetry(playlistAddTick, 300, 10000, 3);
+
+function mountPlaylistAddWithRetry() {
+  if (!isPlaylistPage() || !reworkEnabled || document.hidden) return keepPlaylistAdd();
+  requestAnimationFrame(() => setTimeout(keepPlaylistAdd, 0));
+}
 window.addEventListener("popstate", mountPlaylistAddWithRetry);
 window.addEventListener("yt-navigate-finish", mountPlaylistAddWithRetry);
 
@@ -6441,9 +6586,10 @@ const READ_CAP = 5000;
 let readCache = {};
 
 function subsRowVideoId(row) {
-  let a = row.querySelector("a:is(#video-title-link, #thumbnail)[href]");
-  if (a && a.id !== "video-title-link") a = row.querySelector("a#video-title-link[href]") || a;
-  if (!a) a = row.querySelector('a[href*="watch"]');
+  const a =
+    rowPartWithId(row, "video-title-link", "a:is(#video-title-link)[href]") ||
+    rowPartWithId(row, "thumbnail", "a:is(#thumbnail)[href]") ||
+    row.querySelector('a[href*="watch"]');
   return videoIdFromHref(a && a.getAttribute("href"));
 }
 
@@ -6730,17 +6876,19 @@ function courseRows(ctx) {
   return courseRowsKnown;
 }
 
+let courseIndexFor = [];
+let courseIndexKnown = -1;
+
 function courseIndexOf(rows) {
   const cur = currentWatchVideoId();
   if (!cur) return -1;
   const list = currentListId();
-  if (list) {
-    const exact = rows.findIndex(
-      (r) => r.video.id === cur && r.listId === list
-    );
-    if (exact >= 0) return exact;
-  }
-  return rows.findIndex((r) => r.video.id === cur);
+  const inputs = [rows, cur, list];
+  if (inputs.every((v, i) => v === courseIndexFor[i])) return courseIndexKnown;
+  courseIndexFor = inputs;
+  courseIndexKnown = list ? rows.findIndex((r) => r.video.id === cur && r.listId === list) : -1;
+  if (courseIndexKnown < 0) courseIndexKnown = rows.findIndex((r) => r.video.id === cur);
+  return courseIndexKnown;
 }
 
 function courseSpot(ctx) {
@@ -7709,39 +7857,44 @@ const starsNearby = new IntersectionObserver(
 function buildStarControl(chan, name) {
   if (!emptyStars) emptyStars = makeEl("span", { className: "ytr-stars", attrs: { role: "group" } });
   const stars = emptyStars.cloneNode(true);
-  drawSubsStars(stars, chan, name);
+  const rating = starsCache[chan] || 0;
+  starRatings.set(stars, { chan, rating, named: !!name });
+  stars.setAttribute("aria-label", starsLabel(name, rating));
   starsNearby.observe(stars);
   return stars;
 }
 
 let emptyStars = null;
-let fiveStars = null;
+const fiveStars = new Map();
 
 function fillStars(stars) {
   starsNearby.unobserve(stars);
   if (stars.firstChild) return;
-  if (!fiveStars) {
-    fiveStars = document.createDocumentFragment();
-    for (let i = 1; i <= 5; i++)
-      fiveStars.append(
-        makeEl("button", {
-          className: "ytr-star",
-          text: "★",
-          attrs: {
-            type: "button",
-            "data-star": i,
-            "aria-label": i + (i > 1 ? " stars" : " star"),
-            "aria-pressed": "false",
-          },
-        })
-      );
-  }
-  stars.append(fiveStars.cloneNode(true));
-  if (starRatings.get(stars).rating) paintStars(stars);
+  const { rating } = starRatings.get(stars);
+  if (!fiveStars.has(rating)) fiveStars.set(rating, buildFiveStars(rating));
+  stars.append(fiveStars.get(rating).cloneNode(true));
 }
 
-function paintStars(stars) {
-  const rating = starRatings.get(stars).rating;
+function buildFiveStars(rating) {
+  const five = document.createDocumentFragment();
+  for (let i = 1; i <= 5; i++)
+    five.append(
+      makeEl("button", {
+        className: "ytr-star",
+        text: "★",
+        attrs: {
+          type: "button",
+          "data-star": i,
+          "aria-label": i + (i > 1 ? " stars" : " star"),
+          "aria-pressed": "false",
+        },
+      })
+    );
+  paintStars(five, rating);
+  return five;
+}
+
+function paintStars(stars, rating) {
   for (const b of stars.children) {
     const filled = Number(b.dataset.star) <= rating;
     b.classList.toggle("is-filled", filled);
@@ -7749,14 +7902,17 @@ function paintStars(stars) {
   }
 }
 
+function starsLabel(name, rating) {
+  return (name ? "Rate " + name : "Rate this creator") + (rating ? ": " + rating + " of 5 stars" : ": not rated");
+}
+
 function drawSubsStars(stars, chan, name) {
   const rating = starsCache[chan] || 0;
   const was = starRatings.get(stars);
   if (was && was.named && was.chan === chan && was.rating === rating) return;
   starRatings.set(stars, { chan, rating, named: !!name });
-  const who = name ? "Rate " + name : "Rate this creator";
-  markRow(stars, "aria-label", who + (rating ? ": " + rating + " of 5 stars" : ": not rated"));
-  if (!was || was.rating !== rating) paintStars(stars);
+  markRow(stars, "aria-label", starsLabel(name, rating));
+  if (!was || was.rating !== rating) paintStars(stars, rating);
 }
 
 let ovfTemplate = null;
@@ -7773,7 +7929,8 @@ function buildOverflowControl(saved, title) {
     );
   }
   const wrap = ovfTemplate.cloneNode(true);
-  titleOvfButton(wrap.firstChild, title, saved);
+  ovfTitles.set(wrap.firstChild, title);
+  wrap.firstChild.setAttribute("aria-label", ovfButtonName(title, saved));
   return wrap;
 }
 
@@ -8481,10 +8638,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   blockedCache = syncValue(syncRaw, BLOCKED_KEY);
   topicsCache = storedTopics();
   topicsSeeded = true;
-  pruneOrphanProgress();
-  pruneOrphanSaved();
   starsCache = syncValue(syncRaw, STARS_KEY);
-  if (needsMigrate(syncRaw)) migrateLegacy();
   if (
     reworkEnabled &&
     togglesCache.startOnSubscriptions === true &&
@@ -8497,38 +8651,49 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   }
   redirectShorts();
   rewatchShortsOnly();
+  if (!localAnswered) reapplyBlockedSweep();
+  startOnPage();
+});
+
+function startOnPage() {
+  if (!topicsSeeded || !localAnswered || documentDoomed) return;
+  const sweepAgain = blockedSweepTimer === null || restampInputsChanged();
+  pruneOrphanProgress();
+  pruneOrphanSaved();
+  adoptScrapedTopicNames();
   mountLearningHomeWithRetry();
   decorateSubscriptionsWithRetry();
   decorateHomeWithRetry();
+  roomTickWithRetry();
   wireNativeBlockMenuWithRetry();
   mountPlaylistAddWithRetry();
   scrapePlaylistPageWithRetry();
-  reapplyBlockedSweep();
+  if (sweepAgain) reapplyBlockedSweep();
   backfillMissingPlaylistScrapes();
+  markCurrentWatchRead();
   fillSavedFromWatch();
-});
+  requestIdleCallback(
+    () => {
+      if (needsMigrate(syncRaw)) migrateLegacy();
+    },
+    { timeout: 2000 }
+  );
+}
 
 chrome.storage.local.get(
   { [PROGRESS_KEY]: {}, [READ_KEY]: {}, [ARCHIVED_KEY]: {}, [SAVED_KEY]: {} },
   (res) => {
-    progressInStore = res[PROGRESS_KEY] || {};
-    progressCache = storedProgress();
-    progressSeeded = true;
-    readCache = res[READ_KEY] || {};
-    archivedCache = res[ARCHIVED_KEY] || {};
-    savedCache = res[SAVED_KEY] || {};
-    savedSeeded = true;
-    pruneOrphanProgress();
-    pruneOrphanSaved();
-    adoptScrapedTopicNames();
-    renderLearningHome();
-    scrapePlaylistPageWithRetry();
-    refreshSubsRows();
-    refreshSubsSaved();
-    markCurrentWatchRead();
-    fillSavedFromWatch();
-    roomTickWithRetry();
-    backfillMissingPlaylistScrapes();
+    localAnswered = true;
+    if (res) {
+      progressInStore = res[PROGRESS_KEY] || {};
+      progressCache = storedProgress();
+      progressSeeded = true;
+      readCache = res[READ_KEY] || {};
+      archivedCache = res[ARCHIVED_KEY] || {};
+      savedCache = res[SAVED_KEY] || {};
+      savedSeeded = true;
+    }
+    startOnPage();
   }
 );
 
@@ -8627,6 +8792,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       decorateSubscriptionsWithRetry();
       decorateHomeWithRetry();
       reapplyBlockedSweep();
+      stampLeftHomeFeed();
       roomTickWithRetry();
       refreshSubsRows();
       refreshSubsSaved();
@@ -8644,6 +8810,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       renderLearningHome();
       roomTickWithRetry();
       decorateHomeWithRetry();
+      stampLeftHomeFeed();
       const suggestionsShown = (t) => t.hideWatchSuggestions === false;
       if (
         reworkEnabled &&

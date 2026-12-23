@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { ROOT, stage } from "./lib/extension.mjs";
+import { ROOT, stage, stageRef } from "./lib/extension.mjs";
 import { DEFAULT_SCENARIOS, SCENARIOS, storageSeed } from "./lib/bench-fixtures.mjs";
 import { analyzeRun, mannWhitney, slope, summarize } from "./lib/bench-analysis.mjs";
 
@@ -107,20 +106,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8" }).trim();
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
 const log = (s) => process.stderr.write(s);
-
-async function stageRef(ref, tmp, dest) {
-  const commit = git("rev-parse", "--verify", `${ref}^{commit}`);
-  const src = path.join(tmp, `src-${commit.slice(0, 12)}`);
-  mkdirSync(src, { recursive: true });
-  const tar = execFileSync("git", ["archive", "--format=tar", commit], { cwd: ROOT, maxBuffer: 1 << 30 });
-  execFileSync("tar", ["-x", "-C", src], { input: tar });
-  const lib = path.join(src, "scripts", "lib", "extension.mjs");
-  mkdirSync(path.dirname(lib), { recursive: true });
-  copyFileSync(path.join(ROOT, "scripts", "lib", "extension.mjs"), lib);
-  const mod = await import(pathToFileURL(lib).href);
-  mod.stage(dest);
-  return commit;
-}
 
 function describeBuild(dir) {
   const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8"));
@@ -430,7 +415,7 @@ try {
   let compareCommit = null;
   if (COMPARE) {
     const dir = path.join(tmp, "baseline");
-    compareCommit = await stageRef(COMPARE, tmp, dir);
+    compareCommit = await stageRef(COMPARE, dir);
     variants.push({ key: "baseline", label: `baseline (${COMPARE})`, dir });
   }
   const candidateDir = path.join(tmp, "candidate");
