@@ -3,7 +3,7 @@
 How much LearnTube costs, version by version. Lower is better in every row.
 
 Run it yourself: `npm run score -- --write`. It loads each version below, and your working copy, in the
-same browser on the same generated pages, in turns, and rewrites the table and
+same browsers on the same generated pages, in turns, and rewrites the table and
 [benchmarks.json](benchmarks.json) (every single run is in there). It never opens the real YouTube.
 
 <!-- score -->

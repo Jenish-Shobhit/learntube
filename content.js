@@ -8647,6 +8647,7 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
 
 function startOnPage() {
   if (!topicsSeeded || !localAnswered || documentDoomed) return;
+  const sweepAgain = blockedSweepTimer === null || restampInputsChanged();
   pruneOrphanProgress();
   pruneOrphanSaved();
   adoptScrapedTopicNames();
@@ -8657,7 +8658,7 @@ function startOnPage() {
   wireNativeBlockMenuWithRetry();
   mountPlaylistAddWithRetry();
   scrapePlaylistPageWithRetry();
-  reapplyBlockedSweep();
+  if (sweepAgain) reapplyBlockedSweep();
   backfillMissingPlaylistScrapes();
   markCurrentWatchRead();
   fillSavedFromWatch();

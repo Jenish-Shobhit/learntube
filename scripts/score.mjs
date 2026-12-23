@@ -336,7 +336,6 @@ try {
   if (PARTS.has("load"))
     for (const name of PAGES)
       jobs.push([name, (w) => turns(RUNS + 1, [NONE, ...builds], (b, i) => loadRun(w, b, name, i > 0))]);
-  if (PARTS.has("popup")) jobs.push(["subscriptions", (w) => turns(11, builds, (b, i) => popupRun(w, b, i > 0))]);
   if (PARTS.has("rows")) jobs.push(["subscriptions", (w) => turns(1, builds, (b) => rowChanges(w, b))]);
   if (PARTS.has("idle") || PARTS.has("memory")) jobs.push(["subscriptions", (w) => turns(1, [NONE, ...builds], (b) => idleAndMemory(w, b))]);
   const work = async (w) => {
@@ -349,6 +348,11 @@ try {
   const both = [await openBrowser()];
   if (jobs.length > 1) both.push(await openBrowser());
   await Promise.all(both.map(work));
+  if (PARTS.has("popup")) {
+    if (both[1]) await both[1].context.close();
+    jobs.push(["subscriptions", (w) => turns(16, builds, (b, i) => popupRun(w, b, i > 0))]);
+    await work(both[0]);
+  }
 
   const names = builds.map((b) => b.name);
   const rows = [];
@@ -396,7 +400,7 @@ try {
   if (opt.write) {
     const doc = path.join(ROOT, "docs", "BENCHMARKS.md");
     const day = new Date().toISOString().slice(0, 10);
-    const stamp = `Measured on ${day}: ${os.cpus()[0].model}, ${RUNS} runs of each page, every version in turns in one browser.`;
+    const stamp = `Measured on ${day}: ${os.cpus()[0].model}, ${RUNS} runs of each page, every version in turns.`;
     const text = readFileSync(doc, "utf8").replace(/(<!-- score -->)[\s\S]*(<!-- \/score -->)/, (_, a, b) => `${a}\n${stamp}\n\n${table}\n${b}`);
     writeFileSync(doc, text);
     writeFileSync(path.join(ROOT, "docs", "benchmarks.json"), JSON.stringify({ day, runs: RUNS, files: shippedFiles().length, rows, raw: got }, null, 1) + "\n");
