@@ -1807,7 +1807,8 @@ function scrapePlaylistTitle(surface, listId) {
 }
 
 function isTrackedList(listId) {
-  return !!listId && topicsWithPlaylist(listId).length > 0;
+  if (!listId) return false;
+  return topicsCache.some((t) => Array.isArray(t.playlists) && t.playlists.some((p) => p && p.id === listId));
 }
 
 const PLAYLIST_ANY_ROWS = PLAYLIST_PAGE_ROWS + ", " + PLAYLIST_PANEL_ROWS;
@@ -1815,17 +1816,18 @@ const ROW_LOOKUP_ANCESTOR_TAGS =
   "ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model, ytd-thumbnail-overlay-time-status-renderer";
 let playlistRowsKnown = new WeakMap();
 let playlistRowsRootSeen = null;
-let playlistRowEditCount = 0;
+let playlistRowsEdited = false;
 const playlistRowEdits = new MutationObserver(forgetEditedPlaylistRows);
 
 function forgetPlaylistRowsIn(el) {
+  const rows = el.firstElementChild ? el.querySelectorAll(PLAYLIST_ANY_ROWS) : [];
+  for (const row of rows) playlistRowsKnown.delete(row);
   if (el.matches(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(el);
-  if (el.firstElementChild)
-    for (const row of el.querySelectorAll(PLAYLIST_ANY_ROWS)) playlistRowsKnown.delete(row);
+  else if (!rows.length) return;
+  playlistRowsEdited = true;
 }
 
 function forgetEditedPlaylistRows(records) {
-  if (records.length) playlistRowEditCount++;
   let top = null;
   for (const rec of records) {
     const node = rec.target;
@@ -1833,7 +1835,8 @@ function forgetEditedPlaylistRows(records) {
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     top = el && topRow(el, PLAYLIST_ANY_ROWS);
     if (top) forgetPlaylistRowsIn(top);
-    for (const added of rec.addedNodes) if (added.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(added);
+    for (const moved of [...rec.addedNodes, ...rec.removedNodes])
+      if (moved.nodeType === Node.ELEMENT_NODE) forgetPlaylistRowsIn(moved);
   }
 }
 
@@ -1851,7 +1854,7 @@ function playlistRowsKnownIn(root) {
   playlistRowEdits.observe(root, {
     childList: true,
     subtree: true,
-    attributes: true,
+    attributeFilter: ["href", "id", "class", "style", "hidden"],
     characterData: true,
   });
   return playlistRowsKnown;
@@ -1913,7 +1916,7 @@ function scrapePlaylistPage() {
   if (!ctxAlive()) return;
   const listId = currentListId();
   if (!listId) return;
-  if (!topicsSeeded || !isTrackedList(listId)) return;
+  if (!topicsSeeded || !progressSeeded || !isTrackedList(listId)) return;
   const surface = playlistSurface();
   if (!surface) return;
   const onPlaylistPage = location.pathname === "/playlist";
@@ -1928,9 +1931,13 @@ function scrapePlaylistPage() {
   const known = root && playlistRowsKnownIn(root);
   const title = scrapePlaylistTitle(surface, listId);
   const before = playlistScraped;
-  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0]];
-  if (known && before && before.edits === playlistRowEditCount && inputs.every((v, i) => v === before.inputs[i]))
-    return !!title;
+  const count = onPlaylistPage ? playlistHeaderCount(surface) : null;
+  const wholeList =
+    count !== null && !surface.querySelector(PLAYLIST_ROW_CONTINUATION) && !surface.querySelector(PLAYLIST_ALERTS);
+  const inputs = [root, listId, title, progressCache, renderers.length, renderers[0], count, wholeList];
+  if (known && before && !playlistRowsEdited && inputs.every((v, i) => v === before[i])) return !!title;
+  playlistRowsEdited = false;
+  playlistScraped = null;
 
   const seen = new Set();
   let videos = [];
@@ -1959,15 +1966,10 @@ function scrapePlaylistPage() {
     });
 
   const complete =
-    onPlaylistPage &&
-    !unreadable &&
-    playlistHeaderCount(surface) === videos.length &&
-    videos.every((v, i) => v.order === i + 1) &&
-    !surface.querySelector(PLAYLIST_ROW_CONTINUATION) &&
-    !surface.querySelector(PLAYLIST_ALERTS);
+    wholeList && !unreadable && count === videos.length && videos.every((v, i) => v.order === i + 1);
 
   const fresh = writePlaylistProgress(listId, videos, title, complete);
-  playlistScraped = !fresh && steady ? { inputs, edits: playlistRowEditCount } : null;
+  playlistScraped = !fresh && steady ? inputs : null;
   const readout = JSON.stringify([listId, videos, title, complete]);
   const settled = !fresh && !!title && readout === playlistScrapeReadout;
   playlistScrapeReadout = readout;
@@ -1990,6 +1992,7 @@ const playlistRowObserver = makeDecorateObserver(
     ctxAlive()
 );
 
+const READ_WHILE_LOADING_AFTER_MS = 1500;
 let scrapeHoldUntil = 0;
 window.addEventListener("popstate", () => {
   scrapeHoldUntil = Date.now() + 4000;
@@ -2004,9 +2007,12 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
       !ctxAlive()
     ) {
       playlistRowObserver.disconnect();
-      dropPlaylistRowsKnown();
+      const mayComeBack =
+        !listId && reworkEnabled && ctxAlive() && playlistRowsRootSeen && playlistRowsRootSeen.isConnected;
+      if (!mayComeBack) dropPlaylistRowsKnown();
       return true;
     }
+    if (document.readyState === "loading" && performance.now() < READ_WHILE_LOADING_AFTER_MS) return false;
     const settled = scrapePlaylistPage();
     if (reworkEnabled && location.pathname === "/playlist")
       playlistRowObserver.connect();
@@ -2021,6 +2027,7 @@ const scrapePlaylistPageWithRetry = makeBoundedRetry(
   3
 );
 
+document.addEventListener("DOMContentLoaded", scrapePlaylistPageWithRetry);
 window.addEventListener("popstate", scrapePlaylistPageWithRetry);
 window.addEventListener("yt-navigate-finish", scrapePlaylistPageWithRetry);
 
@@ -4007,8 +4014,6 @@ const mountLearningHomeWithRetry = makeBoundedRetry(
 window.addEventListener("popstate", mountLearningHome);
 window.addEventListener("yt-navigate-finish", mountLearningHome);
 
-const MAILROW_FLAG = "data-ytr-mailrow";
-
 function subsBrowse() {
   return document.querySelector('ytd-browse[page-subtype="subscriptions"]');
 }
@@ -4039,7 +4044,9 @@ function decorateSubscriptions() {
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
-    for (const top of tops) if (browse.contains(top) && dressSubsTop(top, ads.has(top) || !!top.closest(SUBS_AD_SLOTS))) done = false;
+    const anyAd = ads.size > 0;
+    for (const top of tops)
+      if (browse.contains(top) && dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
   }
   if (!document.getElementById(SUBS_HEADER_ID)) {
     mountSubsHeader(browse);
@@ -4094,9 +4101,11 @@ function dressSubsRow(row, top, shell) {
     const el = bylineTitleElement(byline);
     const title = bylineTitle(el);
     const fresh = [];
-    const known = byline.querySelector(".ytr-stars, .ytr-ovf");
-    const stars = known && byline.querySelector(".ytr-stars");
-    const ovf = known && byline.querySelector(".ytr-ovf");
+    let stars = null;
+    let ovf = null;
+    for (const child of byline.children)
+      if (child.classList.contains("ytr-stars")) stars ||= child;
+      else if (child.classList.contains("ytr-ovf")) ovf ||= child;
     if (stars && chan) drawSubsStars(stars, chan, name);
     else if (chan) fresh.push(buildStarControl(chan, name));
     if (!ovf) fresh.push(buildOverflowControl(inSavedRow(byline), title));
@@ -4115,13 +4124,8 @@ function dressSubsRow(row, top, shell) {
 function stampSubsRow(row, vid, chan) {
   const wasVid = row.getAttribute("data-ytr-vid");
   const wasChan = row.getAttribute("data-ytr-chan");
-  if (!vid && wasVid) {
-    row.removeAttribute("data-ytr-vid");
-    row.removeAttribute(MAILROW_FLAG);
-  } else if (vid !== wasVid) {
-    row.setAttribute("data-ytr-vid", vid);
-    row.setAttribute(MAILROW_FLAG, "1");
-  }
+  if (!vid && wasVid) row.removeAttribute("data-ytr-vid");
+  else if (vid !== wasVid) row.setAttribute("data-ytr-vid", vid);
   if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
   else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
   markSubsRow(row, vid, chan);
@@ -4142,7 +4146,7 @@ function markSubsRow(row, vid, chan) {
   applyReadState(row, vid);
   if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
     markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
-  const star = chan && String(starsCache[chan] || 0);
+  const star = chan && starsCache[chan] ? String(starsCache[chan]) : null;
   if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
 }
 
@@ -4829,12 +4833,19 @@ function restampBlocked(quiet) {
   const none = !reworkEnabled || !forms.any;
   for (const row of document.querySelectorAll("[data-ytr-blocked]"))
     if ((none || row.closest(BLOCK_EXCLUDED)) && !(homeLeft && hb.contains(row))) row.removeAttribute("data-ytr-blocked");
-  if (none) return;
+  if (none) {
+    for (const page of document.querySelectorAll(ROW_PAGES)) forgetStampedPage(page);
+    return;
+  }
+  const plain = location.pathname === "/" || location.pathname === "/watch";
+  const pages = [...document.querySelectorAll(ROW_PAGES)].filter(
+    (page) => !(homeLeft && page === hb) && !pageStampsHold(page, forms, plain)
+  );
   const asks = [];
   const waiting = [];
   const teach = [];
   const done = new Set();
-  if (hb && !homeLeft)
+  if (pages.includes(hb))
     for (const row of hb.querySelectorAll(HOME_ROW_TAG)) {
       const lockup = row.querySelector("yt-lockup-view-model");
       const only = !!lockup && holdsOnly(row, lockup);
@@ -4845,12 +4856,17 @@ function restampBlocked(quiet) {
         stampBlockedRow(lockup, key, forms, asks, waiting, teach, row);
       } else stampBlockedRow(row, own, forms, asks, waiting, teach);
     }
-  const plain = location.pathname === "/" || location.pathname === "/watch";
-  const rows = document.querySelectorAll(`:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)`);
-  for (const row of rows)
-    if (!done.has(row) && !(homeLeft && hb.contains(row)))
-      stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
-  if (!quiet) stampWaitingRows(asks, waiting, teach);
+  const unseen = togglesCache.hideWatchSuggestions === false ? "" : `:not(${HIDDEN_SUGGESTIONS})`;
+  const rows = `:is(${plain ? BLOCK_STAMP_ROWS : BLOCK_SWEEP_ROWS}):not(:is(${BLOCK_EXCLUDED}) *)${unseen}`;
+  const outside = document.querySelectorAll(`${rows}:not(:is(${ROW_PAGES}) *)`);
+  for (const found of [outside, ...pages.map((page) => page.querySelectorAll(rows))])
+    for (const row of found)
+      if (!done.has(row))
+        stampBlockedRow(row, row.getAttribute("data-ytr-chan") || blockRowChannelKey(row), forms, asks, waiting, teach);
+  if (quiet) return;
+  stampWaitingRows(asks, waiting, teach);
+  if (asks.length) return;
+  for (const page of pages) if (!page.hasAttribute("hidden")) noteStampedPage(page, forms, plain);
 }
 
 function blockedOnlyJoined(prev) {
@@ -4882,11 +4898,47 @@ function restampJoinedNames() {
 const RESTAMP_INPUT_ATTRIBUTES = [
   "href", "class", "id", "hidden", "page-subtype", "data-ytr-chan", "data-ytr-blocked",
 ];
+const RESTAMP_INPUTS = {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: RESTAMP_INPUT_ATTRIBUTES,
+};
 let blockedSweepTimer = null;
 let pageChangedSinceRestamp = false;
 let restampedPath = null;
 let restampedEnabled = null;
 let restampedBlocked = null;
+const ROW_PAGES = "ytd-browse, ytd-watch-flexy";
+const HIDDEN_SUGGESTIONS = ":is(#related, ytd-watch-next-secondary-results-renderer) *";
+const stampedPages = new WeakMap();
+
+function forgetStampedPage(page) {
+  const stamped = stampedPages.get(page);
+  if (stamped) stamped.observer.disconnect();
+  stampedPages.delete(page);
+}
+
+function noteStampedPage(page, forms, plain) {
+  forgetStampedPage(page);
+  const stamped = { forms, plain, toggles: togglesCache, changed: false };
+  stamped.note = (records) => {
+    if (records.every((rec) => rec.target === page && rec.attributeName === "hidden")) return;
+    stamped.changed = true;
+    stamped.observer.disconnect();
+  };
+  stamped.observer = new MutationObserver(stamped.note);
+  stamped.observer.observe(page, RESTAMP_INPUTS);
+  stampedPages.set(page, stamped);
+}
+
+function pageStampsHold(page, forms, plain) {
+  const stamped = stampedPages.get(page);
+  if (!stamped || stamped.forms !== forms || stamped.toggles !== togglesCache || (stamped.plain && !plain)) return false;
+  stamped.note(stamped.observer.takeRecords());
+  return !stamped.changed;
+}
+
 const restampInputObserver = new MutationObserver(() => {
   pageChangedSinceRestamp = true;
   restampInputObserver.disconnect();
@@ -4897,12 +4949,7 @@ function watchRestampInputs() {
   restampedPath = location.pathname;
   restampedEnabled = reworkEnabled;
   restampedBlocked = blockedCache;
-  restampInputObserver.observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: RESTAMP_INPUT_ATTRIBUTES,
-  });
+  restampInputObserver.observe(document, RESTAMP_INPUTS);
 }
 
 function restampInputsChanged() {
@@ -5421,8 +5468,7 @@ function isVisibleHeaderCandidate(el) {
   if (!el || el.closest("ytd-browse[hidden], [hidden]")) return false;
   const browse = el.closest("ytd-browse[page-subtype]");
   if (browse && browse.getAttribute("page-subtype") !== "playlist") return false;
-  if (el.offsetParent !== null || el.getClientRects().length) return true;
-  return getComputedStyle(el).display === "contents";
+  return el.checkVisibility() || getComputedStyle(el).display === "contents";
 }
 
 function playlistActionRow() {
@@ -5818,7 +5864,7 @@ function removePlaylistAdd() {
 function isPlaylistAddWrapLive(wrap) {
   if (!wrap || !document.contains(wrap)) return false;
   if (!isVisibleHeaderCandidate(wrap.parentElement)) return false;
-  if (wrap.offsetParent === null && !wrap.getClientRects().length) return false;
+  if (!wrap.checkVisibility()) return false;
   const row = playlistActionRow();
   if (!row) return false;
   return row.matches(PLAYLIST_HEADER_ROOTS)
@@ -7077,6 +7123,7 @@ let starsSelfWrite = false;
 function normalizeChannelKey(href) {
   if (!href) return null;
   if (/^\/@[\w.-]+$/.test(href)) return href.slice(1).toLowerCase();
+  if (/^\/channel\/UC[\w-]+$/.test(href)) return href.slice(9);
   let path = href;
   try {
     path = new URL(href, location.origin).pathname;
@@ -7163,7 +7210,7 @@ function fillStars(stars) {
       );
   }
   stars.append(fiveStars.cloneNode(true));
-  paintStars(stars);
+  if (starRatings.get(stars).rating) paintStars(stars);
 }
 
 function paintStars(stars) {
@@ -8031,7 +8078,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
         document.documentElement.removeAttribute("data-ytr-peek-view");
         const STAMPS = [
           "data-ytr-blocked", "data-ytr-chan", "data-ytr-vid", "data-ytr-read",
-          "data-ytr-mailrow", "data-ytr-star", "data-ytr-archived", "data-ytr-saved",
+          "data-ytr-star", "data-ytr-archived", "data-ytr-saved",
         ];
         document
           .querySelectorAll(STAMPS.map((a) => "[" + a + "]").join(","))

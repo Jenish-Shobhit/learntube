@@ -1640,12 +1640,10 @@ html.yt-rework ytd-browse[page-subtype="subscriptions"] #ytr-subs-header .ytr-vi
 }
 
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model:not([data-ytr-star]),
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="0"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="1"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="2"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] yt-lockup-view-model[data-ytr-star="3"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer:not([data-ytr-star]),
-html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="0"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="1"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="2"],
 html.yt-rework[data-ytr-vip] ytd-browse[page-subtype="subscriptions"] ytd-rich-item-renderer[data-ytr-star="3"] {
