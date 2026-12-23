@@ -527,17 +527,18 @@ function jsonBytes(v) {
 }
 
 function fingerprint(value) {
-  const str = canonJSON(value);
+  const text = JSON.stringify(value);
   const known = fingerprint.known || (fingerprint.known = new Map());
-  if (known.has(str)) return known.get(str);
+  if (known.has(text)) return known.get(text);
+  const str = canonJSON(value);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   if (known.size > 3) known.clear();
-  known.set(str, (h >>> 0).toString(36));
-  return known.get(str);
+  known.set(text, (h >>> 0).toString(36));
+  return known.get(text);
 }
 
 function mirrorTag(settings) {
