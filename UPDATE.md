@@ -327,6 +327,22 @@ gh release create v<version> learntube-<version>.zip --title "v<version>" --note
 
 ## Shipped so far
 
+- **v1.3.7** (23 December 2026) — The same extension as v1.3.6 with a new number, and the first version that
+  GitHub sends to the Chrome Web Store itself once it is approved. The store had v1.2.70 until now, so this
+  is what is new for people who installed LearnTube there:
+
+  - **Organize a course** — drag lectures, playlists and topics by their dots, or use **Organize ▾** to sort a
+    playlist, move it or remove it with **Undo**. Continue, Previous, Next, Up next and autoplay follow your
+    order.
+  - **Videos open at once** — a clicked video shows its place, title and picture while YouTube loads the rest.
+  - **Faster pages** — LearnTube's own work on a page load, from v1.2.70: Subscriptions 26.9 to 15.0 ms, a
+    playlist page 47.8 to 8.4 ms, a lecture page 15.6 to 11.1 ms, Home 8.4 to 6.9 ms.
+  - **YouTube's new watch page** — its new column of buttons no longer covers the fullscreen button or
+    **Next lecture**, and holiday logos no longer show through the LearnTube wordmark.
+  - **Blocking** — **Block this channel** stays inside YouTube's menu, blocked channels are listed by name, and a
+    reused Home card no longer leaves an empty gap.
+
+  Permissions are unchanged, so Chrome asks for nothing new. Tested on the real YouTube signed out only.
 - **v1.3.6** (23 December 2026; released as `v1.3.6`) — Every page opens with less work, Subscriptions and
   playlists most, and the numbers now live in the repository. **Subscriptions:** LearnTube's controls are
   made for the first 24 videos and for rows within about a screen and a half of view; the rest are made as
