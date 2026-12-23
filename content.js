@@ -6733,17 +6733,19 @@ function courseRows(ctx) {
   return courseRowsKnown;
 }
 
+let courseIndexFor = [];
+let courseIndexKnown = -1;
+
 function courseIndexOf(rows) {
   const cur = currentWatchVideoId();
   if (!cur) return -1;
   const list = currentListId();
-  if (list) {
-    const exact = rows.findIndex(
-      (r) => r.video.id === cur && r.listId === list
-    );
-    if (exact >= 0) return exact;
-  }
-  return rows.findIndex((r) => r.video.id === cur);
+  const inputs = [rows, cur, list];
+  if (inputs.every((v, i) => v === courseIndexFor[i])) return courseIndexKnown;
+  courseIndexFor = inputs;
+  courseIndexKnown = list ? rows.findIndex((r) => r.video.id === cur && r.listId === list) : -1;
+  if (courseIndexKnown < 0) courseIndexKnown = rows.findIndex((r) => r.video.id === cur);
+  return courseIndexKnown;
 }
 
 function courseSpot(ctx) {
