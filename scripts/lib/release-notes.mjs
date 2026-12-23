@@ -1,4 +1,4 @@
-const startsBlock = (line) => /^\s*([-*|#>]|\d+\.\s|```)/.test(line);
+const startsBlock = (line) => /^\s*([-*+]\s|#{1,6}\s|\d+\.\s|[|>]|```)/.test(line);
 
 export function logEntry(log, version) {
   const lines = log.split("\n");

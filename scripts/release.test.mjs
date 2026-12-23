@@ -341,8 +341,8 @@ test("the store's own error is shown and fails the job", async () => {
 });
 
 test("release notes come from UPDATE.md's entry", () => {
-  const log = "## Shipped so far\n\n- **v9.9.9** (1 May 2027) — One line\n  goes on, see [this](docs/A.md) by @someone and `@code`.\n  - a point\n\n  More.\n- **v9.9.8** — Old\n";
-  assert.equal(logEntry(log, "9.9.9"), "One line goes on, see [this](docs/A.md) by @someone and `@code`.\n- a point\n\nMore.");
+  const log = "## Shipped so far\n\n- **v9.9.9** (1 May 2027) — One line\n  goes on, see [this](docs/A.md) by @someone and `@code`.\n  - a point\n    **bold** and\n    #12\n\n  More.\n- **v9.9.8** — Old\n";
+  assert.equal(logEntry(log, "9.9.9"), "One line goes on, see [this](docs/A.md) by @someone and `@code`.\n- a point **bold** and #12\n\nMore.");
   assert.equal(logEntry(log, "9.9"), "");
   assert.equal(logEntry(log, "9.9.8"), "Old");
   const notes = releaseNotes({ log, version: "9.9.9", repository: "me/app", server: "https://github.com", zip: "a.zip", sha256: "s", runUrl: "u" });
