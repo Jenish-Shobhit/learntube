@@ -254,6 +254,20 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
+- **v1.3.4** (23 December 2026; not released yet) — Changing pages is much lighter, and the playlist button
+  no longer slows a playlist page down. LearnTube used to check every row again on each page change; now
+  a page's rows are checked again only when that page changed, and a course's rows are kept while you
+  visit another page. Steps for leaving a page and coming back, v1.3.0 to v1.3.4: playlist 57,304 to
+  988, lecture 18,964 to 1,111, Home 4,882 to 469, Home feed 6,545 to 504, Subscriptions 59,996 to 410.
+  Placing the playlist button made Chrome lay the whole page out about ten times per load; it now does
+  so zero times. Loading, usual and worst of three runs against v1.3.0: playlist and lecture pages 6
+  times less work, Home feed 7, Home 5, Subscriptions 4 (2 in the worst run). Not five times lower:
+  saving (the progress of a course is still saved at once, so that none is lost), the size of the files,
+  and some lookups and writes. A Subscriptions row no longer gets two marks that nothing used. A course
+  is read once the page is parsed, or after a second and a half on a slow page. `npm run count` covers
+  page changes, idle time, playback, saving, forced layouts and memory, next to v1.3.0. Checked against
+  v1.3.3 with random feeds, playlists and page changes, by a separate review that tried to break it, and
+  on the real site signed out. Signed-in pages were not checked.
 - **v1.3.3** (23 December 2026; not released yet) — LearnTube's script does much less work, and an
   empty gap on Home is fixed. A row is read once, and again only when it is new or changed; a
   course's rows are kept until they change; the size of a synced item is counted by Chrome's own code.

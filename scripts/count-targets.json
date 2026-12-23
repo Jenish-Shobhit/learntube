@@ -1,7 +1,7 @@
 {
   "subscriptions": {
-    "load": 41000,
-    "lookups": 3100,
+    "load": 79000,
+    "lookups": 4100,
     "writes": 3000,
     "storage": 6,
     "elements": 1400,
