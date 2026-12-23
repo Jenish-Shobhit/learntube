@@ -126,6 +126,22 @@ export function stage(dir, manifest = readManifest()) {
   return files;
 }
 
+export function stageZip(zipPath, dir, manifest = readManifest()) {
+  mkdirSync(dir, { recursive: true });
+  execFileSync("unzip", ["-q", path.resolve(zipPath), "-d", dir], { stdio: ["ignore", "inherit", "inherit"] });
+  const expected = shippedFiles(manifest);
+  const found = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory())
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join("/"));
+  return [
+    ...expected.filter((f) => !found.includes(f)).map((f) => `the zip is missing ${f}`),
+    ...found.filter((f) => !expected.includes(f)).map((f) => `the zip has a file that should not ship: ${f}`),
+    ...expected
+      .filter((f) => found.includes(f) && !readFileSync(path.join(dir, f)).equals(readFileSync(path.join(ROOT, f))))
+      .map((f) => `${f} in the zip differs from the one in this commit`),
+  ];
+}
+
 export async function stageRef(ref, dest) {
   const git = (...a) => execFileSync("git", a, { cwd: ROOT, maxBuffer: 1 << 30 });
   const commit = git("rev-parse", "--verify", `${ref}^{commit}`).toString().trim();

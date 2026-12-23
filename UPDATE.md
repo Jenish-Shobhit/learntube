@@ -20,6 +20,10 @@ npm test    # lint, manifest/permission/package checks, then a smoke test in a r
 `npm test` never opens the real YouTube (the smoke test answers every request with an empty stub
 page), so it does not replace the walk-through in step 4.
 
+CI builds the zip once and runs that smoke test on that exact file; both the zip and its sha256 are on the
+run's page under **Artifacts** for 35 days. Building the same code again gives a different sha256, so use
+that file rather than a new one. To test a zip yourself: `npm run smoke -- --zip dist/learntube-<version>.zip`.
+
 Comments are not allowed in the code. `npm run lint` fails on any comment in a `.js`, `.mjs` or
 `.css` file (a shebang on line 1 is fine), and `npm run check` fails on an HTML comment in
 `popup.html` or a CSS comment in its `<style>` block. An `eslint-disable` or `stylelint-disable`
@@ -114,7 +118,9 @@ npm run branches    # every local branch and worktree: does it merge cleanly, an
 
 ## 2. Bump the version
 In `manifest.json`, raise `"version"` — e.g. `1.1.0` → `1.1.1` for a fix, `1.2.0` for a feature.
-The store **rejects** an upload whose version isn't higher than the live one.
+The store **rejects** an upload whose version isn't higher than the live one. CI fails a pull request
+that changes a file that ships without raising the version; one that changes only docs, scripts or
+workflows needs no bump.
 
 ## 3. Rebuild the ZIP
 From the repo root, package **only** the runtime set (replace `<version>`):
@@ -258,7 +264,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.3.6** (23 December 2026; not released yet) — Every page opens with less work, Subscriptions and
+- **v1.3.6** (23 December 2026; released as `v1.3.6`) — Every page opens with less work, Subscriptions and
   playlists most, and the numbers now live in the repository. **Subscriptions:** LearnTube's controls are
   made for the first 24 videos and for rows within about a screen and a half of view; the rest are made as
   you scroll to them. Before, a feed whose rows arrived before your saved data was gone over twice.

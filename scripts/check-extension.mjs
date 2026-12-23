@@ -51,6 +51,38 @@ function compareVersions(a, b) {
   return 0;
 }
 
+function checkVersionAgainst(base) {
+  const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const version = parseVersion(manifest.version);
+  if (!version) return;
+  let baseVersion;
+  let changed;
+  try {
+    baseVersion = JSON.parse(git("show", `${base}:manifest.json`)).version;
+    const shipped = new Set(shippedFiles(manifest));
+    changed = git("diff", "--name-only", "--no-renames", base, "HEAD").split("\n").filter((f) => shipped.has(f));
+  } catch (e) {
+    fail(`couldn't compare the version with ${base}: ${String(e.message).split("\n")[0]}`, "manifest.json");
+    return;
+  }
+  const baseParts = parseVersion(baseVersion);
+  if (!baseParts) {
+    fail(`the version in ${base}, ${JSON.stringify(baseVersion)}, is not a Chrome version, so this one can't be compared with it`, "manifest.json");
+    return;
+  }
+  const order = compareVersions(version, baseParts);
+  if (order < 0) {
+    fail(`manifest version went down: ${baseVersion} -> ${manifest.version}. The Web Store rejects an upload that isn't higher than the live one.`, "manifest.json");
+  } else if (order === 0 && changed.length) {
+    fail(
+      `files that ship changed (${changed.join(", ")}) but the version is still ${manifest.version}. Raise "version" in manifest.json (UPDATE.md, step 2).`,
+      "manifest.json"
+    );
+  } else {
+    console.log(`Version: ${baseVersion} -> ${manifest.version}; files that ship and changed: ${changed.join(", ") || "none"}`);
+  }
+}
+
 if (manifest) {
   if (manifest.manifest_version !== 3) {
     fail(`manifest_version must be 3 (found ${JSON.stringify(manifest.manifest_version)})`, "manifest.json");
@@ -193,29 +225,9 @@ if (manifest) {
   }
 
   const base = process.env.BASE_SHA;
-  if (base && parseVersion(manifest.version)) {
-    const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    try {
-      const baseVersion = JSON.parse(git("show", `${base}:manifest.json`)).version;
-      const baseParts = parseVersion(baseVersion);
-      if (baseParts) {
-        const cmp = compareVersions(parseVersion(manifest.version), baseParts);
-        if (cmp < 0) {
-          fail(`manifest version went down: ${baseVersion} -> ${manifest.version}. The Web Store rejects an upload that isn't higher than the live one.`, "manifest.json");
-        } else if (cmp === 0) {
-          const shipped = new Set(shippedFiles(manifest));
-          const changed = git("diff", "--name-only", base, "HEAD").split("\n").filter((f) => shipped.has(f));
-          if (changed.length) {
-            warn(
-              `shipped files changed (${changed.join(", ")}) but the version is still ${manifest.version}. Fine if this isn't a release; bump it before uploading (UPDATE.md, step 2).`,
-              "manifest.json"
-            );
-          }
-        }
-      }
-    } catch (e) {
-      warn(`couldn't compare the version with ${base}: ${String(e.message).split("\n")[0]}`);
-    }
+  if (base) checkVersionAgainst(base);
+  else if (process.env.GITHUB_EVENT_NAME === "pull_request") {
+    fail("BASE_SHA is not set, so this pull request's version can't be compared with the branch it targets", "manifest.json");
   }
 }
 
