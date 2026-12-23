@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -41,20 +42,75 @@ jobs:
       - name: Lint CSS
         run: npm run lint:css
 
-      # The version check compares against the commit the pull request targets.
-      - name: Fetch the base commit
+      # In a pull request the checkout is GitHub's test merge, whose first
+      # parent is the exact commit of the branch it targets.
+      - name: Find the commit to compare the version with
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+        run: echo "BASE_SHA=$(git rev-parse --verify HEAD^1)" >> "$GITHUB_ENV"
 
-      - name: Check manifest, popup, permissions and package list
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Check manifest, popup, permissions and version
         run: npm run check
 
+  # The zip is built here and nowhere else: a second build of the same code has
+  # a different sha256. This job installs nothing, so no dev tool can touch it.
+  package:
+    name: Build the zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      zip: ${{ steps.package.outputs.zip }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Build the zip
+        id: package
+        run: npm run package
+
+      # archive: false keeps the file as it is, so the download is the zip
+      # itself and GitHub's digest for it is the zip's own sha256.
+      - name: Upload the zip
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/${{ steps.package.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 35
+
+      - name: Upload its sha256
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/${{ steps.package.outputs.zip }}.sha256
+          archive: false
+          if-no-files-found: error
+          retention-days: 35
+
+      - name: Check that GitHub stored the same bytes
+        env:
+          BUILT: ${{ steps.package.outputs.sha256 }}
+          STORED: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          echo "built  $BUILT"
+          echo "stored $STORED"
+          if [ -z "$BUILT" ] || [ "${STORED#sha256:}" != "$BUILT" ]; then
+            echo "::error::The uploaded zip is not the zip that was built."
+            exit 1
+          fi
+
   smoke:
-    name: Package and browser smoke test
+    name: Browser smoke test of the zip
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -70,33 +126,33 @@ jobs:
       - name: Install dev tools
         run: npm ci --ignore-scripts
 
-      - name: Build the package
-        id: package
-        run: npm run package
-
-      # The unpacked folder is uploaded, so the download is itself a zip with
-      # manifest.json at its root: unzip it and "Load unpacked" to try the
-      # exact build this run tested.
-      - name: Upload the package
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Download the zip
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: learntube-${{ steps.package.outputs.version }}-${{ github.sha }}
-          path: dist/unpacked/
-          if-no-files-found: error
-          retention-days: 14
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: tested
+          skip-decompress: true
+
+      - name: Check it is the zip that was built
+        env:
+          ZIP: ${{ needs.package.outputs.zip }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+        run: echo "$SHA256  tested/$ZIP" | sha256sum --check --strict
 
       - name: Install Chromium
         run: npx playwright install --with-deps --no-shell chromium
 
-      - name: Load it in Chromium and exercise it
-        run: npm run smoke
+      - name: Load the zip in Chromium and exercise it
+        env:
+          ZIP: ${{ needs.package.outputs.zip }}
+        run: npm run smoke -- --zip "tested/$ZIP"
 
   # The one required check. It fails unless every job above succeeded; a
   # skipped or cancelled job does not count as a pass.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [static, smoke]
+    needs: [static, package, smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

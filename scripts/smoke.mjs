@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { readManifest, stage } from "./lib/extension.mjs";
+import { readManifest, stage, stageZip } from "./lib/extension.mjs";
 
 const ORIGIN = "https://www.youtube.com";
 const STUB =
@@ -105,6 +106,7 @@ const MASTER_CLASS = "yt-rework";
 const MASTER_TOGGLE = "#master-toggle";
 const TIMEOUT = 15_000;
 
+const { values: options } = parseArgs({ options: { zip: { type: "string" } } });
 const manifest = readManifest();
 const problems = [];
 const ok = (msg) => console.log(`  ok  ${msg}`);
@@ -119,8 +121,10 @@ const extensionDir = path.join(tmp, "extension");
 const profileDir = path.join(tmp, "profile");
 let context;
 
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
 function idFromPath(dir) {
-  const hex = createHash("sha256").update(dir).digest("hex").slice(0, 32);
+  const hex = sha256(dir).slice(0, 32);
   return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
 }
 
@@ -165,7 +169,12 @@ function watch(page, label) {
 }
 
 async function run() {
-  stage(extensionDir, manifest);
+  if (options.zip) {
+    const found = stageZip(options.zip, extensionDir, manifest);
+    for (const message of found) problem(message);
+    if (found.length) return;
+    ok(`the zip holds exactly the files this commit ships (sha256 ${sha256(readFileSync(options.zip))})`);
+  } else stage(extensionDir, manifest);
 
   context = await chromium.launchPersistentContext(profileDir, {
     channel: "chromium",
@@ -842,7 +851,7 @@ const deadline = setTimeout(() => {
 }, 120_000);
 
 try {
-  console.log(`Smoke test: ${manifest.name} ${manifest.version}`);
+  console.log(`Smoke test: ${manifest.name} ${manifest.version}, from ${options.zip || "the working files"}`);
   await run();
 } catch (e) {
   problem(e.message);
