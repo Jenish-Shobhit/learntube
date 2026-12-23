@@ -4615,7 +4615,7 @@ function clearSubsAd(row) {
   const chan = row.getAttribute("data-ytr-chan");
   if (!vid && !chan) return false;
   if ((!vid || vid === subsRowVideoId(row)) && (!chan || chan === subsRowChannelKey(row))) return false;
-  stampSubsRow(row, null, null);
+  stampSubsRow(row, null, null, subsMarksOf(null, null));
   removeRowControls(row, ".ytr-stars, .ytr-ovf");
   return true;
 }
@@ -4624,8 +4624,9 @@ function dressSubsRow(row, top, shell) {
   const vid = subsRowVideoId(row);
   const links = row.querySelectorAll(CHANNEL_LINKS);
   const chan = channelKeyOf(row, links);
-  let changed = stampSubsRow(row, vid, chan);
-  if (shell && stampSubsRow(shell, vid, chan)) changed = true;
+  const marks = subsMarksOf(vid, chan);
+  let changed = stampSubsRow(row, vid, chan, marks);
+  if (shell && stampSubsRow(shell, vid, chan, marks)) changed = true;
   const byline = subsRowByline(row);
   let waiting = (!vid || !byline) && !row.querySelector(SUBS_SHORTS_LOCKUP);
   if (byline) {
@@ -4640,7 +4641,7 @@ function dressSubsRow(row, top, shell) {
       else if (child.classList.contains("ytr-ovf")) ovf ||= child;
     if (stars && chan) drawSubsStars(stars, chan, name);
     else if (chan) fresh.push(buildStarControl(chan, name));
-    if (!ovf) fresh.push(buildOverflowControl(inSavedRow(byline), title));
+    if (!ovf) fresh.push(buildOverflowControl(shell ? marks.saved : inSavedRow(byline), title));
     else if (ovf.firstElementChild && (shell || byline.closest(SUBS_ROW_TAGS) === row))
       titleOvfButton(ovf.firstElementChild, title, inSavedRow(byline));
     if (fresh.length) {
@@ -4653,15 +4654,35 @@ function dressSubsRow(row, top, shell) {
   return changed;
 }
 
-function stampSubsRow(row, vid, chan) {
+function subsMarksOf(vid, chan) {
+  return {
+    read: !!readCache[vid],
+    archived: !!archivedCache[vid],
+    star: chan && starsCache[chan] ? String(starsCache[chan]) : null,
+    saved: !!vid && savedIndex().has(vid),
+  };
+}
+
+function stampNewSubsRow(row, vid, chan, marks) {
+  if (vid) row.setAttribute("data-ytr-vid", vid);
+  if (chan) row.setAttribute("data-ytr-chan", chan);
+  if (marks.read) row.setAttribute("data-ytr-read", "1");
+  if (marks.archived) row.setAttribute("data-ytr-archived", "1");
+  if (marks.star) row.setAttribute("data-ytr-star", marks.star);
+  if (marks.saved) applySavedState(row, vid);
+  return !!(vid || chan);
+}
+
+function stampSubsRow(row, vid, chan, marks) {
   const wasVid = row.getAttribute("data-ytr-vid");
   const wasChan = row.getAttribute("data-ytr-chan");
+  if (!wasVid && !wasChan) return stampNewSubsRow(row, vid, chan, marks);
   if (!vid && wasVid) row.removeAttribute("data-ytr-vid");
   else if (vid !== wasVid) row.setAttribute("data-ytr-vid", vid);
   if (!chan && wasChan) row.removeAttribute("data-ytr-chan");
   else if (chan !== wasChan) row.setAttribute("data-ytr-chan", chan);
-  markSubsRow(row, vid, chan);
-  if (savedIndex().size || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
+  markSubsRow(row, marks);
+  if (marks.saved || row.hasAttribute(SAVED_ROW_ATTR)) applySavedState(row, vid);
   if (vid === wasVid && chan === wasChan) return false;
   if ((wasVid && vid !== wasVid) || (wasChan && chan !== wasChan)) closeOverflowMenuIn(row);
   if (wasChan && !chan) removeRowControls(row, ".ytr-stars");
@@ -4674,12 +4695,11 @@ function markRow(row, name, value) {
   } else row.removeAttribute(name);
 }
 
-function markSubsRow(row, vid, chan) {
-  applyReadState(row, vid);
-  if (!!archivedCache[vid] !== row.hasAttribute("data-ytr-archived"))
-    markRow(row, "data-ytr-archived", archivedCache[vid] && "1");
-  const star = chan && starsCache[chan] ? String(starsCache[chan]) : null;
-  if (star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", star);
+function markSubsRow(row, marks) {
+  if (marks.read !== row.hasAttribute("data-ytr-read")) markRow(row, "data-ytr-read", marks.read && "1");
+  if (marks.archived !== row.hasAttribute("data-ytr-archived"))
+    markRow(row, "data-ytr-archived", marks.archived && "1");
+  if (marks.star !== row.getAttribute("data-ytr-star")) markRow(row, "data-ytr-star", marks.star);
 }
 
 function refreshSubsRows(browse) {
@@ -4689,7 +4709,7 @@ function refreshSubsRows(browse) {
   for (const row of browse.querySelectorAll("[data-ytr-vid], [data-ytr-chan]")) {
     const star = row.getAttribute("data-ytr-star");
     const chan = row.getAttribute("data-ytr-chan");
-    markSubsRow(row, row.getAttribute("data-ytr-vid"), chan);
+    markSubsRow(row, subsMarksOf(row.getAttribute("data-ytr-vid"), chan));
     if (star === row.getAttribute("data-ytr-star")) continue;
     const stars = row.querySelector(".ytr-stars");
     if (stars) drawSubsStars(stars, chan, subsRowChannelName(row));
@@ -4756,12 +4776,12 @@ function makeFeedWatch(rowTags, observable, pass) {
   const changed = new Set();
   let browse = null;
   let timer = 0;
+  const topRows = `:is(${rowTags}):not(:is(${rowTags}) *)`;
   const addRows = (node) => {
-    let top = null;
     if (node.localName === HOME_ROW_TAG) changed.add(node);
     else if (node.nodeType === 1 && node.matches(rowTags)) changed.add(node);
     else if (node.firstElementChild)
-      for (const row of node.querySelectorAll(rowTags)) if (!top || !top.contains(row)) changed.add((top = row));
+      for (const row of node.querySelectorAll(topRows)) changed.add(row);
   };
   const note = (records) => {
     let target = null;
@@ -6491,9 +6511,10 @@ const READ_CAP = 5000;
 let readCache = {};
 
 function subsRowVideoId(row) {
-  let a = row.querySelector("a:is(#video-title-link, #thumbnail)[href]");
-  if (a && a.id !== "video-title-link") a = row.querySelector("a#video-title-link[href]") || a;
-  if (!a) a = row.querySelector('a[href*="watch"]');
+  const a =
+    rowPartWithId(row, "video-title-link", "a:is(#video-title-link)[href]") ||
+    rowPartWithId(row, "thumbnail", "a:is(#thumbnail)[href]") ||
+    row.querySelector('a[href*="watch"]');
   return videoIdFromHref(a && a.getAttribute("href"));
 }
 
@@ -7761,39 +7782,44 @@ const starsNearby = new IntersectionObserver(
 function buildStarControl(chan, name) {
   if (!emptyStars) emptyStars = makeEl("span", { className: "ytr-stars", attrs: { role: "group" } });
   const stars = emptyStars.cloneNode(true);
-  drawSubsStars(stars, chan, name);
+  const rating = starsCache[chan] || 0;
+  starRatings.set(stars, { chan, rating, named: !!name });
+  stars.setAttribute("aria-label", starsLabel(name, rating));
   starsNearby.observe(stars);
   return stars;
 }
 
 let emptyStars = null;
-let fiveStars = null;
+const fiveStars = new Map();
 
 function fillStars(stars) {
   starsNearby.unobserve(stars);
   if (stars.firstChild) return;
-  if (!fiveStars) {
-    fiveStars = document.createDocumentFragment();
-    for (let i = 1; i <= 5; i++)
-      fiveStars.append(
-        makeEl("button", {
-          className: "ytr-star",
-          text: "★",
-          attrs: {
-            type: "button",
-            "data-star": i,
-            "aria-label": i + (i > 1 ? " stars" : " star"),
-            "aria-pressed": "false",
-          },
-        })
-      );
-  }
-  stars.append(fiveStars.cloneNode(true));
-  if (starRatings.get(stars).rating) paintStars(stars);
+  const { rating } = starRatings.get(stars);
+  if (!fiveStars.has(rating)) fiveStars.set(rating, buildFiveStars(rating));
+  stars.append(fiveStars.get(rating).cloneNode(true));
 }
 
-function paintStars(stars) {
-  const rating = starRatings.get(stars).rating;
+function buildFiveStars(rating) {
+  const five = document.createDocumentFragment();
+  for (let i = 1; i <= 5; i++)
+    five.append(
+      makeEl("button", {
+        className: "ytr-star",
+        text: "★",
+        attrs: {
+          type: "button",
+          "data-star": i,
+          "aria-label": i + (i > 1 ? " stars" : " star"),
+          "aria-pressed": "false",
+        },
+      })
+    );
+  paintStars(five, rating);
+  return five;
+}
+
+function paintStars(stars, rating) {
   for (const b of stars.children) {
     const filled = Number(b.dataset.star) <= rating;
     b.classList.toggle("is-filled", filled);
@@ -7801,14 +7827,17 @@ function paintStars(stars) {
   }
 }
 
+function starsLabel(name, rating) {
+  return (name ? "Rate " + name : "Rate this creator") + (rating ? ": " + rating + " of 5 stars" : ": not rated");
+}
+
 function drawSubsStars(stars, chan, name) {
   const rating = starsCache[chan] || 0;
   const was = starRatings.get(stars);
   if (was && was.named && was.chan === chan && was.rating === rating) return;
   starRatings.set(stars, { chan, rating, named: !!name });
-  const who = name ? "Rate " + name : "Rate this creator";
-  markRow(stars, "aria-label", who + (rating ? ": " + rating + " of 5 stars" : ": not rated"));
-  if (!was || was.rating !== rating) paintStars(stars);
+  markRow(stars, "aria-label", starsLabel(name, rating));
+  if (!was || was.rating !== rating) paintStars(stars, rating);
 }
 
 let ovfTemplate = null;
@@ -7825,7 +7854,8 @@ function buildOverflowControl(saved, title) {
     );
   }
   const wrap = ovfTemplate.cloneNode(true);
-  titleOvfButton(wrap.firstChild, title, saved);
+  ovfTitles.set(wrap.firstChild, title);
+  wrap.firstChild.setAttribute("aria-label", ovfButtonName(title, saved));
   return wrap;
 }
 
