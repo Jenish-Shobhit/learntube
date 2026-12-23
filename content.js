@@ -1368,6 +1368,7 @@ const SAVED_UNTITLED = "Saved video";
 
 let savedCache = {};
 let savedSeeded = false;
+let localAnswered = false;
 let savedIndexFor = null;
 let savedIndexMap = new Map();
 let savedMissingFor = [];
@@ -4582,6 +4583,7 @@ const subsRowsNearby = new IntersectionObserver(
       subsFeed.again(top);
     }
     decorateSubscriptions();
+    if (subsFeed.waiting()) decorateSubscriptionsWithRetry();
   },
   { rootMargin: "150% 0px" }
 );
@@ -4605,7 +4607,7 @@ function subsObservable() {
 }
 
 function decorateSubscriptions() {
-  if (!savedSeeded) return true;
+  if (!localAnswered) return true;
   const browse = reworkEnabled ? subsBrowse() : null;
   if (!browse) subsFeed.watch(null);
   if (!browseLive(browse, SUBS_PATH)) return true;
@@ -4618,7 +4620,10 @@ function decorateSubscriptions() {
     refreshSubsRows(browse);
   let done = true;
   const tops = subsFeed.take(vipFilterOn && subsRowsLeft);
-  if (vipFilterOn) subsRowsLeft = false;
+  if (vipFilterOn && subsRowsLeft) {
+    subsRowsLeft = false;
+    subsRowsNearby.disconnect();
+  }
   if (tops.length) {
     const ads = new Set();
     for (const ad of browse.querySelectorAll(SUBS_AD_SLOTS)) ads.add(topRow(ad, SUBS_ROW_TAGS));
@@ -4626,6 +4631,7 @@ function decorateSubscriptions() {
     for (const top of tops) {
       if (!browse.contains(top) || subsRowCanWait(top)) continue;
       if (dressSubsTop(top, anyAd && (ads.has(top) || !!top.closest(SUBS_AD_SLOTS)))) done = false;
+      if (subsRowsReached.has(top) || !top.hasAttribute("data-ytr-vid")) continue;
       subsRowsReached.add(top);
       if (!top.hasAttribute("data-ytr-archived")) subsRowsShown++;
     }
@@ -4799,6 +4805,7 @@ const decorateSubscriptionsWithRetry = makeBoundedRetry(
   () => {
     const browse = onSearchRoute() ? null : subsBrowse();
     if (browseLive(browse, SUBS_PATH)) return decorateSubscriptions() ? "idle" : false;
+    subsRowsShown = 0;
     stopVipLoad();
     dropArchiveToast();
     if (onSearchRoute()) return true;
@@ -5476,7 +5483,10 @@ const reusedHomeObserver = new MutationObserver((records) => {
   if (!homeFeedOwed || !reworkEnabled || onSearchRoute()) return;
   homeFeedOwed = false;
   const forms = blockedNameForms();
-  if (forms.any) stampBlockedPages([page], hb, forms, false, false);
+  if (!forms.any) return;
+  askHiddenHome = true;
+  stampBlockedPages([page], page, forms, true, true);
+  askHiddenHome = false;
 });
 
 function oweHomeFeed(hb) {
@@ -8631,11 +8641,12 @@ chrome.storage.sync.get(SYNC_KEYS.concat(LEGACY_KEY), (res) => {
   }
   redirectShorts();
   rewatchShortsOnly();
+  if (!localAnswered) reapplyBlockedSweep();
   startOnPage();
 });
 
 function startOnPage() {
-  if (!topicsSeeded || !savedSeeded || documentDoomed) return;
+  if (!topicsSeeded || !localAnswered || documentDoomed) return;
   pruneOrphanProgress();
   pruneOrphanSaved();
   adoptScrapedTopicNames();
@@ -8661,13 +8672,16 @@ function startOnPage() {
 chrome.storage.local.get(
   { [PROGRESS_KEY]: {}, [READ_KEY]: {}, [ARCHIVED_KEY]: {}, [SAVED_KEY]: {} },
   (res) => {
-    progressInStore = res[PROGRESS_KEY] || {};
-    progressCache = storedProgress();
-    progressSeeded = true;
-    readCache = res[READ_KEY] || {};
-    archivedCache = res[ARCHIVED_KEY] || {};
-    savedCache = res[SAVED_KEY] || {};
-    savedSeeded = true;
+    localAnswered = true;
+    if (res) {
+      progressInStore = res[PROGRESS_KEY] || {};
+      progressCache = storedProgress();
+      progressSeeded = true;
+      readCache = res[READ_KEY] || {};
+      archivedCache = res[ARCHIVED_KEY] || {};
+      savedCache = res[SAVED_KEY] || {};
+      savedSeeded = true;
+    }
     startOnPage();
   }
 );
@@ -8767,6 +8781,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       decorateSubscriptionsWithRetry();
       decorateHomeWithRetry();
       reapplyBlockedSweep();
+      stampLeftHomeFeed();
       roomTickWithRetry();
       refreshSubsRows();
       refreshSubsSaved();

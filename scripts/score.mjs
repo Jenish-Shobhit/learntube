@@ -45,6 +45,9 @@ const PARTS = new Set(opt.only.split(","));
 const PAGES = opt.pages.split(",");
 const PAGE_NAMES = { subscriptions: "Subscriptions", watch: "Lecture page", playlist: "Playlist page", home: "Home", "home-feed": "Home with the feed shown" };
 const ROW_CHANGES = 40;
+const LOAD_MS = 5500;
+const ROWS_MS = 1000;
+const TRIP_MS = 1500;
 const SAMPLE_US = 100;
 const LONGEST_GAP_US = 400;
 const NONE = "none";
@@ -241,14 +244,14 @@ async function loadRun(w, build, name, keep) {
   const into = keep && build === builds.at(-1) && Number(opt.top) ? (hot[name] ||= {}) : null;
   const loading = async () => {
     await t.tab.goto(t.url);
-    await untilQuiet(t.cdp, 1200);
+    await sleep(LOAD_MS);
   };
   const load = await workDuring(t, build, loading, into);
   const missing = build === NONE ? [] : await t.tab.evaluate((sels) => sels.filter((s) => !globalThis.document.querySelector(s)), t.sc.expect);
   if (missing.length) throw new Error(`${build.name} on ${name}: nothing matches ${missing.join()}`);
   const batch = await workDuring(t, build, async () => {
     await addRows(t, 0);
-    await untilQuiet(t.cdp, 400);
+    await sleep(ROWS_MS);
   });
   let trip = null;
   if (PARTS.has("trips")) {
@@ -256,7 +259,7 @@ async function loadRun(w, build, name, keep) {
       await t.tab.evaluate(leave);
       await sleep(500);
       await t.tab.evaluate(back);
-      await untilQuiet(t.cdp, 700);
+      await sleep(TRIP_MS);
     };
     await go();
     trip = await workDuring(t, build, go);
