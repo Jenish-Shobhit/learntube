@@ -1,6 +1,7 @@
 # Updating LearnTube
 
-The repeatable loop for shipping a new version to the Chrome Web Store.
+The repeatable loop for shipping a new version to the Chrome Web Store: change, bump, merge, test the zip,
+approve, store.
 
 ## 1. Make the change
 Edit the runtime files (`content.js`, `spa-nav.js`, `subscriptions-list.css`, `popup.*`, `manifest.json`).
@@ -14,7 +15,7 @@ Then run the checks CI runs (Node 22 or newer; `npm ci` and the Chromium downloa
 ```sh
 npm ci
 npx playwright install chromium
-npm test    # lint, manifest/permission/package checks, then a smoke test in a real Chromium
+npm test    # lint, manifest/permission/package checks, release script tests, then a smoke test in a real Chromium
 ```
 
 `npm test` never opens the real YouTube (the smoke test answers every request with an empty stub
@@ -122,23 +123,31 @@ The store **rejects** an upload whose version isn't higher than the live one. CI
 that changes a file that ships without raising the version; one that changes only docs, scripts or
 workflows needs no bump.
 
-## 3. Rebuild the ZIP
-From the repo root, package **only** the runtime set (replace `<version>`):
+## 3. Merge the pull request
+`main` is protected: it takes changes only through a pull request whose **CI passed** check is green,
+and a direct `git push origin main` is refused. Commit the version bump on a branch, then:
 
 ```sh
-rm -f learntube-<version>.zip
-zip -rq learntube-<version>.zip manifest.json content.js spa-nav.js subscriptions-list.css popup.html popup.js icons -x "*.DS_Store"
-unzip -l learntube-<version>.zip   # sanity check: the 6 files + icons/ (4 PNGs), nothing else
-# every file the manifest names (plus popup.js, which popup.html loads) must be inside — prints nothing when complete:
-for f in $(grep -oE '"[^"]+\.(js|css|html|png)"' manifest.json | tr -d '"' | sort -u) popup.js; do unzip -l learntube-<version>.zip "$f" >/dev/null || echo "MISSING $f"; done
+git push -u origin <branch>
+gh pr create --fill                    # CI runs; Claude leaves a review if its secret is set
+gh pr merge --squash --delete-branch   # once CI passed is green
 ```
 
-Chrome refuses to load a package whose manifest names a missing file — `spa-nav.js` (the in-page
-navigation script added in 1.2.21) is the easy one to forget. If a release adds a file to
-`manifest.json` or `popup.html`, add it to the `zip` line too — CI reads that line and fails when a
-shipped file is missing from it.
+The squashed commit takes the pull request's title, and so does the GitHub release, so title it
+`v<version> — what changed`. The release notes are that version's entry under **Shipped so far**, so
+write it in the same pull request.
 
-## 4. Test the ZIP unpacked
+Keep `README.md`, `docs/FEATURES.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
+surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the release adds one.
+
+When the version is new, the CI run on `main` tests one zip and then waits for you. When it isn't, the
+run ends after the checks and nothing is released. The one-time setup is in
+[docs/RELEASE-SETUP.md](docs/RELEASE-SETUP.md).
+
+## 4. Test the zip
+Open the run on GitHub: **Actions** → **CI** → the run marked **Waiting**. Its summary has the download
+link, the version and the zip's sha256. To check your copy: `shasum -a 256 learntube-<version>.zip`.
+
 Unzip to a temp folder → **Load unpacked** → **hard-reload every open YouTube tab** (a reloaded
 extension does not re-inject its CSS into tabs that are already open — a stale tab has burned a
 whole review round before; since 1.2.24 such a tab also says "reload this tab") → walk the key
@@ -224,11 +233,31 @@ non-Premium/light/new watch layout with ads — where it matters):
 - **Peek after Back to topic** — **Show feed** in the Library, play a lecture, then **‹ Back to
   <topic>**: the course opens with the feed put away.
 
-## 5. Upload the update
-Developer Dashboard → **LearnTube** → **Package** → **Upload new package** → fill anything new in the
-listing → **Submit for review**. (The manifest `description` field max is **132 characters**.)
-Since 1.2.21 the manifest's `minimum_chrome_version` is **111** (the in-page `spa-nav.js` script needs
-it); a browser older than that won't receive the update.
+## 5. Approve or reject
+On the same page press **Review deployments**, tick **chrome-web-store**, then:
+
+- **Approve and deploy** — GitHub checks that no newer version came out while you tested, tags the tested
+  commit, makes the release with that same zip attached, uploads it to the Chrome Web Store and sends
+  it to Google for review. If the store upload is switched off, it stops after the release and you
+  upload the zip from the release by hand.
+- **Reject** — nothing is tagged, released or uploaded. The run shows as failed; that is expected.
+
+A run can wait 30 days. If several versions are waiting, approve the newest and reject the others; an older
+one can't be released after a newer one. Fill in anything new on the store's **Store listing** and
+**Privacy** tabs before you approve: the upload can't do that part.
+
+**If a job fails after you approved,** read its error, fix the cause, and press **Re-run jobs** →
+**Re-run failed jobs**. It asks for approval again and does only what is missing: an existing tag,
+release, upload or submission is kept. Don't choose **Re-run all jobs**: that builds a different zip, so
+it releases nothing. A common cause is that Google is still reviewing the version before; wait for it.
+GitHub allows re-runs for 30 days after the merge; after that, upload the release's zip by hand.
+
+While a version is waiting, don't merge a change to a workflow file (Dependabot's action updates are such
+changes). GitHub then refuses to let the older run make its tag; the error says what to do.
+
+## 6. After Google accepts it
+The new version goes live by itself. Since 1.2.21 the manifest's `minimum_chrome_version` is **111** (the
+in-page `spa-nav.js` script needs it); a browser older than that won't receive the update.
 
 **Once the store update has landed** (this can't be checked at step 4: the unpacked copy has a
 different extension id, so its storage is separate and starts empty) — on a Chrome profile that had
@@ -242,25 +271,59 @@ the store version installed and in use:
   still on an older store version (before 1.2.22) keeps seeing its topics/stars/blocks after this one
   changes them.
 
-## 6. Merge, then tag the release on GitHub
-`main` is protected: it takes changes only through a pull request whose **CI passed** check is green,
-and a direct `git push origin main` is refused. Commit the version bump on a branch, then:
+## If a bad version ships
+- **Google hasn't accepted it yet:** in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) open
+  LearnTube → **Status** and cancel the review. Then fix it and release a higher version.
+- **It is live and badly broken:** roll back. In the dashboard open **Package** → **Roll back to previous
+  version**, and give a reason and a new version number. The version before goes live again within about a
+  minute, without a review.
+- **It is live and slightly broken:** release a fix with a higher version. It goes through review as usual.
+
+What a rollback can't do ([Google's page](https://developer.chrome.com/docs/webstore/rollback)):
+
+- It goes back **one** version. A second rollback returns to the bad one.
+- It needs a version number higher than the live one, and it uses that number up. If 1.4.1 is bad and you
+  roll back as 1.4.2, the next release from this repository must be 1.4.3 or higher.
+- It throws away any version that is waiting for review; send that one again afterwards.
+- It changes only the extension, not what is saved in people's browsers. If the bad version changed how
+  data is saved, the older one may not read it, so try that locally first.
+- Browsers fetch it on their usual update schedule, not at once.
+- GitHub doesn't change: the bad tag and release stay. Mark that release as a pre-release and say so in it.
+
+The store's API can do the same with `POST …/items/<id>:rollback`, which takes `targetCrxVersion` (a version that
+was published before), `newVersion` and `rollbackReason`, and has a `validateOnly` dry run. No workflow here calls it:
+the dashboard button is quicker, and a rollback should be a person's decision.
+
+## Releasing by hand
+Only for when GitHub Actions can't do it, or while the store upload is switched off. Use a zip that was
+tested: the one attached to the GitHub release, or else the one under **Artifacts** on the run's page. Only
+when there is neither, switch to the commit you are releasing and, from the repo root, package **only** the
+runtime set (replace `<version>`):
 
 ```sh
-git push -u origin <branch>
-gh pr create --fill                    # CI runs; Claude leaves a review if its secret is set
-gh pr merge --squash --delete-branch   # once CI passed is green
-git switch main && git pull
-git tag v<version>
-git push origin v<version>
-gh release create v<version> --title "v<version>" --notes "What changed in this version."
+rm -f learntube-<version>.zip
+zip -rq learntube-<version>.zip manifest.json content.js spa-nav.js subscriptions-list.css popup.html popup.js icons -x "*.DS_Store"
+unzip -l learntube-<version>.zip   # sanity check: the 6 files + icons/ (4 PNGs), nothing else
+# every file the manifest names (plus popup.js, which popup.html loads) must be inside — prints nothing when complete:
+for f in $(grep -oE '"[^"]+\.(js|css|html|png)"' manifest.json | tr -d '"' | sort -u) popup.js; do unzip -l learntube-<version>.zip "$f" >/dev/null || echo "MISSING $f"; done
 ```
 
-The squashed commit takes the pull request's title, so title it the way commits here read
-(`v<version> — what changed`).
+Chrome refuses to load a package whose manifest names a missing file — `spa-nav.js` (the in-page
+navigation script added in 1.2.21) is the easy one to forget. If a release adds a file to
+`manifest.json` or `popup.html`, add it to the `zip` line too — CI reads that line and fails when a
+shipped file is missing from it.
 
-Keep `README.md`, `docs/FEATURES.md` and `PRIVACY.md` in sync whenever behavior or permissions change — and add the new
-surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the release adds one.
+Then in the Developer Dashboard → **LearnTube** → **Package** → **Upload new package** → fill anything new in
+the listing → **Submit for review**. (The manifest `description` field max is **132 characters**.) If the
+release is missing too, tag the commit the zip was built from (the run's summary names it), not whatever
+`main` is now:
+
+```sh
+git fetch origin
+git tag v<version> <commit>
+git push origin v<version>
+gh release create v<version> learntube-<version>.zip --title "v<version>" --notes "What changed in this version."
+```
 
 ## Shipped so far
 

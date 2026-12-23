@@ -13,6 +13,7 @@ import {
   readText,
   shippedFiles,
 } from "./lib/extension.mjs";
+import { compareVersions, parseVersion } from "./lib/version.mjs";
 
 const ALLOWED_PERMISSIONS = ["storage"];
 const ALLOWED_HOSTS = ["https://www.youtube.com/*"];
@@ -35,20 +36,6 @@ try {
   manifest = JSON.parse(readText("manifest.json"));
 } catch (e) {
   fail(`manifest.json is not valid JSON: ${e.message}`, "manifest.json");
-}
-
-function parseVersion(v) {
-  if (typeof v !== "string" || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){0,3}$/.test(v)) return null;
-  const parts = v.split(".").map(Number);
-  if (parts.some((n) => n > 65535) || parts.every((n) => n === 0)) return null;
-  return parts;
-}
-function compareVersions(a, b) {
-  for (let i = 0; i < 4; i++) {
-    const d = (a[i] || 0) - (b[i] || 0);
-    if (d) return Math.sign(d);
-  }
-  return 0;
 }
 
 function checkVersionAgainst(base) {
@@ -96,7 +83,7 @@ if (manifest) {
     fail("manifest description is missing", "manifest.json");
   } else if (manifest.description.length > 132) {
     fail(
-      `manifest description is ${manifest.description.length} characters; the Web Store limit is 132 (UPDATE.md, step 5)`,
+      `manifest description is ${manifest.description.length} characters; the Web Store limit is 132`,
       "manifest.json"
     );
   }
@@ -218,7 +205,7 @@ if (manifest) {
       for (const file of shippedFiles(manifest)) {
         const covered = args.some((a) => a === file || (isDir(a) && file.startsWith(a.replace(/\/$/, "") + "/")));
         if (!covered) {
-          fail(`${file} ships with the extension but is missing from the zip command in UPDATE.md (step 3); a release zipped from it would not load`, "UPDATE.md");
+          fail(`${file} ships with the extension but is missing from the zip command in UPDATE.md ("Releasing by hand"); a release zipped from it would not load`, "UPDATE.md");
         }
       }
     }

@@ -13,11 +13,12 @@
     "check": "node scripts/check-extension.mjs",
     "package": "node scripts/package.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "test:release": "node --test scripts/release.test.mjs",
     "bench": "node scripts/bench.mjs",
     "score": "node scripts/score.mjs",
     "count": "node scripts/count.mjs",
     "branches": "node scripts/branches.mjs",
-    "test": "npm run lint && npm run check && npm run package && npm run smoke"
+    "test": "npm run lint && npm run check && npm run test:release && npm run package && npm run smoke"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
