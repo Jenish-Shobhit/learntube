@@ -414,10 +414,39 @@ async function run() {
     const started = await orderIs(COURSE_ORDER);
     await organize("By number in title");
     const sorted = await orderIs([1, 2, 3, 4]);
+    const drag = async (n, rows) => {
+      const row = await tab.locator(`[data-lecture-id="${lectureId(n)}"]`).boundingBox();
+      const grip = await tab.locator(`[data-lecture-id="${lectureId(n)}"] .ytr-grip`).boundingBox();
+      const x = grip.x + grip.width / 2;
+      const y = grip.y + grip.height / 2;
+      await tab.mouse.move(x, y);
+      await tab.mouse.down();
+      await tab.mouse.move(x, y + rows * row.height, { steps: 5 });
+      await tab.mouse.up();
+    };
+    await tab.evaluate(() => {
+      globalThis.courseBeforeDrag = document.querySelector(".ytr-course");
+    });
+    await drag(1, 2);
+    const dragged = await orderIs([2, 3, 1, 4]);
+    await drag(1, -2);
+    const draggedBack = await orderIs([1, 2, 3, 4]);
+    await tab.waitForTimeout(600);
+    const steady = await tab.evaluate(() => globalThis.courseBeforeDrag === document.querySelector(".ytr-course") && !document.querySelector(".is-lifted"));
+    if (dragged && draggedBack && steady && (await orderIs([1, 2, 3, 4])))
+      ok("course: a lecture dragged by its handle lands where it is dropped, and saving it does not redraw the course");
+    else problem(`course: drag checks were down ${dragged}, back up ${draggedBack}, course not redrawn ${steady}`);
     await tab.focus(`[data-lecture-id="${lectureId(4)}"] .ytr-lec-mark`);
     await tab.keyboard.press("Shift+Tab");
     await tab.keyboard.press("Alt+ArrowUp");
     const moved = await orderIs([1, 2, 4, 3]);
+    const readOrder = () =>
+      course.evaluate(async (list) => {
+        const { progress } = await chrome.storage.local.get("progress");
+        const { topics } = await chrome.storage.sync.get("topics");
+        return topics[0].playlists[0].sort === "own" && (progress[list].own || []).join();
+      }, COURSE_LIST);
+    for (let i = 0; i < 50 && (await readOrder()) !== [1, 2, 4, 3].map(lectureId).join(); i++) await course.waitForTimeout(100);
     await tab.reload();
     await tab.click(".ytr-card-name");
     const kept = await orderIs([1, 2, 4, 3]);
@@ -428,6 +457,48 @@ async function run() {
     await tab.locator("#ytr-saved-toast button").click();
     if (await orderIs([1, 2, 4, 3])) ok("course: a removed playlist comes back in its order with Undo");
     else problem("course: Undo did not bring the removed playlist back in its order");
+
+    const opened = await tab.evaluate(
+      ([vid, list]) =>
+        new Promise((resolve) => {
+          const app = document.querySelector("ytd-app") || document.body.appendChild(document.createElement("ytd-app"));
+          const stage = () => document.getElementById("yt-rework-stage");
+          const seen = {};
+          const row = document.querySelector(`[data-lecture-id="${vid}"]`);
+          app.addEventListener(
+            "yt-navigate",
+            () => {
+              const box = document.querySelector("#yt-rework-stage .ytr-stage-box");
+              const width = Math.min(globalThis.innerWidth - 32, 1280);
+              const height = Math.max(360, Math.min((width * 9) / 16, globalThis.innerHeight - 116));
+              const drawn = box && box.getBoundingClientRect();
+              seen.first = !!drawn && Math.abs(drawn.height - height) < 1 && drawn.top === 68;
+              seen.title = stage()?.textContent === row.querySelector(".ytr-lec-title").textContent;
+              app.dispatchEvent(new CustomEvent("yt-navigate-start", { bubbles: true }));
+              const page = document.createElement("ytd-watch-flexy");
+              page.setAttribute("video-id", vid);
+              page.innerHTML = "<ytd-watch-metadata><h1>Lecture</h1></ytd-watch-metadata>";
+              globalThis.history.pushState(null, "", `/watch?v=${vid}&list=${list}`);
+              app.append(page);
+              setTimeout(() => {
+                seen.over = !stage() || stage().classList.contains("is-over");
+                document.dispatchEvent(new Event("wheel", { bubbles: true }));
+                seen.gone = !stage();
+                page.remove();
+                resolve(seen);
+              }, 200);
+            },
+            { once: true }
+          );
+          row.click();
+          seen.atOnce = !!stage();
+          setTimeout(() => resolve(seen), 3000);
+        }),
+      [lectureId(2), COURSE_LIST]
+    );
+    if (opened.atOnce && opened.first && opened.title && opened.over && opened.gone)
+      ok("course: a clicked lecture's place and title are drawn before YouTube is asked to open it, then make way for the page");
+    else problem(`course: opening a lecture gave ${JSON.stringify(opened)}`);
 
     await tab.goto(`${ORIGIN}/watch?v=${lectureId(2)}&list=${COURSE_LIST}`);
     await tab.waitForSelector(".ytr-pill-next");

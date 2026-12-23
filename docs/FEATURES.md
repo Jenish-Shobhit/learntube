@@ -83,9 +83,13 @@ install steps, see the [README](../README.md).
   (offered when most titles carry a number, such as "9. …" or "Chapter 9";
   unnumbered videos stay next to their neighbours). For an order of your own,
   drag a lecture by the ⋮⋮ handle that shows on hover, or press Alt+↑ / Alt+↓ on
-  it; that becomes **My order**, and videos added to the playlist later go to its
-  end. The same menu moves a playlist up or down in the course (or drag its
-  handle) and removes it, with **Undo**. Continue, Resume, Previous, Next and
+  it (hold to keep moving); that becomes **My order**, and videos added to the
+  playlist later go to its end. The lecture follows the pointer, the others make
+  room as you go, and holding it near the top or bottom of the window scrolls the
+  list. Escape puts it back. The same menu moves a playlist up or down in the
+  course (or drag its handle: the playlists fold to their titles while you do) and
+  removes it, with **Undo**. Topic cards in the Library are dragged the same way.
+  Continue, Resume, Previous, Next and
   Up next follow the order you chose, and so does autoplay: when a lecture ends,
   the next one in your order plays, and nothing plays after the last. With
   YouTube's order, autoplay is YouTube's own. The chosen sort syncs; the list
@@ -98,7 +102,9 @@ install steps, see the [README](../README.md).
   it, on its watch page or in your Subscriptions. Continue, Resume, the
   lecture rows, and a lecture page's Back / Previous / Next / Up next links
   switch pages in-app, as quickly as YouTube's own Next button, instead of
-  reloading YouTube. Whatever you're typing in the Library — a new topic name,
+  reloading YouTube. A video you click on any list page shows its place on the
+  watch page at once (its thumbnail, when the page has it, and its title) while
+  YouTube opens it. This is drawn only while watch suggestions are hidden. Whatever you're typing in the Library — a new topic name,
   a pasted link — stays put while progress updates from another tab.
   Press **Show feed** to reveal, on request, exactly what the algorithm would
   have shown you — underneath your topics, in a calm two-line List or a Grid
