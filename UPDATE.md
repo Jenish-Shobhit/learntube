@@ -39,11 +39,15 @@ is missing, or when a new helper is duplicated without being listed. The lists l
 or one that might make it slower, measure it:
 
 ```sh
+npm run score                     # old releases and your copy, one table (--write puts it in docs/BENCHMARKS.md)
+npm run score -- --only load --pages home --top 20   # one page, with the busiest functions
 npm run bench                     # the working tree, next to the same pages with no extension
 npm run bench -- --compare main   # main (baseline) vs your working tree, A/B interleaved
 npm run bench -- --help           # runs, CPU throttle, scenarios, …
 ```
 
+`npm run score` answers "are we better than before?" and takes 15–20 minutes; [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+explains its rows. Run it with `--write` before a release. `npm run bench` compares two versions in more depth.
 It loads the packaged extension into the test Chromium on generated pages shaped like YouTube's
 Subscriptions feed (300 rows), Home (where the Library mounts), a watch page in a tracked course, and a
 100-row playlist, with a seeded user (topics, stars, blocked creators, read rows), then appends rows the
@@ -254,7 +258,18 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
 
 ## Shipped so far
 
-- **v1.3.5** (23 December 2026; not released yet) — Opening a video answers the click at once, and
+- **v1.3.6** (23 December 2026; not released yet) — Subscriptions opens with about half the work, the one
+  slow case is gone, and the numbers now live in the repository. **Subscriptions:** LearnTube's controls are
+  made for the first 24 videos and for rows within about a screen and a half of view; the rest are made as
+  you scroll to them. Before, a feed whose rows arrived before your saved data was gone over twice.
+  **Starting:** the start-up work runs once, when both kinds of saved data are there, instead of once for
+  each; blocked channels are still hidden the moment the settings arrive. The playlist button no longer
+  makes Chrome recalculate the page's styles.
+  **Numbers:** `npm run score` times old releases and your copy side by side and writes
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md), next to the counted steps. Checked against v1.3.5 with random
+  feeds, 23 ways a blocked video could show, dragging, opening videos and side panels on the real site
+  signed out, and by two separate reviews. Signed-in pages were not checked.
+- **v1.3.5** (23 December 2026; released as `v1.3.5`) — Opening a video answers the click at once, and
   reordering a course moves with your hand. **Opening:** YouTube needs about a quarter of a second before
   its watch page shows, with or without LearnTube, and until then nothing on the screen moved. Now the
   video's place, its thumbnail when the page has it, and its title are drawn first, where YouTube will put
@@ -267,7 +282,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   once or twice). Alt+Up/Down and the menu's move work the same way. If a move can't be saved it slides
   back and says so. The course's data is still saved in one or two writes. Checked on the real site signed
   out, with random moves against a simple model, and by two separate reviews.
-- **v1.3.4** (23 December 2026; not released yet) — Changing pages is much lighter, and the playlist button
+- **v1.3.4** (23 December 2026; released as `v1.3.5`) — Changing pages is much lighter, and the playlist button
   no longer slows a playlist page down. LearnTube used to check every row again on each page change; now
   a page's rows are checked again only when that page changed, and a course's rows are kept while you
   visit another page. Steps for leaving a page and coming back, v1.3.0 to v1.3.4: playlist 57,304 to
@@ -281,7 +296,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   page changes, idle time, playback, saving, forced layouts and memory, next to v1.3.0. Checked against
   v1.3.3 with random feeds, playlists and page changes, by a separate review that tried to break it, and
   on the real site signed out. Signed-in pages were not checked.
-- **v1.3.3** (23 December 2026; not released yet) — LearnTube's script does much less work, and an
+- **v1.3.3** (23 December 2026; released as `v1.3.5`) — LearnTube's script does much less work, and an
   empty gap on Home is fixed. A row is read once, and again only when it is new or changed; a
   course's rows are kept until they change; the size of a synced item is counted by Chrome's own code.
   Work while a test page loads (`npm run count`, v1.3.0, then v1.3.3 as the usual and the worst of
@@ -294,7 +309,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   the card stayed hidden and left a gap. Checked with random feeds (blocked, reused
   and late rows), and by walking the real site signed out: playlist, hashtag, lecture, Library,
   organizing, side panels, menus and autoplay. Signed-in pages were not walked.
-- **v1.3.2** (23 December 2026; not released yet) — Panels beside a video open again. v1.3.1 broke them:
+- **v1.3.2** (23 December 2026; released as `v1.3.5`) — Panels beside a video open again. v1.3.1 broke them:
   one of its shortened style rules looked for an open panel in the wrong place, so the side column
   stayed hidden and Description, Chapters, the transcript and sometimes live chat opened with no
   width. The comparison made for v1.3.1 never had a panel open, so it did not show this. v1.3.2 goes
@@ -304,7 +319,7 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   1,106. Every selector of the old and the new sheet was also turned into elements it matches (and
   elements its exceptions exclude) and compared; only the selectors changed on purpose differ. The
   smoke test now opens a panel and live chat.
-- **v1.3.1** (23 December 2026; not released yet) — Pages do far less style work, and look the same.
+- **v1.3.1** (23 December 2026; released as `v1.3.5`) — Pages do far less style work, and look the same.
   Chrome files each style rule under the last thing its selector names. Some of LearnTube's rules
   named nothing there (`> *`, `:has(…)`), so Chrome tried them on every element of every page, also on
   pages they were not meant for. They now name the element. Counted on the test pages with
@@ -314,12 +329,12 @@ surface to the dropdown in `.github/ISSUE_TEMPLATE/layout-breakage.yml` if the r
   the old and the new sheet on the test pages (dark, narrow, right-to-left, reduced motion, hover,
   focus, menus open) and on six real YouTube pages, signed out. The only difference is on rows of
   blocked channels in the Home feed's List view, which were hidden before and still are.
-- **v1.3.0** (23 December 2026; not released yet) — Playlists in a course can be organized. **Organize ▾** beside each
+- **v1.3.0** (23 December 2026; released as `v1.3.5`) — Playlists in a course can be organized. **Organize ▾** beside each
   playlist sorts its lectures (YouTube's order, reversed, by the number in the title, or your own by
   dragging or Alt+↑ / Alt+↓), moves the playlist up or down, and removes it with Undo. Continue,
   Resume, Previous, Next and Up next follow that order. So does autoplay: on the real site YouTube
   went on to its own next video when a lecture ended, whatever order the course was in.
-- **v1.2.71** (23 December 2026; not released yet) — LearnTube fits YouTube's new watch page, and
+- **v1.2.71** (23 December 2026; released as `v1.3.5`) — LearnTube fits YouTube's new watch page, and
   YouTube's holiday logos no longer draw through the wordmark. YouTube's logo has a second part for
   drawings and animations, which LearnTube did not hide; it does now, and the slide-out menu shows the
   wordmark too. YouTube is rolling out a watch page with a column of buttons at the right edge. There

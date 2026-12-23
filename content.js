@@ -4477,8 +4477,18 @@ function restoreModule(topicId, pl, at, record) {
   );
 }
 
+function browseOf(subtype) {
+  const manager = document.getElementById("page-manager");
+  const selector = `ytd-browse[page-subtype="${subtype}"]`;
+  if (!manager || manager.localName !== "ytd-page-manager" || !manager.firstElementChild)
+    return document.querySelector(selector);
+  for (const page of manager.children)
+    if (page.localName === "ytd-browse" && page.matches(selector)) return page;
+  return null;
+}
+
 function homeBrowse() {
-  return document.querySelector('ytd-browse[page-subtype="home"]');
+  return browseOf("home");
 }
 
 function browseLive(browse, path) {
@@ -4559,7 +4569,7 @@ window.addEventListener("popstate", mountLearningHome);
 window.addEventListener("yt-navigate-finish", mountLearningHome);
 
 function subsBrowse() {
-  return document.querySelector('ytd-browse[page-subtype="subscriptions"]');
+  return browseOf("subscriptions");
 }
 
 const SUBS_PATH = "/feed/subscriptions";

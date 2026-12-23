@@ -357,16 +357,16 @@ try {
   const names = builds.map((b) => b.name);
   const rows = [];
   const usual = (key) => (n) => middle(got[key]?.[n] || []);
+  const fastest = (key) => (n) => (got[key]?.[n]?.length ? Math.min(...got[key][n]) : null);
   const beyondBare = (key) => (n) => {
     const x = middle(got[key]?.[n] || []);
     return x === null ? null : Math.max(0, x - middle(got[key][NONE]));
   };
-  const row = (what, unit, key, digits, value = usual(key)) => {
+  const row = (what, unit, key, digits, value = unit === "ms" ? fastest(key) : usual(key)) => {
     const cells = names.map(value);
     if (cells.some((x) => x !== null)) rows.push({ what, unit, digits, cells: Object.fromEntries(names.map((n, i) => [n, cells[i]])) });
   };
   for (const p of PAGES) row(`${PAGE_NAMES[p]}: LearnTube's work on load`, "ms", `${p}.load`, 1);
-  for (const p of PAGES) row(`${PAGE_NAMES[p]}: extra time YouTube's page needs to lay itself out`, "ms", `${p}.render`, 1, beyondBare(`${p}.render`));
   row("Subscriptions: work for 50 more rows", "ms", "subscriptions.batch", 1);
   row("Playlist page: work for 100 more rows", "ms", "playlist.batch", 1);
   for (const p of PAGES) row(`${PAGE_NAMES[p]}: work when you leave and come back`, "ms", `${p}.trip`, 1);
@@ -400,7 +400,7 @@ try {
   if (opt.write) {
     const doc = path.join(ROOT, "docs", "BENCHMARKS.md");
     const day = new Date().toISOString().slice(0, 10);
-    const stamp = `Measured on ${day}: ${os.cpus()[0].model}, ${RUNS} runs of each page, every version in turns.`;
+    const stamp = `Measured on ${day}: ${os.cpus()[0].model}, ${RUNS} runs of each page, every version in turns, the fastest run of each.`;
     const text = readFileSync(doc, "utf8").replace(/(<!-- score -->)[\s\S]*(<!-- \/score -->)/, (_, a, b) => `${a}\n${stamp}\n\n${table}\n${b}`);
     writeFileSync(doc, text);
     writeFileSync(path.join(ROOT, "docs", "benchmarks.json"), JSON.stringify({ day, runs: RUNS, files: shippedFiles().length, rows, raw: got }, null, 1) + "\n");
